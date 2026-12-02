@@ -71,6 +71,8 @@ New-Item -ItemType Directory -Force (Join-Path $app 'setup') | Out-Null
 Copy-Item (Join-Path $root 'setup\hote-echelle') (Join-Path $app 'setup\hote-echelle') -Recurse
 # Autorisation unique pour proposer les jeux de KaneMode aux consoles en streaming (host/lib/sunshine-games.js)
 Copy-Item (Join-Path $root 'setup\sunshine-jeux') (Join-Path $app 'setup\sunshine-jeux') -Recurse
+# Installation des pilotes de la manette Xbox pour les jeux (ViGEmBus, HidHide) : Paramètres → Manette
+Copy-Item (Join-Path $root 'setup\manette-xbox') (Join-Path $app 'setup\manette-xbox') -Recurse
 Copy-Item (Join-Path $root 'VERSION') $app
 # Icône de KaneMode pour la fenêtre du streaming
 Copy-Item (Join-Path $root 'setup\kanemode.ico') $app

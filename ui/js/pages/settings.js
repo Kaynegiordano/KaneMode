@@ -121,6 +121,23 @@ function orderList(s, items, orderKey, hiddenKey, prefix) {
 const scaleSeg = key => segmented([90, 100, 110, 125, 150].map(v => ({ value: v, label: v + ' %' })), effectiveSettings().uiScale, v => setAppearance('uiScale', +v), key);
 
 let page;
+
+// État de la manette Xbox pour les jeux, donné par l'app (pilotes, manette branchée, mode télé)
+let xboxState = null;
+native.on(m => { if (m.type === 'xbox-pad') { xboxState = m; showXboxState(); } });
+function showXboxState() {
+  const row = page && page.xboxStatus;
+  if (!row) return;
+  const s = xboxState;
+  const small = row.querySelector('small');
+  const text = !s ? t('État inconnu (KaneMode hors de son application)')
+    : !s.vigem || !s.hidhide ? t('Pilotes à installer : {list}', { list: [!s.vigem && 'ViGEmBus', !s.hidhide && 'HidHide'].filter(Boolean).join(', ') })
+    : !s.enabled ? t('Désactivée : les jeux voient vos manettes telles quelles')
+    : s.connected ? t('Active : les jeux voient une manette Xbox')
+    : t('En attente d’une manette (ou jeu d’émulation, streaming : vraies manettes)');
+  const tv = s && s.tv ? ' · ' + (s.builtinHidden ? t('mode télé : manette de la console ignorée par les jeux') : t('mode télé')) : '';
+  if (small.textContent !== text + tv) small.textContent = text + tv;
+}
 const rerender = focus => page.show(page.section, focus);
 
 // ---------- Appareil, réglages Windows, pilotes
@@ -821,6 +838,19 @@ const BUILDERS = {
       String(!!settings.padSwap), v => { settings.padSwap = v === 'true'; saveSettings(); renderHints(); }, 'padSwap'));
     infoRow(s, t('Mode souris'), t('Maintenez Start/Options 1 s. Dans KaneMode : stick gauche et boutons pour naviguer, stick droit pour le curseur. Dans les autres fenêtres : sticks pour le curseur, A/Croix pour cliquer, Y/Triangle pour le clic droit, B/Rond pour revenir en arrière, X/Carré maintenu avec le stick pour défiler, LB/L1 pour le clic du milieu, RB/R1 pour avancer, croix pour défiler par crans.'));
     s.append(el('div', 'notice', t('Le mode souris reste actif dans les autres fenêtres, les boutiques, les jeux et le streaming, jusqu’au prochain appui long sur Start/Options. Certaines fenêtres administrateur et les écrans sécurisés de Windows peuvent refuser les entrées.')));
+    toggle(s, 'xboxPad', t('Manette Xbox pour les jeux'), t('Les jeux voient une seule manette Xbox : celle que vous tenez (console, Xbox, PlayStation, Nintendo), avec ses vibrations. Les jeux d’émulation et le streaming gardent les vraies manettes.'));
+    toggle(s, 'builtinPadTv', t('Manette de la console en mode télé'), t('Désactivée : sur la télé ou un écran externe, avec une autre manette branchée, les jeux ignorent la manette de la console. KaneMode l’écoute toujours.'));
+    page.xboxStatus = infoRow(s, t('État'), '…');
+    if (!xboxState || !xboxState.vigem || !xboxState.hidhide) actionRow(s, 'i-download2', t('Installer les pilotes de manette…'), t('ViGEmBus et HidHide, gratuits, depuis leur page officielle · une autorisation de Windows à accepter, une seule fois'), async () => {
+      busy(t('Installation des pilotes de manette…'));
+      try {
+        const r = await api.post('/api/pads/xbox-drivers');
+        toast(r.restart ? t('Pilotes installés : redémarrez la console pour terminer') : t('Pilotes installés'));
+      } catch (e) { toast(e.message, { error: true }); }
+      finally { busy(null); native.send('xbox-pad', {}); }
+    }, 'xbox-drivers');
+    native.send('xbox-pad', {});
+    showXboxState();
     page.padName = infoRow(s, t('Aucune manette détectée'), t('Appuyez sur un bouton de la manette pour la réveiller'));
     const tester = el('div', 'set-row');
     tester.style.gridTemplateColumns = '1fr';

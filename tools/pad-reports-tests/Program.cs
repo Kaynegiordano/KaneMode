@@ -48,4 +48,5 @@ return fails == 0 ? 0 : 1;
 namespace KaneMode
 {
     public static class Log { public static void Write(string m) => Console.WriteLine("  [journal] " + m); }
+    public static class Paths { public static string Data => System.IO.Path.GetTempPath(); }
 }

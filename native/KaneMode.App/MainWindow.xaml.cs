@@ -23,6 +23,10 @@ public partial class MainWindow : Window
     // Boutons dédiés de la ROG Ally et ce qu'ils font (réglés dans Paramètres > Console portable)
     private readonly AllyButtons _buttons = new();
     private readonly XInputPads _pads;
+    // Une seule manette Xbox pour les jeux (ViGEmBus + HidHide), manette de la console ignorée en mode télé
+    private readonly VirtualXbox _xbox;
+    private long _kanePlayCheckedAt = -10000;
+    private bool _kanePlayRunning;
     private readonly CursorOverlay _cursor = new();
     // Surimpression des performances au-dessus du jeu (niveau choisi dans l'accès rapide)
     private readonly PerfOverlay _perf;
@@ -85,6 +89,7 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(this).Handle; HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc); _displayPowerNotification = Native.WatchDisplayPower(_hwnd); };
         // Manettes XInput lues par l'app tant que KaneMode a la main (voir XInputPads), et mode souris
         _pads = new XInputPads(PadFocus);
+        _xbox = new VirtualXbox(_pads.Hid, XboxUse);
         _perf = new PerfOverlay(() => _ready ? _host.Url : null, () => _game is { Seen: true, Cover: false } && Native.GetForegroundWindow() != _hwnd);
         _pads.Changed += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson("{\"type\":\"xpad\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
         _pads.MouseDiagnosticChanged += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson(json); } catch (InvalidOperationException) { } });
@@ -105,7 +110,7 @@ public partial class MainWindow : Window
         // que son moteur s'arrête, et KaneMode plantait en se fermant (violation d'accès). Plus aucun
         // message ne lui est envoyé ensuite (Deactivated arrivait après et levait ObjectDisposedException).
         Closing += (_, _) => { _closing = true; _idleTimer.Stop(); _idleProtection.Dispose(); if (_displayPowerNotification != IntPtr.Zero) { Native.UnregisterPowerSettingNotification(_displayPowerNotification); _displayPowerNotification = IntPtr.Zero; } _lighten.Stop(); try { Web.Dispose(); } catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { } };
-        Closed += (_, _) => { SystemEvents.SessionSwitch -= OnSessionSwitch; SystemEvents.PowerModeChanged -= OnPowerModeChanged; SystemEvents.DisplaySettingsChanged -= OnDisplayChanged; _buttons.Dispose(); _pads.Dispose(); _cursor.Dispose(); _perf.Dispose(); _host.Dispose(); };
+        Closed += (_, _) => { SystemEvents.SessionSwitch -= OnSessionSwitch; SystemEvents.PowerModeChanged -= OnPowerModeChanged; SystemEvents.DisplaySettingsChanged -= OnDisplayChanged; _buttons.Dispose(); _xbox.Dispose(); _pads.Dispose(); _cursor.Dispose(); _perf.Dispose(); _host.Dispose(); };
         _buttons.Pressed += b => Dispatcher.BeginInvoke(() => OnDeviceButton(b));
         // Widget Game Bar : ses messages « natifs » passent par le même traitement que ceux de l'interface
         WidgetBridge.NativeMessage = json => Dispatcher.Invoke(() => HandleMessage(json, fromWidget: true));
@@ -175,6 +180,8 @@ public partial class MainWindow : Window
                 _servicesStarted = true;
                 _buttons.Start();
                 _pads.Start();
+                _xbox.SetTv(DisplayKind.External(new WindowInteropHelper(this).Handle) == true);
+                _xbox.Start();
                 WatchKanePlay();
             }
         }
@@ -280,6 +287,20 @@ public partial class MainWindow : Window
     /// plan pouvait rester à une fenêtre fermée ou masquée : KaneMode était affiché mais la manette ne
     /// répondait plus, jusqu'à passer par la vue des tâches (retour de l'utilisateur).
     /// </summary>
+    /// <summary>
+    /// Ce que la manette Xbox virtuelle doit faire : recopier (jeu devant), rester au repos (KaneMode devant,
+    /// mode souris) ou laisser la place aux vraies manettes (jeu d'émulation, streaming).
+    /// </summary>
+    private VirtualXbox.Use XboxUse()
+    {
+        long t = Environment.TickCount64;
+        if (t - _kanePlayCheckedAt > 1000) { _kanePlayCheckedAt = t; _kanePlayRunning = Native.ProcessRunning("KanePlay"); }
+        var g = _game;
+        if (_kanePlayRunning || (g != null && g.Id.StartsWith("rom:", StringComparison.Ordinal))) return VirtualXbox.Use.RealPads;
+        if (_pads.MouseMode) return VirtualXbox.Use.Idle;
+        return PadFocus() is XInputPads.Focus.Ours or XInputPads.Focus.Orphan ? VirtualXbox.Use.Idle : VirtualXbox.Use.Live;
+    }
+
     private XInputPads.Focus PadFocus()
     {
         var focus = ComputePadFocus();
@@ -664,6 +685,7 @@ public partial class MainWindow : Window
 
     private void PostDisplayIdentity(bool force = false)
     {
+        if (_servicesStarted) _xbox.SetTv(DisplayKind.External(new WindowInteropHelper(this).Handle) == true);
         if (!_ready) return;
         var display = Native.DisplayIdentity(new WindowInteropHelper(this).Handle);
         if (string.IsNullOrEmpty(display.Id) || (!force && display.Id == _displayId)) return;
@@ -807,6 +829,11 @@ public partial class MainWindow : Window
                     PostDisplayIdentity(force: true);
                     Post(new { type = "native", version = typeof(App).Assembly.GetName().Version?.ToString(3), data = Paths.Data });
                     if (_pads.MouseMode) Post(new { type = "mouse-mode", on = true });
+                    break;
+                case "xbox-pad":
+                    // Paramètres → Manette : manette Xbox pour les jeux, manette de la console en mode télé
+                    if (root.TryGetProperty("enabled", out _)) _xbox.Configure(Flag(root, "enabled"), Flag(root, "builtinOnTv"));
+                    Post(_xbox.State());
                     break;
                 case "pads-reconnect":
                     // Accès rapide : « Reconnecter les manettes »

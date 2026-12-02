@@ -19,6 +19,49 @@ internal static class DualShockReports
     private const ushort BACK = 0x20, START = 0x10, GUIDE = 0x400, LS = 0x40, RS = 0x80, LB = 0x100, RB = 0x200,
         A = 0x1000, B = 0x2000, X = 0x4000, Y = 0x8000, UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8;
 
+    /// <summary>
+    /// Rapport de vibration (gauche : moteur grave, droit : aigu). DualShock 4 : 0x05 en USB (32 octets),
+    /// 0x11 en Bluetooth (78, somme CRC-32) ; seul le bit « vibration » est mis : la barre lumineuse ne
+    /// change pas. DualSense : 0x02 en USB (48), 0x31 en Bluetooth (78, CRC-32), vibration compatible
+    /// (bit 0x01) avec la force réduite de moitié comme SDL, sons haptiques coupés (bit 0x02).
+    /// </summary>
+    public static byte[] RumbleReport(PadKind kind, bool bluetooth, byte left, byte right)
+    {
+        byte[] r;
+        if (kind == PadKind.DualShock4)
+        {
+            if (bluetooth) { r = new byte[78]; r[0] = 0x11; r[1] = 0xC0 | 0x04; r[3] = 0x01; r[6] = right; r[7] = left; }
+            else { r = new byte[32]; r[0] = 0x05; r[1] = 0x01; r[4] = right; r[5] = left; }
+        }
+        else
+        {
+            int o = bluetooth ? 2 : 1;
+            r = new byte[bluetooth ? 78 : 48];
+            r[0] = (byte)(bluetooth ? 0x31 : 0x02);
+            if (bluetooth) r[1] = 0x02;
+            r[o] = (byte)(left != 0 || right != 0 ? 0x03 : 0x00);
+            r[o + 2] = (byte)(right >> 1); r[o + 3] = (byte)(left >> 1);
+        }
+        if (bluetooth)
+        {
+            uint crc = Crc32(new byte[] { 0xA2 }, 0xFFFFFFFF);
+            crc = ~Crc32(r.AsSpan(0, r.Length - 4), crc);
+            BitConverter.GetBytes(crc).CopyTo(r, r.Length - 4);
+        }
+        return r;
+    }
+
+    /// <summary>CRC-32 (polynôme 0xEDB88320) sans l'inversion finale, pour l'enchaîner.</summary>
+    internal static uint Crc32(ReadOnlySpan<byte> data, uint crc)
+    {
+        foreach (byte b in data)
+        {
+            crc ^= b;
+            for (int k = 0; k < 8; k++) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
+        }
+        return crc;
+    }
+
     public static bool Candidate(string path) =>
         path.Contains("vid_054c", StringComparison.OrdinalIgnoreCase) || path.Contains("vid&0002054c", StringComparison.OrdinalIgnoreCase) ||
         path.Contains("vid_057e", StringComparison.OrdinalIgnoreCase) || path.Contains("vid&0002057e", StringComparison.OrdinalIgnoreCase);

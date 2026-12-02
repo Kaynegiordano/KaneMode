@@ -24,13 +24,55 @@ public sealed class HidGamepads : IDisposable
     public struct XState { public ushort Buttons; public short LX, LY, RX, RY; public byte LT, RT; }
     private readonly PadKind[] _kind = new PadKind[Max];
     public bool SonyConnected { get { lock (_lock) return Enumerable.Range(0, Max).Any(i => DualShockReports.IsSony(_kind[i]) && Connected[i]); } }
+    /// <summary>Manette XInput lue en HID (manette de la console, manette Xbox).</summary>
+    public bool XInputSlot(int slot) { lock (_lock) return _kind[slot] == PadKind.XInput && Connected[slot]; }
     public bool SonySlot(int slot) { lock (_lock) return DualShockReports.IsSony(_kind[slot]) && Connected[slot]; }
     /// <summary>Joy-Con seul : − et + sont sur deux manettes (Select + Start se lit sur la paire).</summary>
     public bool JoyConSlot(int slot) { lock (_lock) return _kind[slot] == PadKind.JoyCon && Connected[slot]; }
     public bool Snapshot(int slot, out XState state) { lock (_lock) { state = States[slot]; return Connected[slot]; } }
 
     // Lecture par Raw Input : décodage identique à celui de ReadLoop, à partir du rapport reçu par le système
-    private sealed record Dev(int Slot, IntPtr Pre, Dictionary<(byte, ushort), ValueRange> Ranges, PadKind Kind, bool Bluetooth, int Length);
+    private sealed record Dev(int Slot, IntPtr Pre, Dictionary<(byte, ushort), ValueRange> Ranges, PadKind Kind, bool Bluetooth, int Length,
+        string? Instance = null, ushort Vendor = 0, ushort Product = 0, int OutputLength = 0);
+
+    /// <summary>Manette ouverte : emplacement, périphérique (chemin d'instance), type, manette de la console.</summary>
+    internal readonly record struct PadDevice(int Slot, string Instance, PadKind Kind, bool Builtin, bool Bluetooth);
+
+    /// <summary>Manettes intégrées connues (jamais une manette qu'on branche) : ROG Ally, ROG Ally X.</summary>
+    internal static bool IsBuiltin(ushort vendor, ushort product) => vendor == 0x0b05 && product is 0x1abe or 0x1b4c;
+
+    /// <summary>Manettes physiques ouvertes (la manette Xbox virtuelle n'est jamais ouverte, voir TryOpen).</summary>
+    internal List<PadDevice> Devices()
+    {
+        lock (_lock)
+            return _devices.Values.Where(d => d.Instance != null && Connected[d.Slot])
+                .Select(d => new PadDevice(d.Slot, d.Instance!, d.Kind, IsBuiltin(d.Vendor, d.Product), d.Bluetooth)).ToList();
+    }
+
+    /// <summary>
+    /// Vibration d'une manette PlayStation (moteurs gauche : grave, droit : aigu, 0 à 255), formats des
+    /// pilotes HID de SDL2 (SDL_hidapi_ps4.c, SDL_hidapi_ps5.c). Nintendo : non (format propre à chaque
+    /// modèle). Rend faux si la manette ne l'accepte pas.
+    /// </summary>
+    public bool Rumble(int slot, byte left, byte right)
+    {
+        string? path; Dev? d;
+        lock (_lock)
+        {
+            path = _devices.FirstOrDefault(kv => kv.Value.Slot == slot).Key;
+            d = path != null ? _devices[path] : null;
+        }
+        if (path == null || d == null || !DualShockReports.IsSony(d.Kind)) return false;
+        byte[] report = DualShockReports.RumbleReport(d.Kind, d.Bluetooth, left, right);
+        if (d.OutputLength > report.Length) Array.Resize(ref report, d.OutputLength);
+        try
+        {
+            using var h = CreateFile(path, 0x40000000 /* GENERIC_WRITE */, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+            if (h.IsInvalid) return false;
+            return WriteFile(h, report, report.Length, out _, IntPtr.Zero) || HidD_SetOutputReport(h, report, report.Length);
+        }
+        catch { return false; }
+    }
     private readonly Dictionary<string, Dev> _devices = new(StringComparer.OrdinalIgnoreCase);
     private readonly long[] _rawReports = new long[Max];
     // Tampons réutilisés (sous verrou) : Raw Input apporte des centaines de rapports par seconde
@@ -93,6 +135,7 @@ public sealed class HidGamepads : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly object _lock = new();
     private readonly Dictionary<string, (int Slot, SafeFileHandle Handle)> _open = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _ignored = new(StringComparer.OrdinalIgnoreCase);
 
     public void Start()
     {
@@ -138,7 +181,7 @@ public sealed class HidGamepads : IDisposable
                 string? path = InterfacePath(set, ref iface);
                 // Dispositions connues : XInput et DualShock 4 ; jamais clavier ou souris HID.
                 if (path == null || (!path.Contains("&ig_", StringComparison.OrdinalIgnoreCase) && !DualShockReports.Candidate(path))) continue;
-                lock (_lock) { if (_open.ContainsKey(path)) continue; }
+                lock (_lock) { if (_open.ContainsKey(path) || _ignored.Contains(path)) continue; }
                 TryOpen(path);
             }
         }
@@ -147,6 +190,9 @@ public sealed class HidGamepads : IDisposable
 
     private void TryOpen(string path)
     {
+        // Manette virtuelle de ViGEmBus (celle de KaneMode, de Sunshine…) : ignorée, elle recopie une vraie manette
+        string? instance = DeviceTree.InstanceFromInterface(path);
+        if (instance != null && DeviceTree.IsVirtual(instance)) { lock (_lock) _ignored.Add(path); return; }
         var handle = CreateFile(path, 0x80000000 /* GENERIC_READ */, 3 /* FILE_SHARE_READ | FILE_SHARE_WRITE */, IntPtr.Zero, 3 /* OPEN_EXISTING */, 0, IntPtr.Zero);
         if (handle.IsInvalid) { handle.Dispose(); return; }
         var attrs = new HIDD_ATTRIBUTES { Size = Marshal.SizeOf<HIDD_ATTRIBUTES>() };
@@ -168,7 +214,7 @@ public sealed class HidGamepads : IDisposable
             _kind[slot] = kind;
         }
         var ranges = ValueRanges(pre, caps);
-        lock (_lock) _devices[path] = new Dev(slot, pre, ranges, kind, bluetooth, caps.InputReportByteLength);
+        lock (_lock) _devices[path] = new Dev(slot, pre, ranges, kind, bluetooth, caps.InputReportByteLength, instance, attrs.VendorID, attrs.ProductID, caps.OutputReportByteLength);
         Log.Write($"Manette HID {slot} ouverte : {kind}{(bluetooth ? ", Bluetooth" : "")} ({path.Split('#').ElementAtOrDefault(1) ?? path})");
         // Description du périphérique : permet de vérifier le décodage des axes d'une console donnée
         Log.Write($"Manette HID {slot} : rapport de {caps.InputReportByteLength} octets, valeurs : " +
@@ -248,6 +294,12 @@ public sealed class HidGamepads : IDisposable
         }
         state.LX = Axis(0x30, false, state.LX); state.LY = Axis(0x31, true, state.LY);
         state.RX = Axis(0x33, false, state.RX); state.RY = Axis(0x34, true, state.RY);
+        if (ranges.TryGetValue((report, 0x32), out var z) && read(z.Link, 0x32) is uint rawZ)
+        {
+            short v = NormalizeAxis(rawZ, z, false);
+            state.LT = (byte)(v > 0 ? Math.Min(255, v / 128) : 0);
+            state.RT = (byte)(v < 0 ? Math.Min(255, -v / 128) : 0);
+        }
         if (ranges.TryGetValue((report, 0x39), out var hat) && read(hat.Link, 0x39) is uint rawHat)
         {
             long d = rawHat - hat.Min;
@@ -367,6 +419,9 @@ public sealed class HidGamepads : IDisposable
     [DllImport("setupapi.dll")]
     private static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool WriteFile(SafeFileHandle handle, byte[] buffer, int length, out int written, IntPtr overlapped);
+    [DllImport("hid.dll")] private static extern bool HidD_SetOutputReport(SafeFileHandle device, byte[] report, int length);
     [DllImport("kernel32.dll")]
     private static extern bool CancelIoEx(SafeFileHandle handle, IntPtr overlapped);
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]

@@ -687,6 +687,9 @@
   "ui/js/pages/settings.js",
   "ui/js/widget.js"
  ],
+ "Active : les jeux voient une manette Xbox": [
+  "ui/js/pages/settings.js"
+ ],
  "Activer les sons": [
   "ui/js/personalization-settings.js"
  ],
@@ -1866,6 +1869,12 @@
  "Désactivé : plus frais et plus économe, un peu moins rapide": [
   "ui/js/pages/settings.js"
  ],
+ "Désactivée : les jeux voient vos manettes telles quelles": [
+  "ui/js/pages/settings.js"
+ ],
+ "Désactivée : sur la télé ou un écran externe, avec une autre manette branchée, les jeux ignorent la manette de la console. KaneMode l’écoute toujours.": [
+  "ui/js/pages/settings.js"
+ ],
  "Désactivées : les nouveaux jeux, ajouts et mises à jour ne sont plus notés ici": [
   "ui/js/statusbar.js"
  ],
@@ -2070,6 +2079,9 @@
  "En attente d’un mouvement du stick droit.": [
   "ui/js/pages/settings.js"
  ],
+ "En attente d’une manette (ou jeu d’émulation, streaming : vraies manettes)": [
+  "ui/js/pages/settings.js"
+ ],
  "En branchant ou débranchant le chargeur, KaneMode applique le profil correspondant": [
   "ui/js/pages/settings.js"
  ],
@@ -2163,7 +2175,11 @@
  ],
  "État": [
   "ui/index.html",
-  "ui/js/pages/game.js"
+  "ui/js/pages/game.js",
+  "ui/js/pages/settings.js"
+ ],
+ "État inconnu (KaneMode hors de son application)": [
+  "ui/js/pages/settings.js"
  ],
  "Éteindre": [
   "ui/index.html",
@@ -2543,8 +2559,12 @@
  "Installateur KaneMode-Setup sur GitHub": [
   "ui/js/pages/settings.js"
  ],
+ "Installation absente de cette version de KaneMode": [
+  "host/server.js"
+ ],
  "Installation annulée": [
   "host/lib/hostscale.js",
+  "host/server.js",
   "ui/js/pages/settings.js"
  ],
  "Installation de {name}…": [
@@ -2556,6 +2576,9 @@
  ],
  "Installation déjà en cours": [
   "host/server.js",
+  "ui/js/pages/settings.js"
+ ],
+ "Installation des pilotes de manette…": [
   "ui/js/pages/settings.js"
  ],
  "Installation du complément…": [
@@ -2634,6 +2657,9 @@
   "ui/js/pages/settings.js"
  ],
  "Installer les pilotes ?": [
+  "ui/js/pages/settings.js"
+ ],
+ "Installer les pilotes de manette…": [
   "ui/js/pages/settings.js"
  ],
  "Installer maintenant": [
@@ -2842,6 +2868,9 @@
  "L’entrée est retirée de la bibliothèque. Le programme lui-même n’est pas désinstallé.": [
   "ui/js/pages/game.js"
  ],
+ "L’installation des pilotes a échoué": [
+  "host/server.js"
+ ],
  "L’installation du complément a échoué": [
   "host/lib/hostscale.js"
  ],
@@ -3004,6 +3033,9 @@
  "Les jeux rangés dans une archive (.zip, .7z, .rar) que leur émulateur ne sait pas ouvrir sont décompressés au premier lancement, puis gardés pour les suivants. Les plus anciens partent tout seuls au-delà de 40 Go.": [
   "ui/js/pages/emulation.js"
  ],
+ "Les jeux voient une seule manette Xbox : celle que vous tenez (console, Xbox, PlayStation, Nintendo), avec ses vibrations. Les jeux d’émulation et le streaming gardent les vraies manettes.": [
+  "ui/js/pages/settings.js"
+ ],
  "Les menus, dialogues et réglages restent visibles": [
   "ui/js/personalization-settings.js"
  ],
@@ -3142,11 +3174,17 @@
  "Manette connectée : {a}": [
   "ui/js/main.js"
  ],
+ "Manette de la console en mode télé": [
+  "ui/js/pages/settings.js"
+ ],
  "Manette non détectée · appuyez sur un bouton de la manette": [
   "ui/js/power.js"
  ],
  "Manette reconnectée : {replace}": [
   "ui/js/power.js"
+ ],
+ "Manette Xbox pour les jeux": [
+  "ui/js/pages/settings.js"
  ],
  "Manette XInput": [
   "ui/js/pages/settings.js"
@@ -3337,6 +3375,12 @@
  "Mode souris désactivé": [
   "ui/js/main.js",
   "ui/js/widget.js"
+ ],
+ "mode télé": [
+  "ui/js/pages/settings.js"
+ ],
+ "mode télé : manette de la console ignorée par les jeux": [
+  "ui/js/pages/settings.js"
  ],
  "mode Turbo": [
   "ui/js/statusbar.js"
@@ -3841,10 +3885,19 @@
  "Pilote {v} installé": [
   "ui/js/i18n.js"
  ],
+ "Pilotes à installer : {list}": [
+  "ui/js/pages/settings.js"
+ ],
  "Pilotes à jour": [
   "ui/js/pages/settings.js"
  ],
  "Pilotes graphiques": [
+  "ui/js/pages/settings.js"
+ ],
+ "Pilotes installés": [
+  "ui/js/pages/settings.js"
+ ],
+ "Pilotes installés : redémarrez la console pour terminer": [
   "ui/js/pages/settings.js"
  ],
  "Playnite est introuvable": [
@@ -5068,6 +5121,9 @@
  ],
  "Vider le cache ?": [
   "ui/js/pages/emulation.js"
+ ],
+ "ViGEmBus et HidHide, gratuits, depuis leur page officielle · une autorisation de Windows à accepter, une seule fois": [
+  "ui/js/pages/settings.js"
  ],
  "Ville pour la météo": [
   "ui/js/statusbar.js"

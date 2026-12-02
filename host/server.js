@@ -2495,6 +2495,26 @@ const routes = {
       json(res, 200, { on: true, ...(await sunshineGames.status()), result: r });
     } catch (e) { json(res, 400, { error: e.message }); }
   },
+  // Manette Xbox pour les jeux : installation des pilotes ViGEmBus et HidHide (une fois, administrateur,
+  // fenêtre de Windows à accepter). L'app native les utilise ensuite seule (VirtualXbox.cs).
+  'POST /api/pads/xbox-drivers': async (req, res) => {
+    const script = path.join(ROOT, 'setup', 'manette-xbox', 'Installer.ps1');
+    if (!fs.existsSync(script)) return json(res, 404, { error: 'Installation absente de cette version de KaneMode' });
+    const q = v => `'${String(v).replace(/'/g, "''")}'`;
+    const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', `"${script}"`];
+    const cmd = `$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList ${args.map(q).join(',')}; exit $p.ExitCode`;
+    console.log('Manette Xbox : installation des pilotes demandée');
+    execFile('powershell.exe', ['-NoProfile', '-Command', cmd], { windowsHide: true, timeout: 600000 }, (err, out, stderr) => {
+      const code = err ? (typeof err.code === 'number' ? err.code : -1) : 0;
+      if (code === 0 || code === 3010) {
+        console.log(`Manette Xbox : pilotes installés${code === 3010 ? ' (redémarrage nécessaire)' : ''}`);
+        return json(res, 200, { ok: true, restart: code === 3010 });
+      }
+      const cancelled = /annul|cancel/i.test(String(stderr || '') + String(err && err.message || ''));
+      console.error('Manette Xbox : installation des pilotes', cancelled ? 'annulée' : `en échec (code ${code})`);
+      json(res, 400, { error: cancelled ? 'Installation annulée' : 'L’installation des pilotes a échoué' });
+    });
+  },
   // Ouvre l'écran de streaming (ou le ramène devant, là où il en était)
   'POST /api/stream/open': async (req, res) => {
     if (!kp.exe) return json(res, 404, { error: 'Moteur de streaming absent' });

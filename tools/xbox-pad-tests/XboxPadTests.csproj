@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Banc de la manette Xbox virtuelle : dotnet run (calculs seulement) ; dotnet run live (ce PC : branche
+       une manette virtuelle 2 s si ViGEmBus est installé, lit l'écran de la fenêtre et les manettes XInput) -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0-windows</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
+    <Compile Include="../../native/KaneMode.App/DualShockReports.cs" Link="DualShockReports.cs" />
+    <Compile Include="../../native/KaneMode.App/HidHideControl.cs" Link="HidHideControl.cs" />
+    <Compile Include="../../native/KaneMode.App/HidGamepads.cs" Link="HidGamepads.cs" />
+    <Compile Include="../../native/KaneMode.App/VirtualXbox.cs" Link="VirtualXbox.cs" />
+  </ItemGroup>
+</Project>

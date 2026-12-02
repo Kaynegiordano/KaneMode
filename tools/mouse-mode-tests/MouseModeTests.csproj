@@ -6,5 +6,6 @@
     <Compile Include="../../native/KaneMode.App/DualShockReports.cs" Link="DualShockReports.cs" />
     <Compile Include="../../native/KaneMode.App/HidGamepads.cs" Link="HidGamepads.cs" />
     <Compile Include="../../native/KaneMode.App/XInputPads.cs" Link="XInputPads.cs" />
+    <Compile Include="../../native/KaneMode.App/HidHideControl.cs" Link="HidHideControl.cs" />
   </ItemGroup>
 </Project>

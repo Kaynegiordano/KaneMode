@@ -1,0 +1,49 @@
+'use strict';
+// 4.40 : manette Xbox pour les jeux (ViGEmBus + HidHide) et manette de la console ignorée en mode télé.
+// Le comportement des manettes se vérifie avec le banc natif tools/xbox-pad-tests (dotnet run [live]).
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+
+const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+
+test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamais lue par KaneMode', () => {
+  const vx = read('native', 'KaneMode.App', 'VirtualXbox.cs');
+  assert.match(vx, /CreateXbox360Controller\(\)/);
+  // Émulation et streaming : vraies manettes, pas de manette virtuelle
+  assert.match(vx, /_enabled && use != Use\.RealPads && devices\.Count > 0 && VigemPresent\(\) && HidHideControl\.Installed\(\)/);
+  // Mode télé : manette de la console masquée seulement avec une autre manette branchée, et pas si l'interrupteur la garde
+  assert.match(vx, /bool builtinOff = _tv && !_builtinOnTv && external;/);
+  // Rien ne reste masqué : au démarrage (arrêt brutal) et à la fermeture
+  assert.match(vx, /_hidHide\.Restore\(\); \/\/ ce qui serait resté masqué/);
+  assert.match(vx, /if \(_pad != null\) Disconnect\("fermeture de KaneMode"\);[\s\S]{0,80}_hidHide\.Restore\(\);/);
+  // KaneMode ignore la manette virtuelle (XInput et HID)
+  assert.match(read('native', 'KaneMode.App', 'XInputPads.cs'), /if \(i == VirtualXbox\.UserIndex\)/);
+  assert.match(read('native', 'KaneMode.App', 'HidGamepads.cs'), /DeviceTree\.IsVirtual\(instance\)/);
+  const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
+  assert.match(mw, /g\.Id\.StartsWith\("rom:", StringComparison\.Ordinal\)\)\) return VirtualXbox\.Use\.RealPads;/);
+  assert.match(mw, /_xbox\.Dispose\(\); _pads\.Dispose\(\);/);
+});
+
+test('HidHide : KaneMode garde les réglages de l’utilisateur et se met en liste blanche', () => {
+  const hh = read('native', 'KaneMode.App', 'HidHideControl.cs');
+  assert.match(hh, /black\.ExceptWith\(_saved\.Hidden\);/);
+  assert.match(hh, /FullImageName\(Environment\.ProcessPath\)/);
+  assert.match(hh, /_saved\.ActiveBefore \?\?= before;/);
+});
+
+test('Interface et hôte : réglages envoyés à l’app, pilotes installés depuis leurs pages officielles', () => {
+  const core = read('ui', 'js', 'core.js');
+  assert.match(core, /xboxPad: true, builtinPadTv: false/);
+  assert.match(core, /native\.send\('xbox-pad', v\)/);
+  const settings = read('ui', 'js', 'pages', 'settings.js');
+  assert.match(settings, /toggle\(s, 'xboxPad'/);
+  assert.match(settings, /toggle\(s, 'builtinPadTv'/);
+  assert.match(read('host', 'server.js'), /'POST \/api\/pads\/xbox-drivers'/);
+  const ps = read('setup', 'manette-xbox', 'Installer.ps1');
+  assert.match(ps, /https:\/\/github\.com\/nefarius\/ViGEmBus\/releases\/download\/v1\.22\.0\//);
+  assert.match(ps, /https:\/\/github\.com\/nefarius\/HidHide\/releases\/download\/v1\.5\.230\.0\//);
+  assert.match(ps, /\$sig\.Status -ne 'Valid' -or \$sig\.SignerCertificate\.Subject -notmatch 'Nefarius'/);
+  assert.match(read('native', 'build.ps1'), /setup\\manette-xbox/);
+});

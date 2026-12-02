@@ -87,6 +87,8 @@ public sealed class XInputPads : IDisposable
     private readonly long[] _startSince = new long[SLOTS];
     private readonly bool[] _startUsed = new bool[SLOTS];
     private readonly HidGamepads _hid = new();
+    /// <summary>Manettes lues en HID (partagées avec la manette Xbox virtuelle).</summary>
+    internal HidGamepads Hid => _hid;
     private RawInputSink? _raw;
     private State _ui;
     private readonly object _uiLock = new();
@@ -223,6 +225,8 @@ public sealed class XInputPads : IDisposable
         {
             // Un emplacement vide est lent à interroger : revu toutes les 2 s seulement
             if (!_connected[i] && t < _nextScan[i]) continue;
+            // Manette Xbox virtuelle de KaneMode : elle recopie une vraie manette, déjà lue
+            if (i == VirtualXbox.UserIndex) { _connected[i] = false; _nextScan[i] = t + 2000; continue; }
             int result = XInputGetState(i, out _state[i]);
             _xinputResult[i] = result;
             bool ok = result == 0;
