@@ -4,6 +4,14 @@ Ce fichier résume le projet pour reprendre le travail sans contexte. **Répondr
 français.** Tout le texte visible (interface, messages, notes de version) et les commentaires du code
 sont en français. Les messages de commit sont en anglais.
 
+## Version 4.40.1 : manette Xbox virtuelle en joueur 1
+
+- Retour de l’utilisateur (Ally + Pro Controller de Switch, Infinity Nikki) : pilotes installés, réglage actif, « le jeu ne reconnaît rien ». Journal non reçu. Hypothèse retenue : masquer une manette XInput (HidHide) ne libère pas son emplacement ; la manette de la console reste XInput 0, la virtuelle arrive XInput 1, le jeu n’écoute que le joueur 1.
+- `VirtualXbox.Reorder` (après `Connect` si `UserIndex > 0`) : débranche la manette virtuelle, lance la tâche planifiée `KaneMode\OrdreManettes` (`schtasks /run`, sans élévation), attend que plus aucune manette XInput ne réponde (12 s au plus), rebranche la virtuelle (emplacement 0), puis `HidGamepads.Reconnect` 6 s après. Trois essais au plus, espacés de 2 min. `ReadIndex` attend l’emplacement donné par le pilote (1,5 s).
+- `setup/manette-xbox/OrdreManettes.ps1` (copié dans `%ProgramData%\KaneMode`, tâche à droits élevés au nom du compte de la session, posée par `Installer.ps1`) : `Disable-PnpDevice` des classes XnaComposite / XboxComposite présentes dont le parent n’est pas sous `ROOT\` (jamais ViGEm), 4 s, `Enable-PnpDevice` dans `finally` (5 essais).
+- Interface : état `order` (tâche présente) et `player` ; sans la tâche, « Installation à compléter » et le bouton d’installation reste proposé.
+- Tests : `verify-xbox-pad.js` (4). **Pas essayé** : toute la chaîne (ni HidHide ni manette sur le PC) ; classe réelle de la manette de l’Ally (si ce n’est pas XnaComposite/XboxComposite, la tâche ne coupe rien : le journal dit « les vraies manettes sont restées branchées »).
+
 ## Version 4.40.0 : une manette Xbox pour les jeux, manette de la console ignorée en mode télé
 
 - Demandes : « n’importe quelle manette connectée deviendrait comme une manette Xbox Series » ; la manette intégrée de l’Ally prend le dessus dans Infinity Nikki (Steam), la manette externe n’est pas reconnue ; « quand la console est branchée en mode télé, pas de manette intégrée, avec un interrupteur pour la remettre ».

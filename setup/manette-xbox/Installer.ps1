@@ -34,5 +34,17 @@ foreach ($d in $drivers) {
     elseif ($p.ExitCode -ne 0) { throw "$($d.Name) : l'installation a échoué (code $($p.ExitCode))" }
     Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
 }
+# Ordre des manettes : tâche planifiée aux droits élevés que KaneMode déclenche sans autre autorisation.
+# Elle coupe les vraies manettes XInput 4 secondes, le temps que la manette virtuelle devienne le joueur 1.
+$dest = Join-Path $env:ProgramData 'KaneMode'
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'OrdreManettes.ps1') -Destination $dest -Force
+$user = (Get-CimInstance Win32_ComputerSystem).UserName
+if (-not $user) { throw 'Compte de la session introuvable' }
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $dest 'OrdreManettes.ps1') + '"')
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+Register-ScheduledTask -TaskPath '\KaneMode\' -TaskName 'OrdreManettes' -Action $action -Principal $principal -Settings $settings -Force | Out-Null
+
 if ($restart) { exit 3010 }
 exit 0

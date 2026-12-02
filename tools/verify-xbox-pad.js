@@ -47,3 +47,13 @@ test('Interface et hôte : réglages envoyés à l’app, pilotes installés dep
   assert.match(ps, /\$sig\.Status -ne 'Valid' -or \$sig\.SignerCertificate\.Subject -notmatch 'Nefarius'/);
   assert.match(read('native', 'build.ps1'), /setup\\manette-xbox/);
 });
+
+test('Joueur 1 : les vraies manettes XInput sont coupées le temps de brancher la manette virtuelle, puis toujours réactivées', () => {
+  const vx = read('native', 'KaneMode.App', 'VirtualXbox.cs');
+  assert.match(vx, /if \(UserIndex > 0 && allowReorder\) Reorder\(\);/);
+  assert.match(vx, /_reorders >= 3 \|\| t - _reorderAt < 120000/, 'jamais en boucle');
+  const order = read('setup', 'manette-xbox', 'OrdreManettes.ps1');
+  assert.match(order, /finally \{[\s\S]*Enable-PnpDevice/);
+  assert.match(order, /-notmatch '\^ROOT/, 'jamais la manette virtuelle');
+  assert.match(read('setup', 'manette-xbox', 'Installer.ps1'), /Register-ScheduledTask -TaskPath '\\KaneMode\\' -TaskName 'OrdreManettes'[\s\S]*-Force/);
+});

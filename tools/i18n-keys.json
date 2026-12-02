@@ -687,7 +687,7 @@
   "ui/js/pages/settings.js",
   "ui/js/widget.js"
  ],
- "Active : les jeux voient une manette Xbox": [
+ "Active : les jeux voient une manette Xbox (joueur {n})": [
   "ui/js/pages/settings.js"
  ],
  "Activer les sons": [
@@ -2557,6 +2557,9 @@
   "ui/js/pages/emulation.js"
  ],
  "Installateur KaneMode-Setup sur GitHub": [
+  "ui/js/pages/settings.js"
+ ],
+ "Installation à compléter (bouton ci-dessous) : sans elle, la manette Xbox n’est pas le joueur 1 et les jeux ne la voient pas": [
   "ui/js/pages/settings.js"
  ],
  "Installation absente de cette version de KaneMode": [

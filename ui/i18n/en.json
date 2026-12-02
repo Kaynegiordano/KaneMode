@@ -1666,7 +1666,6 @@
  "Tous les succès": "All achievements",
  "type {a} inconnu": "unknown type {a}",
  "Pour quitter le jeu : maintenez <b>LB + RB + Select + Y</b> 5 secondes. <b>LB + RB + Select + Start</b> ouvre le menu du streaming.": "To quit the game: hold <b>LB + RB + Select + Y</b> for 5 seconds. <b>LB + RB + Select + Start</b> opens the streaming menu.",
- "Active : les jeux voient une manette Xbox": "On: games see an Xbox controller",
  "Désactivée : les jeux voient vos manettes telles quelles": "Off: games see your controllers as they are",
  "Désactivée : sur la télé ou un écran externe, avec une autre manette branchée, les jeux ignorent la manette de la console. KaneMode l’écoute toujours.": "Off: on a TV or external screen, with another controller connected, games ignore the console’s built-in controller. KaneMode still listens to it.",
  "En attente d’une manette (ou jeu d’émulation, streaming : vraies manettes)": "Waiting for a controller (or emulated game, streaming: real controllers)",
@@ -1683,5 +1682,7 @@
  "Pilotes à installer : {list}": "Drivers to install: {list}",
  "Pilotes installés": "Drivers installed",
  "Pilotes installés : redémarrez la console pour terminer": "Drivers installed: restart the console to finish",
- "ViGEmBus et HidHide, gratuits, depuis leur page officielle · une autorisation de Windows à accepter, une seule fois": "ViGEmBus and HidHide, free, from their official page · one Windows permission to accept, once"
+ "ViGEmBus et HidHide, gratuits, depuis leur page officielle · une autorisation de Windows à accepter, une seule fois": "ViGEmBus and HidHide, free, from their official page · one Windows permission to accept, once",
+ "Active : les jeux voient une manette Xbox (joueur {n})": "On: games see an Xbox controller (player {n})",
+ "Installation à compléter (bouton ci-dessous) : sans elle, la manette Xbox n’est pas le joueur 1 et les jeux ne la voient pas": "Setup to complete (button below): without it, the Xbox controller is not player 1 and games do not see it"
 }

@@ -132,8 +132,9 @@ function showXboxState() {
   const small = row.querySelector('small');
   const text = !s ? t('État inconnu (KaneMode hors de son application)')
     : !s.vigem || !s.hidhide ? t('Pilotes à installer : {list}', { list: [!s.vigem && 'ViGEmBus', !s.hidhide && 'HidHide'].filter(Boolean).join(', ') })
+    : !s.order ? t('Installation à compléter (bouton ci-dessous) : sans elle, la manette Xbox n’est pas le joueur 1 et les jeux ne la voient pas')
     : !s.enabled ? t('Désactivée : les jeux voient vos manettes telles quelles')
-    : s.connected ? t('Active : les jeux voient une manette Xbox')
+    : s.connected ? t('Active : les jeux voient une manette Xbox (joueur {n})', { n: s.player || '?' })
     : t('En attente d’une manette (ou jeu d’émulation, streaming : vraies manettes)');
   const tv = s && s.tv ? ' · ' + (s.builtinHidden ? t('mode télé : manette de la console ignorée par les jeux') : t('mode télé')) : '';
   if (small.textContent !== text + tv) small.textContent = text + tv;
@@ -841,7 +842,7 @@ const BUILDERS = {
     toggle(s, 'xboxPad', t('Manette Xbox pour les jeux'), t('Les jeux voient une seule manette Xbox : celle que vous tenez (console, Xbox, PlayStation, Nintendo), avec ses vibrations. Les jeux d’émulation et le streaming gardent les vraies manettes.'));
     toggle(s, 'builtinPadTv', t('Manette de la console en mode télé'), t('Désactivée : sur la télé ou un écran externe, avec une autre manette branchée, les jeux ignorent la manette de la console. KaneMode l’écoute toujours.'));
     page.xboxStatus = infoRow(s, t('État'), '…');
-    if (!xboxState || !xboxState.vigem || !xboxState.hidhide) actionRow(s, 'i-download2', t('Installer les pilotes de manette…'), t('ViGEmBus et HidHide, gratuits, depuis leur page officielle · une autorisation de Windows à accepter, une seule fois'), async () => {
+    if (!xboxState || !xboxState.vigem || !xboxState.hidhide || !xboxState.order) actionRow(s, 'i-download2', t('Installer les pilotes de manette…'), t('ViGEmBus et HidHide, gratuits, depuis leur page officielle · une autorisation de Windows à accepter, une seule fois'), async () => {
       busy(t('Installation des pilotes de manette…'));
       try {
         const r = await api.post('/api/pads/xbox-drivers');

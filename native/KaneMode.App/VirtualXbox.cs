@@ -66,6 +66,8 @@ public sealed class VirtualXbox : IDisposable
         builtinOnTv = _builtinOnTv,
         vigem = VigemPresent(),
         hidhide = HidHideControl.Installed(),
+        order = OrderInstalled(),
+        player = UserIndex + 1,
         connected = _pad != null,
         tv = _tv,
         builtinHidden = _builtinHidden,
@@ -134,7 +136,74 @@ public sealed class VirtualXbox : IDisposable
     }
     private long _vigemRetry;
 
-    private void Connect()
+    /// <summary>Emplacement XInput donné par le pilote (il arrive un instant après le branchement).</summary>
+    private static int ReadIndex(IXbox360Controller pad)
+    {
+        for (int i = 0; i < 30; i++)
+        {
+            try { return pad.UserIndex; } catch { Thread.Sleep(50); }
+        }
+        return -1;
+    }
+
+    // ---------------------------------------------------------------- Joueur 1
+    // Masquer une vraie manette XInput ne libère pas sa place : la manette de la console reste joueur 1 et
+    // la manette virtuelle arrive joueur 2, que le jeu n'écoute pas (4.40.0 : « le jeu ne reconnaît rien »).
+    // La tâche planifiée « KaneMode\OrdreManettes » (droits élevés, posée par setup/manette-xbox/Installer.ps1)
+    // coupe les vraies manettes XInput quelques secondes : la manette virtuelle, rebranchée pendant ce temps,
+    // prend la place du joueur 1 ; les vraies reviennent ensuite derrière elle.
+    private const string OrderTask = @"KaneMode\OrdreManettes";
+    private long _orderChecked = -100000, _reorderAt = -1000000, _rescanAt;
+    private bool _orderTask;
+    private int _reorders;
+
+    /// <summary>Tâche d'ordre des manettes installée (revue toutes les 30 s).</summary>
+    private bool OrderInstalled()
+    {
+        long t = Environment.TickCount64;
+        if (t - _orderChecked < 30000) return _orderTask;
+        _orderChecked = t;
+        _orderTask = Schtasks("/query /tn \"" + OrderTask + "\"") == 0;
+        return _orderTask;
+    }
+
+    private static int Schtasks(string args)
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true });
+            if (p == null) return -1;
+            p.StandardOutput.ReadToEnd();
+            return p.WaitForExit(10000) ? p.ExitCode : -1;
+        }
+        catch { return -1; }
+    }
+
+    private bool PhysicalXInput()
+    {
+        for (int i = 0; i < 4; i++) if (XInputGetState(i, out _) == 0) return true;
+        return false;
+    }
+
+    private void Reorder()
+    {
+        long t = Environment.TickCount64;
+        // Trois essais au plus, espacés : jamais de manettes coupées en boucle
+        if (!OrderInstalled() || _reorders >= 3 || t - _reorderAt < 120000) return;
+        _reorders++; _reorderAt = t;
+        try { _pad?.Disconnect(); } catch { }
+        _pad = null; UserIndex = -1;
+        if (Schtasks("/run /tn \"" + OrderTask + "\"") != 0) { Log.Write("Ordre des manettes : tâche refusée"); Connect(false); return; }
+        // Les vraies manettes XInput disparaissent (la tâche les garde coupées 4 s) : la virtuelle se branche alors
+        long limit = t + 12000;
+        bool gone = false;
+        while (Environment.TickCount64 < limit && !(gone = !PhysicalXInput())) Thread.Sleep(50);
+        Connect(false);
+        Log.Write(gone ? $"Ordre des manettes : manette virtuelle joueur {UserIndex + 1}" : "Ordre des manettes : les vraies manettes sont restées branchées");
+        _rescanAt = Environment.TickCount64 + 6000; // KaneMode rouvre les manettes revenues
+    }
+
+    private void Connect(bool allowReorder = true)
     {
         try
         {
@@ -144,8 +213,10 @@ public sealed class VirtualXbox : IDisposable
             pad.FeedbackReceived += (_, e) => { _large = e.LargeMotor; _small = e.SmallMotor; };
             pad.Connect();
             _pad = pad;
-            try { UserIndex = pad.UserIndex; } catch { UserIndex = -1; }
+            UserIndex = ReadIndex(pad);
             Log.Write($"Manette Xbox virtuelle branchée (XInput {UserIndex})");
+            // Joueur 2 ou plus : beaucoup de jeux n'écoutent que le joueur 1, pris par une vraie manette
+            if (UserIndex > 0 && allowReorder) Reorder();
         }
         catch (Exception ex) { Log.Write("Manette Xbox virtuelle impossible : " + ex.Message); _pad = null; _nextPlan = Environment.TickCount64 + 30000; }
     }
@@ -188,6 +259,7 @@ public sealed class VirtualXbox : IDisposable
             try
             {
                 if (t >= _nextPlan) lock (_lock) Plan(t);
+                if (_rescanAt != 0 && t >= _rescanAt) { _rescanAt = 0; _hid.Reconnect(); }
                 var pad = _pad;
                 // Qui a la main : revu 20 fois par seconde, pas à chaque recopie
                 if (t - useAt >= 50) { useAt = t; use = pad == null ? Use.RealPads : _use(); }
