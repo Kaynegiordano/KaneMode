@@ -180,7 +180,6 @@ public partial class MainWindow : Window
                 _servicesStarted = true;
                 _buttons.Start();
                 _pads.Start();
-                _xbox.SetTv(DisplayKind.External(new WindowInteropHelper(this).Handle) == true);
                 _xbox.Start();
                 WatchKanePlay();
             }
@@ -685,7 +684,6 @@ public partial class MainWindow : Window
 
     private void PostDisplayIdentity(bool force = false)
     {
-        if (_servicesStarted) _xbox.SetTv(DisplayKind.External(new WindowInteropHelper(this).Handle) == true);
         if (!_ready) return;
         var display = Native.DisplayIdentity(new WindowInteropHelper(this).Handle);
         if (string.IsNullOrEmpty(display.Id) || (!force && display.Id == _displayId)) return;
@@ -710,7 +708,7 @@ public partial class MainWindow : Window
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e) => HandleMessage(e.WebMessageAsJson, fromWidget: false);
 
     // Ce que le widget Game Bar peut demander à l'app (le reste est réservé à l'interface de KaneMode)
-    private static readonly HashSet<string> WidgetMessages = new() { "power", "show", "game-stop", "widget-state", "lossless", "gamebar-close", "mouse-mode", "stream-game", "stream-game-state", "stream-stop" };
+    private static readonly HashSet<string> WidgetMessages = new() { "power", "show", "game-stop", "widget-state", "lossless", "gamebar-close", "mouse-mode", "builtin-pad", "stream-game", "stream-game-state", "stream-stop" };
 
     /// <summary>
     /// Message de l'interface (WebView2) ou du widget Game Bar. Renvoie la réponse JSON pour le
@@ -736,7 +734,7 @@ public partial class MainWindow : Window
                 case "widget-state":
                     // Jeu en cours, pour la section « Jeu » du widget
                     var g = _game;
-                    return JsonSerializer.Serialize(new { game = g != null && g.Seen ? new { id = g.Id, name = g.Name ?? Native.WindowTitle(g.Window), dir = g.Dir, steamAppId = g.SteamAppId } : null, mouse = _pads.MouseMode });
+                    return JsonSerializer.Serialize(new { game = g != null && g.Seen ? new { id = g.Id, name = g.Name ?? Native.WindowTitle(g.Window), dir = g.Dir, steamAppId = g.SteamAppId } : null, mouse = _pads.MouseMode, builtin = _xbox.BuiltinOn });
                 case "lossless":
                     // Widget : mise à l'échelle de Lossless Scaling, par son raccourci global (Ctrl + Alt + S par défaut)
                     Native.SendKeys(0x11 /* Ctrl */, Native.VK_MENU, 0x53 /* S */);
@@ -831,10 +829,15 @@ public partial class MainWindow : Window
                     if (_pads.MouseMode) Post(new { type = "mouse-mode", on = true });
                     break;
                 case "xbox-pad":
-                    // Paramètres → Manette : manette Xbox pour les jeux, manette de la console en mode télé
-                    if (root.TryGetProperty("enabled", out _)) _xbox.Configure(Flag(root, "enabled"), Flag(root, "builtinOnTv"));
+                    // Paramètres → Manette : manette Xbox pour les jeux
+                    if (root.TryGetProperty("enabled", out _)) _xbox.Configure(Flag(root, "enabled"));
                     Post(_xbox.State());
                     break;
+                case "builtin-pad":
+                    // Interrupteur « Manette intégrée » (Paramètres, widget Game Bar) ; sans « on » : son état
+                    if (root.TryGetProperty("on", out _)) _xbox.SetBuiltin(Flag(root, "on"));
+                    if (!fromWidget) Post(_xbox.State());
+                    return JsonSerializer.Serialize(new { on = _xbox.BuiltinOn });
                 case "pads-reconnect":
                     // Accès rapide : « Reconnecter les manettes »
                     Log.Write("Manettes : reconnexion demandée");

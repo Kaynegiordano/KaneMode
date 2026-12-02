@@ -51,7 +51,7 @@ const PATHS = {
 const svg = id => `<svg class="hud-i" viewBox="0 0 24 24"><path d="${PATHS[id]}"/></svg>`;
 
 // ---------------------------------------------------------------- état
-let sys = null, live = null, info = null, game = null, gfx = null, gpu = null, mouse = null;
+let sys = null, live = null, info = null, game = null, gfx = null, gpu = null, mouse = null, builtin = null;
 
 // Derniers réglages connus, gardés d'une ouverture à l'autre : le widget s'affiche tout de suite avec
 // eux, puis se met à jour dès que KaneMode répond. Avant, il restait sur « Lecture des réglages… »
@@ -291,6 +291,18 @@ function tiles() {
         try {
           mouse = !!(await toApp('mouse-mode', { on: !mouse })).on;
           toast(mouse ? t('Mode souris : stick = curseur, A = clic, Y = clic droit, B = retour') : t('Mode souris désactivé'));
+        } catch (e) { toast(e.message, { error: true }); }
+        render();
+      } });
+  }
+
+  // Manette intégrée de la console : désactivée, les jeux l'ignorent (KaneMode l'écoute toujours)
+  if (builtin !== null) {
+    add({ key: 'builtin-pad', cat: 'pad', icon: 'game', title: t('Manette intégrée'), on: builtin, sub: builtin ? t('Utilisée par les jeux') : t('Ignorée par les jeux'),
+      act: async () => {
+        try {
+          builtin = !!(await toApp('builtin-pad', { on: !builtin })).on;
+          toast(builtin ? t('Manette intégrée activée') : t('Manette intégrée désactivée pour les jeux'));
         } catch (e) { toast(e.message, { error: true }); }
         render();
       } });
@@ -685,9 +697,11 @@ async function loadGame() {
     const next = st.game || null;
     if ((next && next.id) !== (game && game.id)) stopArmed = stopAsked = 0;
     const m = typeof st.mouse === 'boolean' ? st.mouse : null;
-    const changed = JSON.stringify(next) !== JSON.stringify(game) || m !== mouse;
+    const b = typeof st.builtin === 'boolean' ? st.builtin : null;
+    const changed = JSON.stringify(next) !== JSON.stringify(game) || m !== mouse || b !== builtin;
     game = next;
     mouse = m;
+    builtin = b;
     if (changed) render();
   } catch { /* KaneMode fermé : signalé par loadSys */ }
 }

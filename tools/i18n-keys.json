@@ -1872,7 +1872,7 @@
  "Désactivée : les jeux voient vos manettes telles quelles": [
   "ui/js/pages/settings.js"
  ],
- "Désactivée : sur la télé ou un écran externe, avec une autre manette branchée, les jeux ignorent la manette de la console. KaneMode l’écoute toujours.": [
+ "Désactivée, les jeux l’ignorent (pratique sur la télé avec une autre manette). KaneMode l’écoute toujours, pour la réactiver ici ou dans le widget Game Bar.": [
   "ui/js/pages/settings.js"
  ],
  "Désactivées : les nouveaux jeux, ajouts et mises à jour ne sont plus notés ici": [
@@ -2459,6 +2459,9 @@
  ],
  "Identifiant Windows invalide": [
   "host/launch.ps1"
+ ],
+ "Ignorée par les jeux": [
+  "ui/js/widget.js"
  ],
  "Il faut l’app KaneMode installée sur ce PC : Sunshine lance les jeux par elle.": [
   "ui/js/pages/settings.js"
@@ -3177,8 +3180,15 @@
  "Manette connectée : {a}": [
   "ui/js/main.js"
  ],
- "Manette de la console en mode télé": [
-  "ui/js/pages/settings.js"
+ "Manette intégrée": [
+  "ui/js/pages/settings.js",
+  "ui/js/widget.js"
+ ],
+ "Manette intégrée activée": [
+  "ui/js/widget.js"
+ ],
+ "Manette intégrée désactivée pour les jeux": [
+  "ui/js/widget.js"
  ],
  "Manette non détectée · appuyez sur un bouton de la manette": [
   "ui/js/power.js"
@@ -3378,12 +3388,6 @@
  "Mode souris désactivé": [
   "ui/js/main.js",
   "ui/js/widget.js"
- ],
- "mode télé": [
-  "ui/js/pages/settings.js"
- ],
- "mode télé : manette de la console ignorée par les jeux": [
-  "ui/js/pages/settings.js"
  ],
  "mode Turbo": [
   "ui/js/statusbar.js"
@@ -5026,6 +5030,9 @@
  ],
  "Utilisée ({a}) · passe par l’API officielle · A pour la remplacer": [
   "ui/js/pages/settings.js"
+ ],
+ "Utilisée par les jeux": [
+  "ui/js/widget.js"
  ],
  "Utiliser ma position": [
   "ui/js/statusbar.js"

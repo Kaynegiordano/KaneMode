@@ -13,8 +13,9 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   assert.match(vx, /CreateXbox360Controller\(\)/);
   // Émulation et streaming : vraies manettes, pas de manette virtuelle
   assert.match(vx, /_enabled && use != Use\.RealPads && devices\.Count > 0 && VigemPresent\(\) && HidHideControl\.Installed\(\)/);
-  // Mode télé : manette de la console masquée seulement avec une autre manette branchée, et pas si l'interrupteur la garde
-  assert.match(vx, /bool builtinOff = _tv && !_builtinOnTv && external;/);
+  // Interrupteur « Manette intégrée » : désactivée, masquée aux jeux et jamais recopiée ; réactivée, remise en marche
+  assert.match(vx, /bool builtinOff = !_builtinOn;/);
+  assert.match(vx, /if \(on\) Task\.Run\(RepairBuiltin\);/);
   // Rien ne reste masqué : au démarrage (arrêt brutal) et à la fermeture
   assert.match(vx, /_hidHide\.Restore\(\); \/\/ ce qui serait resté masqué/);
   assert.match(vx, /if \(_pad != null\) Disconnect\("fermeture de KaneMode"\);[\s\S]{0,80}_hidHide\.Restore\(\);/);
@@ -35,11 +36,13 @@ test('HidHide : KaneMode garde les réglages de l’utilisateur et se met en lis
 
 test('Interface et hôte : réglages envoyés à l’app, pilotes installés depuis leurs pages officielles', () => {
   const core = read('ui', 'js', 'core.js');
-  assert.match(core, /xboxPad: true, builtinPadTv: false/);
+  assert.match(core, /xboxPad: true,/);
   assert.match(core, /native\.send\('xbox-pad', v\)/);
   const settings = read('ui', 'js', 'pages', 'settings.js');
   assert.match(settings, /toggle\(s, 'xboxPad'/);
-  assert.match(settings, /toggle\(s, 'builtinPadTv'/);
+  assert.match(settings, /native\.send\('builtin-pad', \{ on \}\)/);
+  assert.match(read('ui', 'js', 'widget.js'), /toApp\('builtin-pad', \{ on: !builtin \}\)/);
+  assert.match(read('native', 'KaneMode.App', 'MainWindow.xaml.cs'), /"mouse-mode", "builtin-pad",/);
   assert.match(read('host', 'server.js'), /'POST \/api\/pads\/xbox-drivers'/);
   const ps = read('setup', 'manette-xbox', 'Installer.ps1');
   assert.match(ps, /https:\/\/github\.com\/nefarius\/ViGEmBus\/releases\/download\/v1\.22\.0\//);
@@ -54,6 +57,7 @@ test('Joueur 1 : les vraies manettes XInput sont coupées le temps de brancher l
   assert.match(vx, /_reorders >= 3 \|\| t - _reorderAt < 120000/, 'jamais en boucle');
   const order = read('setup', 'manette-xbox', 'OrdreManettes.ps1');
   assert.match(order, /finally \{[\s\S]*Enable-PnpDevice/);
+  assert.match(order, /ConfigManagerErrorCode -eq 22/, 'manette restée coupée : réactivée');
   assert.match(order, /-notmatch '\^ROOT/, 'jamais la manette virtuelle');
   assert.match(read('setup', 'manette-xbox', 'Installer.ps1'), /Register-ScheduledTask -TaskPath '\\KaneMode\\' -TaskName 'OrdreManettes'[\s\S]*-Force/);
 });

@@ -4,6 +4,14 @@ Ce fichier résume le projet pour reprendre le travail sans contexte. **Répondr
 français.** Tout le texte visible (interface, messages, notes de version) et les commentaires du code
 sont en français. Les messages de commit sont en anglais.
 
+## Version 4.40.2 : interrupteur « Manette intégrée », manette de la console remise en marche
+
+- Retour de l’utilisateur : la manette de la ROG Ally ne fonctionnait plus du tout en mode portable (journal non reçu, cause non confirmée) ; demande d’un simple interrupteur dans le widget Game Bar de KaneMode et dans les Paramètres.
+- `VirtualXbox` : `_builtinOn` (vrai par défaut) gardé par l’app dans `Paths.Data/manettes.json` ; `builtinOff = !_builtinOn` (manette de la console masquée aux jeux et jamais recopiée, KaneMode l’écoute toujours). Détection du mode télé (`DisplayKind`, `SetTv`, réglage `builtinPadTv`) retirée. `SetBuiltin(true)` → `RepairBuiltin` : si aucune manette XInput n’a l’identité de la console (`XInputGetCapabilitiesEx`), lance la tâche `KaneMode\OrdreManettes` puis rouvre les manettes HID.
+- `OrdreManettes.ps1` : réactive d’abord toute manette XnaComposite/XboxComposite restée désactivée (`ConfigManagerErrorCode` 22). Hypothèse : une remise en marche ratée après l’échange de place du joueur 1 laissait la manette muette jusqu’au redémarrage.
+- Message `builtin-pad` (interface et widget, ajouté à `WidgetMessages`), `widget-state` donne `builtin`. Widget : tuile « Manette intégrée » (catégorie Manette). Paramètres → Manette : `switchRow` relié à l’état de l’app.
+- Tests : `verify-xbox-pad.js` (4, adaptés). Pas essayé sur l’Ally.
+
 ## Version 4.40.1 : manette Xbox virtuelle en joueur 1
 
 - Retour de l’utilisateur (Ally + Pro Controller de Switch, Infinity Nikki) : pilotes installés, réglage actif, « le jeu ne reconnaît rien ». Journal non reçu. Hypothèse retenue : masquer une manette XInput (HidHide) ne libère pas son emplacement ; la manette de la console reste XInput 0, la virtuelle arrive XInput 1, le jeu n’écoute que le joueur 1.

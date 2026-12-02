@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
@@ -11,9 +12,9 @@ namespace KaneMode;
 /// compterait deux fois ; KaneMode les lit toujours. Règle aussi « la manette de la console prend le
 /// dessus » : le jeu ne voit plus qu'une manette, celle que l'on utilise.
 ///
-/// Mode télé (KaneMode affiché sur un écran externe) avec une autre manette branchée : la manette de la
-/// console est ignorée par les jeux (interrupteur dans Paramètres → Manette pour la garder). KaneMode,
-/// lui, l'écoute toujours : elle permet de revenir sur ce réglage.
+/// Interrupteur « Manette intégrée » (Paramètres → Manette, widget Game Bar) : désactivée, la manette de
+/// la console est ignorée par les jeux (masquée, jamais recopiée). KaneMode, lui, l'écoute toujours : elle
+/// permet de la réactiver. Choix gardé par l'app (manettes.json), commun à l'interface et au widget.
 ///
 /// Les jeux d'émulation et le streaming gardent les vraies manettes (gyroscope des manettes Nintendo et
 /// PlayStation, manette annoncée telle quelle au PC) : pas de manette virtuelle pendant ce temps.
@@ -43,33 +44,68 @@ public sealed class VirtualXbox : IDisposable
     private IXbox360Controller? _pad;
     private bool _vigemChecked, _vigem;
 
-    // Réglages (interface) et état de l'écran
-    private volatile bool _enabled, _builtinOnTv, _tv;
+    // Réglages : manette Xbox pour les jeux (interface) ; manette intégrée (gardée ici, manettes.json)
+    private volatile bool _enabled, _builtinOn = true;
+    private readonly string _choiceFile = Path.Combine(Paths.Data, "manettes.json");
 
-    internal VirtualXbox(HidGamepads hid, Func<Use> use) { _hid = hid; _use = use; }
-
-    /// <summary>Choix de l'utilisateur : manette Xbox pour les jeux ; manette de la console gardée en mode télé.</summary>
-    public void Configure(bool enabled, bool builtinOnTv)
+    internal VirtualXbox(HidGamepads hid, Func<Use> use)
     {
-        _enabled = enabled; _builtinOnTv = builtinOnTv;
-        _nextPlan = 0;
+        _hid = hid; _use = use;
+        try
+        {
+            if (File.Exists(_choiceFile) && System.Text.Json.JsonDocument.Parse(File.ReadAllText(_choiceFile)).RootElement.TryGetProperty("builtin", out var b))
+                _builtinOn = b.ValueKind != System.Text.Json.JsonValueKind.False;
+        }
+        catch { _builtinOn = true; }
     }
 
-    /// <summary>KaneMode affiché sur un écran externe (télé) ou non.</summary>
-    public void SetTv(bool tv) { if (_tv != tv) { _tv = tv; _nextPlan = 0; Log.Write(tv ? "Manettes : mode télé (écran externe)" : "Manettes : écran de la console"); } }
+    /// <summary>Choix de l'utilisateur : manette Xbox pour les jeux.</summary>
+    public void Configure(bool enabled) { _enabled = enabled; _nextPlan = 0; }
+
+    public bool BuiltinOn => _builtinOn;
+
+    /// <summary>
+    /// Manette intégrée activée ou non (Paramètres, widget Game Bar). Réactivée : si elle ne répond plus
+    /// (restée coupée par l'échange de place du joueur 1), la tâche d'ordre des manettes la rallume.
+    /// </summary>
+    public void SetBuiltin(bool on)
+    {
+        if (on == _builtinOn) return;
+        _builtinOn = on;
+        _nextPlan = 0;
+        try { File.WriteAllText(_choiceFile, on ? "{\"builtin\":true}" : "{\"builtin\":false}"); }
+        catch (Exception ex) { Log.Write("Manette intégrée : choix non enregistré (" + ex.Message + ")"); }
+        Log.Write(on ? "Manette intégrée activée" : "Manette intégrée désactivée pour les jeux");
+        if (on) Task.Run(RepairBuiltin);
+    }
+
+    /// <summary>Manette intégrée vue par XInput (activée et branchée dans Windows).</summary>
+    private static bool BuiltinPresent()
+    {
+        for (int i = 0; i < 4; i++) if (XInputIds(i) is { } ids && HidGamepads.IsBuiltin(ids.Vendor, ids.Product)) return true;
+        return false;
+    }
+
+    private void RepairBuiltin()
+    {
+        Thread.Sleep(1500);
+        if (BuiltinPresent() || !OrderInstalled()) return;
+        Log.Write("Manette intégrée absente de Windows : remise en marche demandée");
+        Schtasks("/run /tn \"" + OrderTask + "\"");
+        _rescanAt = Environment.TickCount64 + 8000;
+    }
 
     /// <summary>État pour l'interface (Paramètres → Manette).</summary>
     public object State() { lock (_lock) return new
     {
         type = "xbox-pad",
         enabled = _enabled,
-        builtinOnTv = _builtinOnTv,
+        builtin = _builtinOn,
         vigem = VigemPresent(),
         hidhide = HidHideControl.Installed(),
         order = OrderInstalled(),
         player = UserIndex + 1,
         connected = _pad != null,
-        tv = _tv,
         builtinHidden = _builtinHidden,
         source = _sourceName,
         pads = _hid.Devices().Count,
@@ -85,7 +121,7 @@ public sealed class VirtualXbox : IDisposable
     private long _nextPlan;
     private volatile bool _builtinHidden;
     private volatile string _sourceName = "";
-    private HashSet<int> _skipXInput = new(); // manette de la console ignorée (mode télé)
+    private HashSet<int> _skipXInput = new(); // manette de la console ignorée (interrupteur)
     private HashSet<int> _skipHid = new();
 
     private void Plan(long t)
@@ -93,12 +129,11 @@ public sealed class VirtualXbox : IDisposable
         _nextPlan = t + 1000;
         var use = _use();
         var devices = _hid.Devices();
-        bool external = devices.Any(d => !d.Builtin);
-        bool builtinOff = _tv && !_builtinOnTv && external;
+        bool builtinOff = !_builtinOn;
         bool wantPad = _enabled && use != Use.RealPads && devices.Count > 0 && VigemPresent() && HidHideControl.Installed();
 
-        // Masqués aux jeux : toutes les vraies manettes avec la manette virtuelle ; sinon, en mode télé,
-        // la manette de la console seulement
+        // Masqués aux jeux : toutes les vraies manettes avec la manette virtuelle ; sinon, manette intégrée
+        // désactivée, elle seule
         var hide = new List<string>();
         foreach (var d in devices)
             if (wantPad || (builtinOff && d.Builtin)) hide.AddRange(Instances(d.Instance));
@@ -407,57 +442,4 @@ public sealed class VirtualXbox : IDisposable
         try { return XInputGetCapabilitiesEx(1, index, 0, out var c) == 0 ? (c.VendorId, c.ProductId) : null; }
         catch { return null; }
     }
-}
-
-/// <summary>Écran de la fenêtre : celui de la console ou un écran externe (télé, moniteur).</summary>
-internal static class DisplayKind
-{
-    /// <summary>
-    /// Vrai si la fenêtre est sur un écran externe (HDMI, DisplayPort, USB-C…), faux sur l'écran intégré,
-    /// null si Windows ne le dit pas. Technologie de sortie de QueryDisplayConfig : INTERNAL, DisplayPort
-    /// ou UDI intégrés = écran de la console.
-    /// </summary>
-    public static bool? External(IntPtr hwnd)
-    {
-        var mi = new MONITORINFOEX { Size = Marshal.SizeOf<MONITORINFOEX>() };
-        if (!GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref mi)) return null;
-        if (GetDisplayConfigBufferSizes(2 /* QDC_ONLY_ACTIVE_PATHS */, out uint np, out uint nm) != 0) return null;
-        var paths = new PATH[np];
-        var modes = new MODE[nm];
-        if (QueryDisplayConfig(2, ref np, paths, ref nm, modes, IntPtr.Zero) != 0) return null;
-        for (int i = 0; i < np; i++)
-        {
-            var name = new SOURCE_NAME { Type = 1 /* DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME */, Size = (uint)Marshal.SizeOf<SOURCE_NAME>(), AdapterLow = paths[i].SourceAdapterLow, AdapterHigh = paths[i].SourceAdapterHigh, Id = paths[i].SourceId };
-            if (DisplayConfigGetDeviceInfo(ref name) != 0 || !string.Equals(name.Gdi, mi.Device, StringComparison.OrdinalIgnoreCase)) continue;
-            uint tech = paths[i].OutputTechnology;
-            return tech is not (0x80000000 /* INTERNAL */ or 11 /* DISPLAYPORT_EMBEDDED */ or 13 /* UDI_EMBEDDED */);
-        }
-        return null;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PATH
-    {
-        public uint SourceAdapterLow; public int SourceAdapterHigh; public uint SourceId, SourceModeIdx, SourceStatus;
-        public uint TargetAdapterLow; public int TargetAdapterHigh; public uint TargetId, TargetModeIdx, OutputTechnology, Rotation, Scaling, RefreshNum, RefreshDen, ScanLine; public int TargetAvailable; public uint TargetStatus;
-        public uint Flags;
-    }
-    [StructLayout(LayoutKind.Sequential, Size = 64)] private struct MODE { public uint InfoType; }
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct SOURCE_NAME
-    {
-        public uint Type, Size, AdapterLow; public int AdapterHigh; public uint Id;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Gdi;
-    }
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct MONITORINFOEX
-    {
-        public int Size; public int L, T, R, B, WL, WT, WR, WB; public uint Flags;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device;
-    }
-    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFOEX info);
-    [DllImport("user32.dll")] private static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
-    [DllImport("user32.dll")] private static extern int QueryDisplayConfig(uint flags, ref uint np, [Out] PATH[] paths, ref uint nm, [Out] MODE[] modes, IntPtr topology);
-    [DllImport("user32.dll")] private static extern int DisplayConfigGetDeviceInfo(ref SOURCE_NAME info);
 }

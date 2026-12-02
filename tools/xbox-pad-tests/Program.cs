@@ -32,7 +32,6 @@ Check(DeviceTree.InstanceFromInterface(@"\\?\hid#vid_054c&pid_0ce6&mi_03#7&2a1b&
 if (args.Contains("live"))
 {
     Console.WriteLine($"HidHide installé : {HidHideControl.Installed()}");
-    Console.WriteLine($"Écran principal externe (télé, moniteur) : {DisplayKind.External(GetDesktopWindow())?.ToString() ?? "inconnu"}");
     for (int i = 0; i < 4; i++) if (VirtualXbox.XInputIds(i) is { } ids) Console.WriteLine($"  XInput {i} : {ids.Vendor:X4}:{ids.Product:X4}{(HidGamepads.IsBuiltin(ids.Vendor, ids.Product) ? " (manette de la console)" : "")}");
     try
     {
@@ -69,7 +68,6 @@ static List<string> HidPaths()
     SetupDiDestroyDeviceInfoList(set);
     return list;
 }
-[DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
 [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid guid);
 [DllImport("setupapi.dll")] static extern IntPtr SetupDiGetClassDevs(ref Guid g, IntPtr e, IntPtr p, int f);
 [DllImport("setupapi.dll")] static extern bool SetupDiEnumDeviceInterfaces(IntPtr s, IntPtr d, ref Guid g, uint i, ref SP_DEVICE_INTERFACE_DATA data);
