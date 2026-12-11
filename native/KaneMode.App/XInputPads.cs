@@ -67,6 +67,12 @@ public sealed class XInputPads : IDisposable
     /// <summary>Mode souris activé ou désactivé.</summary>
     public event Action<bool>? MouseModeChanged;
     public event Action<string>? MouseDiagnosticChanged;
+    /// <summary>Raccourci système déclenché par une manette non-Xbox (PS/Home, Mute, Capture) ou combinaison universelle (Select+LB/RB).</summary>
+    public event Action<string, string>? ShortcutTriggered;
+    /// <summary>Vrai pendant KanePlay : désactive Select+LB/RB pour laisser les combinaisons du streaming.</summary>
+    public volatile bool SuppressPadCombos;
+    private readonly PadShortcuts _shortcuts = new();
+    private volatile bool _consumerHomeDown;
     private long _diagnosticAt, _acceptedBefore, _rejectedBefore;
     private string _diagnosticKey = "";
 
@@ -130,6 +136,15 @@ public sealed class XInputPads : IDisposable
         Log.Write(on ? $"Mode souris activé ({why})" : $"Mode souris désactivé ({why})");
     }
 
+    /// <summary>Règle les raccourcis système des manettes non-Xbox (appelé depuis le fil de l'interface).</summary>
+    public void ConfigureShortcuts(PadShortcuts.Config cfg)
+    {
+        _shortcuts.Configure(cfg);
+        _raw?.EnableConsumer(cfg.GuideEnabled);
+    }
+
+    public PadShortcuts.Config ShortcutConfig => _shortcuts.Current;
+
     public void Start()
     {
         var thread = new Thread(Loop) { IsBackground = true, Name = "Manettes XInput", Priority = ThreadPriority.AboveNormal };
@@ -137,7 +152,12 @@ public sealed class XInputPads : IDisposable
         _hid.Start();
         // Doit être créé sur le fil de l'interface (pompe de messages) ; le système livre les rapports même
         // quand une autre fenêtre a le focus
-        try { _raw = new RawInputSink(_hid.Feed); } catch (Exception ex) { Log.Write("Raw Input indisponible : " + ex.Message); }
+        try
+        {
+            _raw = new RawInputSink(_hid.Feed, down => _consumerHomeDown = down);
+            _raw.EnableConsumer(_shortcuts.Current.GuideEnabled);
+        }
+        catch (Exception ex) { Log.Write("Raw Input indisponible : " + ex.Message); }
     }
 
     /// <summary>
@@ -175,9 +195,11 @@ public sealed class XInputPads : IDisposable
             bool ours = focus == Focus.Ours || focus == Focus.Orphan;
             string now = "[]";
             bool quitWatch = QuitArmed && !ours;
+            var scCfg = _shortcuts.Current;
+            bool shortcutWatch = scCfg.GuideEnabled || scCfg.ComboEnabled || (scCfg.ExtraAction != "none");
             // Plus de jeu suivi (fermé par l'émulateur pendant l'appui…) : rien ne reste armé pour le suivant
             if (!quitWatch && (_quitReady || _quitFired || _quitPadSince != 0 || _quitKeySince != 0)) { _quitReady = _quitFired = false; _quitPadSince = _quitKeySince = 0; _quitSlot = -1; }
-            if (ours || _mouse || focus == Focus.Other || focus == Focus.Desktop || quitWatch)
+            if (ours || _mouse || focus == Focus.Other || focus == Focus.Desktop || quitWatch || shortcutWatch)
             {
                 try
                 {
@@ -192,6 +214,7 @@ public sealed class XInputPads : IDisposable
                     if ((ours || _mouse || focus == Focus.Desktop) && (_mouse || !QuitArmed)) CheckHold(t);
                     if (_mouse) MouseStep(t, dt);
                     if (quitWatch) CheckQuit(t);
+                    if (shortcutWatch) CheckShortcuts(t, all);
                     now = NavigationJson(focus);
                     if (pressed && !_mouse)
                     {
@@ -211,10 +234,10 @@ public sealed class XInputPads : IDisposable
             if (_mouse != mouseShown) { mouseShown = _mouse; MouseModeChanged?.Invoke(_mouse); }
             if (now != last) { last = now; Changed?.Invoke(now); }
             // KaneMode ou mode souris : lecture à 125 Hz ; autre fenêtre : un coup d'œil (journal) ; sinon rien
-            // (derrière une fenêtre ordinaire : 20 fois par seconde, assez pour un appui long sur Start)
+            // (derrière une fenêtre ordinaire : 20 fois par seconde, assez pour un appui long sur Start ou Guide)
             // Mode souris : 125 Hz (curseur fluide) ; interface : 60 Hz, assez pour naviguer et deux fois
             // moins de réveils du processeur
-            Thread.Sleep(_mouse ? 8 : ours ? 16 : focus == Focus.Desktop || QuitArmed ? 50 : 150);
+            Thread.Sleep(_mouse ? 8 : ours ? 16 : focus == Focus.Desktop || QuitArmed || shortcutWatch ? 50 : 150);
         }
         _mouseInput.SetActive(false);
     }
@@ -314,6 +337,38 @@ public sealed class XInputPads : IDisposable
             Rumble(slot, 450, 1.0);
             QuitRequested?.Invoke(pad ? "Select + Start (8 s)" : "Échap (8 s)", true);
         }
+    }
+
+    /// <summary>Courte vibration d'une manette XInput ou PlayStation, pour sentir l'étape franchie.</summary>
+    private void RumbleAny(int hidSlot, int ms, double strength)
+    {
+        if (hidSlot >= 0 && _hid.SonySlot(hidSlot))
+        {
+            byte v = (byte)(255 * Math.Clamp(strength, 0, 1));
+            if (_hid.Rumble(hidSlot, v, v))
+            {
+                Task.Delay(ms).ContinueWith(_ => _hid.Rumble(hidSlot, 0, 0));
+                return;
+            }
+        }
+        for (int i = 0; i < 4; i++) if (_connected[i]) { Rumble(i, ms, strength); return; }
+    }
+
+    private void CheckShortcuts(long t, ushort allButtons)
+    {
+        bool guideDown = _consumerHomeDown;
+        byte extraMask = 0;
+        int hapticHid = -1;
+        for (int k = 0; k < HidGamepads.Max; k++)
+        {
+            if (!_hid.NonXboxSlot(k) || !_hid.Snapshot(k, out var hs)) continue;
+            if ((hs.Buttons & PadShortcuts.GUIDE) != 0) { guideDown = true; hapticHid = k; }
+            if (hs.Extra != 0) { extraMask |= hs.Extra; if (hapticHid < 0) hapticHid = k; }
+        }
+        var res = _shortcuts.Step(t, guideDown, extraMask, allButtons, SuppressPadCombos);
+        if (res.Action == null) return;
+        if (res.Haptic) RumbleAny(hapticHid, 90, 0.4);
+        ShortcutTriggered?.Invoke(res.Action, res.Reason ?? "");
     }
 
     /// <summary>Courte vibration d'une manette XInput (les autres : rien), pour sentir l'étape franchie.</summary>

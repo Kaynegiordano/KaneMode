@@ -51,6 +51,8 @@ export const settings = Object.assign({
   uiScale: 100, reduceMotion: false, highContrast: false, padGlyphs: 'auto', padSwap: false, xboxPad: true, hintsBar: 'full', lowFx: false, notifications: true, homeApps: true, homeStores: true,
   // Boutons de la ROG Ally (Command Center, Armoury Crate) : voir Paramètres → Appareil et pilotes
   btnCC: 'taskview', btnAC: 'gamebar', btnACHold: 'home', blockAsusPrompt: true,
+  // Game Bar et multitâche sur les manettes non-Xbox (PS / Home, Mute / Capture, Select + LB / RB)
+  padGuideShortcuts: true, padGuideShort: 'gamebar', padGuideLong: 'taskview', padExtraAction: 'taskview', padTouchpadExtra: false, padComboShortcuts: true,
   // Rangée « Bons plans et nouveautés » de l'accueil : sources, catégories, avance automatique
   dealsSteam: true, dealsEpic: true, dealsGog: true, dealsOther: true,
   dealsFree: true, dealsPromo: true, dealsNew: true, dealsSoon: true, dealsAuto: true,
@@ -86,7 +88,7 @@ export function setAppearance(key, value) {
   } else settings[key] = value;
   saveSettings();
 }
-export function saveSettings() { store.set('settings', settings); applyTheme(); syncAccent(); syncButtons(); syncSounds(); syncIdleProtection(); syncXboxPad(); emit('settings'); }
+export function saveSettings() { store.set('settings', settings); applyTheme(); syncAccent(); syncButtons(); syncSounds(); syncIdleProtection(); syncXboxPad(); syncPadShortcuts(); emit('settings'); }
 // Manette Xbox pour les jeux et manette de la console en mode télé : appliquées par l'app (VirtualXbox.cs)
 let sentXboxPad = null;
 function syncXboxPad() {
@@ -97,6 +99,24 @@ function syncXboxPad() {
   native.send('xbox-pad', v);
 }
 setTimeout(syncXboxPad, 0);
+// Raccourcis Game Bar et multitâche pour les manettes non-Xbox (PadShortcuts.cs)
+let sentPadShortcuts = null;
+function syncPadShortcuts() {
+  if (WIDGET) return;
+  const v = {
+    guideEnabled: settings.padGuideShortcuts !== false,
+    guideShort: settings.padGuideShort || 'gamebar',
+    guideLong: settings.padGuideLong || 'taskview',
+    extraAction: settings.padExtraAction || 'taskview',
+    touchpadExtra: !!settings.padTouchpadExtra,
+    comboEnabled: settings.padComboShortcuts !== false,
+  };
+  const sig = JSON.stringify(v);
+  if (sig === sentPadShortcuts) return;
+  sentPadShortcuts = sig;
+  native.send('pad-shortcuts', v);
+}
+setTimeout(syncPadShortcuts, 0);
 function syncIdleProtection() {
   if (!WIDGET) native.send('idle-protection', { enabled: !!settings.preventIdleLock });
 }

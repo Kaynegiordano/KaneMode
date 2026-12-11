@@ -1790,5 +1790,20 @@
   "Veyra-NRVideo (Streaming & Super Resolution IA)": "Veyra-NRVideo (AI Streaming & Super Resolution)",
   "Veyra-NRVideo installé et vérifié": "Veyra-NRVideo installed and verified",
   "Veyra-NRVideo n’est pas encore installé.": "Veyra-NRVideo is not installed yet.",
-  "Win + Maj + A sur la fenêtre du jeu": "Win + Shift + A on the game window"
+  "Win + Maj + A sur la fenêtre du jeu": "Win + Shift + A on the game window",
+  "Game Bar et multitâche (manettes non-Xbox)": "Game Bar and multitasking (non-Xbox controllers)",
+  "Bouton PS / Home (PlayStation, Nintendo, tierces)": "PS / Home button (PlayStation, Nintendo, third-party)",
+  "Reproduit le bouton Xbox sur DualSense, DualShock 4, Switch Pro, Joy-Con et manettes Bluetooth tierces : appui court pour la Game Bar, appui long (0,5 s) pour le multitâche.": "Replicates the Xbox button on DualSense, DualShock 4, Switch Pro, Joy-Con and third-party Bluetooth controllers: short press for Game Bar, long press (0.5 s) for multitasking.",
+  "Appui court sur PS / Home": "Short press on PS / Home",
+  "Relâché avant 0,5 s": "Released before 0.5 s",
+  "Multitâche": "Multitasking",
+  "Appui long sur PS / Home": "Long press on PS / Home",
+  "Maintenu 0,5 s (vibration courte)": "Held 0.5 s (short rumble)",
+  "Bouton Mute (DualSense) / Capture (Switch)": "Mute button (DualSense) / Capture button (Switch)",
+  "Un seul clic sans attendre d’appui long · jamais utilisé par les jeux PC": "Single press without waiting for a long hold · never used by PC games",
+  "Inclure le clic du pavé tactile (PS4 / PS5)": "Include touchpad click (PS4 / PS5)",
+  "Déclenche la même action que Mute / Capture · désactivé par défaut car certains jeux l’utilisent pour la carte.": "Triggers the same action as Mute / Capture · off by default since some games use it for the map.",
+  "Combinaisons universelles (Select + LB / RB)": "Universal combos (Select + LB / RB)",
+  "Select + LB : Multitâche (Vue des tâches) · Select + RB : Game Bar · fonctionne avec toutes les manettes (8BitDo, génériques…), en pause pendant le streaming.": "Select + LB: Multitasking (Task View) · Select + RB: Game Bar · works with all controllers (8BitDo, generic…), paused during streaming.",
+  "Si Steam tourne en arrière-plan, désactivez « Le bouton Guide active Steam » dans ses réglages pour éviter les doubles déclenchements. Au-dessus d’un jeu administrateur, KaneMode bascule automatiquement sur le protocole Game Bar ou la manette Xbox virtuelle.": "If Steam runs in the background, disable “Guide button focuses Steam” in Steam settings to avoid double triggers. Over an administrator game, KaneMode automatically falls back to the Game Bar protocol or virtual Xbox controller."
 }

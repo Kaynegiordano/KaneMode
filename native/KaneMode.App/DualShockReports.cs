@@ -18,6 +18,10 @@ internal static class DualShockReports
     private static readonly ushort[] Extra = { 0x100, 0x200, 0, 0, 0x20, 0x10, 0x40, 0x80 };
     private const ushort BACK = 0x20, START = 0x10, GUIDE = 0x400, LS = 0x40, RS = 0x80, LB = 0x100, RB = 0x200,
         A = 0x1000, B = 0x2000, X = 0x4000, Y = 0x8000, UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8;
+    // Boutons dédiés des manettes non-Xbox (champ Extra de XState, hors masque XInput)
+    public const byte EXTRA_TOUCHPAD = 0x01; // DualShock 4 / DualSense : clic pavé tactile
+    public const byte EXTRA_MUTE = 0x02;     // DualSense : bouton Mute micro (rapport complet)
+    public const byte EXTRA_CAPTURE = 0x04;  // Nintendo Switch Pro / Joy-Con : bouton Capture
 
     /// <summary>
     /// Rapport de vibration (gauche : moteur grave, droit : aigu). DualShock 4 : 0x05 en USB (32 octets),
@@ -103,26 +107,28 @@ internal static class DualShockReports
         if (p.Length < 9) return false;
         state.LX = Axis8(p[0]); state.LY = Axis8(p[1], true); state.RX = Axis8(p[2]); state.RY = Axis8(p[3], true);
         state.LT = p[7]; state.RT = p[8];
-        Buttons(ref state, p[4], p[5], p[6]);
+        Buttons(ref state, p[4], p[5], p[6], dualSenseFull: false);
         return true;
     }
 
-    // DualSense complet : LX LY RX RY, L2, R2, compteur, croix + faces, épaules…, PS
+    // DualSense complet : LX LY RX RY, L2, R2, compteur, croix + faces, épaules…, PS/Touchpad/Mute
     private static bool Ds5(ReadOnlySpan<byte> p, out HidGamepads.XState state)
     {
         state = default;
         if (p.Length < 10) return false;
         state.LX = Axis8(p[0]); state.LY = Axis8(p[1], true); state.RX = Axis8(p[2]); state.RY = Axis8(p[3], true);
         state.LT = p[4]; state.RT = p[5];
-        Buttons(ref state, p[7], p[8], p[9]);
+        Buttons(ref state, p[7], p[8], p[9], dualSenseFull: true);
         return true;
     }
 
-    private static void Buttons(ref HidGamepads.XState state, byte faces, byte extra, byte ps)
+    private static void Buttons(ref HidGamepads.XState state, byte faces, byte extra, byte ps, bool dualSenseFull)
     {
         for (int i = 0; i < 4; i++) if ((faces & (0x10 << i)) != 0) state.Buttons |= Face[i];
         for (int i = 0; i < 8; i++) if ((extra & (1 << i)) != 0) state.Buttons |= Extra[i];
-        if ((ps & 1) != 0) state.Buttons |= GUIDE;
+        if ((ps & 0x01) != 0) state.Buttons |= GUIDE;
+        if ((ps & 0x02) != 0) state.Extra |= EXTRA_TOUCHPAD;
+        if (dualSenseFull && (ps & 0x04) != 0) state.Extra |= EXTRA_MUTE;
         state.Buttons |= Hat(faces & 15);
     }
 
@@ -203,6 +209,7 @@ internal static class DualShockReports
         if ((shared & 0x01) != 0) state.Buttons |= BACK;   // −
         if ((shared & 0x02) != 0) state.Buttons |= START;  // +
         if ((shared & 0x10) != 0) state.Buttons |= GUIDE;  // Home
+        if ((shared & 0x20) != 0) state.Extra |= EXTRA_CAPTURE; // Capture (carré)
         if (rightStick != 0 && (shared & rightStick) != 0) state.Buttons |= RS;
         if (leftStick != 0 && (shared & leftStick) != 0) state.Buttons |= LS;
     }

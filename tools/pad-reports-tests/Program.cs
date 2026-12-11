@@ -31,6 +31,50 @@ Check("DualSense BT 0x01 simple", PadKind.DualSense, true, R(0x01, 128, 128, 128
 // DualShock 4 : USB et Bluetooth
 Check("DualShock 4 USB Share+Options", PadKind.DualShock4, false, R(0x01, 128, 128, 128, 128, 0x08, 0x30, 0, 0, 0), BACK | START);
 Check("DualShock 4 BT 0x11 Share+Options", PadKind.DualShock4, true, R(0x11, 0xC0, 0x00, 128, 128, 128, 128, 0x08, 0x30, 0, 0, 0), BACK | START);
+
+// Boutons dédiés non-Xbox (Mute DualSense, Pavé tactile DS4/DualSense, Capture Switch)
+void CheckExtra(string name, PadKind kind, bool bt, byte[] report, byte mustHave, byte mustNot = 0)
+{
+    bool ok = DualShockReports.TryRead(kind, bt, report, out var s) && (s.Extra & mustHave) == mustHave && (s.Extra & mustNot) == 0;
+    Console.WriteLine($"{(ok ? "ok  " : "ÉCHEC")} {name} → extra 0x{s.Extra:X2}");
+    if (!ok) fails++;
+}
+CheckExtra("DualSense USB Mute", PadKind.DualSense, false, R(0x01, 128, 128, 128, 128, 0, 0, 1, 0x08, 0x00, 0x04), DualShockReports.EXTRA_MUTE, DualShockReports.EXTRA_TOUCHPAD);
+CheckExtra("DualSense BT 0x31 Touchpad+Mute", PadKind.DualSense, true, R(0x31, 0x10, 128, 128, 128, 128, 0, 0, 1, 0x08, 0x00, 0x06), (byte)(DualShockReports.EXTRA_TOUCHPAD | DualShockReports.EXTRA_MUTE));
+CheckExtra("DualShock 4 USB Touchpad", PadKind.DualShock4, false, R(0x01, 128, 128, 128, 128, 0x08, 0x00, 0x02, 0, 0), DualShockReports.EXTRA_TOUCHPAD, DualShockReports.EXTRA_MUTE);
+CheckExtra("Switch Pro 0x30 Capture", PadKind.Nintendo, false, R(0x30, 0, 0, 0x00, 0x20, 0x00, 0, 0x08, 0x80, 0, 0x08, 0x80), DualShockReports.EXTRA_CAPTURE);
+CheckExtra("Switch Pro 0x3F Capture", PadKind.Nintendo, true, R(0x3F, 0x00, 0x20, 0x08, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80), DualShockReports.EXTRA_CAPTURE);
+
+// Machine à états PadShortcuts : PS/Home court/long, Mute/Capture, Select+LB/RB, streaming
+void Assert(string name, bool ok) { Console.WriteLine($"{(ok ? "ok  " : "ÉCHEC")} {name}"); if (!ok) fails++; }
+var sc = new PadShortcuts();
+// Appui court Guide (< 500 ms) → Game Bar au relâchement
+Assert("Guide court : rien à l'appui", sc.Step(1000, true, 0, 0, false).Action == null);
+Assert("Guide court : Game Bar au relâchement", sc.Step(1200, false, 0, 0, false).Action == "gamebar");
+// Appui long Guide (>= 500 ms) → Multitâche + vibration, rien au relâchement
+Assert("Guide long : début", sc.Step(2000, true, 0, 0, false).Action == null);
+var longRes = sc.Step(2520, true, 0, 0, false);
+Assert("Guide long : Multitâche + vibration", longRes.Action == "taskview" && longRes.Haptic);
+Assert("Guide long : rien au relâchement", sc.Step(2600, false, 0, 0, false).Action == null);
+// Mute / Capture → Multitâche immédiat ; pavé tactile ignoré par défaut
+Assert("Pavé tactile ignoré par défaut", sc.Step(3500, false, DualShockReports.EXTRA_TOUCHPAD, 0, false).Action == null);
+Assert("Mute DualSense → Multitâche", sc.Step(4000, false, DualShockReports.EXTRA_MUTE, 0, false).Action == "taskview");
+Assert("Capture Switch → Multitâche", sc.Step(4500, false, DualShockReports.EXTRA_CAPTURE, 0, false).Action == "taskview");
+sc.Configure(sc.Current with { TouchpadExtra = true });
+Assert("Pavé tactile actif en option", sc.Step(5000, false, DualShockReports.EXTRA_TOUCHPAD, 0, false).Action == "taskview");
+// Combinaisons universelles Select + LB / RB
+Assert("Select + LB début", sc.Step(6000, false, 0, (ushort)(BACK | 0x100), false).Action == null);
+Assert("Select + LB → Multitâche", sc.Step(6200, false, 0, (ushort)(BACK | 0x100), false).Action == "taskview");
+Assert("Select + LB relâché", sc.Step(6300, false, 0, 0, false).Action == null);
+Assert("Select + RB début", sc.Step(7000, false, 0, (ushort)(BACK | 0x200), false).Action == null);
+Assert("Select + RB → Game Bar", sc.Step(7200, false, 0, (ushort)(BACK | 0x200), false).Action == "gamebar");
+Assert("Select + RB relâché", sc.Step(7300, false, 0, 0, false).Action == null);
+// Select + Start + LB ne déclenche pas la combinaison (laisse Select+Start quitter l'émulateur)
+Assert("Select + Start + LB ignoré", sc.Step(8000, false, 0, (ushort)(BACK | START | 0x100), false).Action == null && sc.Step(8300, false, 0, (ushort)(BACK | START | 0x100), false).Action == null);
+// Pendant le streaming KanePlay, Select + LB est ignoré mais PS / Home fonctionne toujours
+Assert("Streaming : Select + LB ignoré", sc.Step(9000, false, 0, (ushort)(BACK | 0x100), true).Action == null && sc.Step(9300, false, 0, (ushort)(BACK | 0x100), true).Action == null);
+Assert("Streaming : Guide court fonctionne", sc.Step(9500, true, 0, 0, true).Action == null && sc.Step(9650, false, 0, 0, true).Action == "gamebar");
+
 Console.WriteLine(fails == 0 ? "Décodage : tout passe" : $"Décodage : {fails} échec(s)");
 
 if (args.Contains("live"))

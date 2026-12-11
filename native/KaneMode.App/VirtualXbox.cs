@@ -59,6 +59,28 @@ public sealed class VirtualXbox : IDisposable
         catch { _builtinOn = true; }
     }
 
+    /// <summary>Vrai si la manette Xbox virtuelle est branchée.</summary>
+    public bool Connected => _pad != null;
+
+    /// <summary>
+    /// Quand KaneMode gère lui-même le bouton PS / Home des manettes non-Xbox (Game Bar / Multitâche),
+    /// on filtre le bit Guide (0x400) recopié vers la manette virtuelle pour éviter tout double déclenchement.
+    /// </summary>
+    public volatile bool StripNonXboxGuide = true;
+
+    private long _pulseGuideUntil;
+
+    /// <summary>
+    /// Injecte une impulsion sur le bouton Xbox Guide de la manette virtuelle (niveau noyau ViGEmBus,
+    /// immunisé contre UIPI au-dessus d'un jeu administrateur). ~120 ms : Game Bar ; ~650 ms : Vue des tâches.
+    /// </summary>
+    public bool PulseGuide(int holdMs)
+    {
+        if (_pad == null) return false;
+        _pulseGuideUntil = Environment.TickCount64 + Math.Clamp(holdMs, 80, 1200);
+        return true;
+    }
+
     /// <summary>Choix de l'utilisateur : manette Xbox pour les jeux.</summary>
     public void Configure(bool enabled) { _enabled = enabled; _nextPlan = 0; }
 
@@ -315,6 +337,16 @@ public sealed class VirtualXbox : IDisposable
                     Submit(pad, default);
                     _idleSent = true;
                 }
+                else if (pad != null && _pulseGuideUntil != 0)
+                {
+                    // Impulsion Guide demandée même hors mode Live (ex. repli UIPI)
+                    bool hold = t < _pulseGuideUntil;
+                    var gp = hold ? new Pad { Buttons = 0x0400 } : default;
+                    if (!hold) _pulseGuideUntil = 0;
+                    if (!gp.Equals(_sent)) Submit(pad, gp);
+                    Thread.Sleep(10);
+                    continue;
+                }
             }
             catch (Exception ex) when (t - lastError > 10000) { lastError = t; Log.Write("Manette Xbox virtuelle : " + ex.GetType().Name + " : " + ex.Message); }
             catch { }
@@ -364,6 +396,13 @@ public sealed class VirtualXbox : IDisposable
             _sourceName = best < 0 ? "" : best < 4 ? "XInput " + best : "HID " + (best - 4);
         }
         var cur = best < 0 ? default : best < 4 ? _x[best] : _h[best - 4];
+        // Manette HID non-Xbox : le bouton PS/Home est géré par PadShortcuts → éviter le double déclenchement
+        if (StripNonXboxGuide && best >= 4 && _hid.NonXboxSlot(best - 4)) cur.Buttons &= unchecked((ushort)~0x0400);
+        if (_pulseGuideUntil != 0)
+        {
+            if (t < _pulseGuideUntil) cur.Buttons |= 0x0400;
+            else _pulseGuideUntil = 0;
+        }
         if (!cur.Equals(_sent)) Submit(pad, cur);
     }
 

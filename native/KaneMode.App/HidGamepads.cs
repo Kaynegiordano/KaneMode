@@ -21,9 +21,11 @@ public sealed class HidGamepads : IDisposable
     private readonly XState[] States = new XState[Max];
     private readonly bool[] Connected = new bool[Max];
 
-    public struct XState { public ushort Buttons; public short LX, LY, RX, RY; public byte LT, RT; }
+    public struct XState { public ushort Buttons; public byte Extra; public short LX, LY, RX, RY; public byte LT, RT; }
     private readonly PadKind[] _kind = new PadKind[Max];
     public bool SonyConnected { get { lock (_lock) return Enumerable.Range(0, Max).Any(i => DualShockReports.IsSony(_kind[i]) && Connected[i]); } }
+    /// <summary>Manette non-Xbox lue en HID (PlayStation, Nintendo).</summary>
+    public bool NonXboxSlot(int slot) { lock (_lock) return _kind[slot] != PadKind.XInput && Connected[slot]; }
     /// <summary>Manette XInput lue en HID (manette de la console, manette Xbox).</summary>
     public bool XInputSlot(int slot) { lock (_lock) return _kind[slot] == PadKind.XInput && Connected[slot]; }
     public bool SonySlot(int slot) { lock (_lock) return DualShockReports.IsSony(_kind[slot]) && Connected[slot]; }

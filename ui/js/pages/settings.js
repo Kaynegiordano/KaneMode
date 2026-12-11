@@ -966,6 +966,25 @@ const BUILDERS = {
     }, 'xbox-drivers');
     native.send('xbox-pad', {});
     showXboxState();
+
+    h2(s, 'i-view', t('Game Bar et multitâche (manettes non-Xbox)'));
+    toggle(s, 'padGuideShortcuts', t('Bouton PS / Home (PlayStation, Nintendo, tierces)'), t('Reproduit le bouton Xbox sur DualSense, DualShock 4, Switch Pro, Joy-Con et manettes Bluetooth tierces : appui court pour la Game Bar, appui long (0,5 s) pour le multitâche.'));
+    const padAct = (title, desc, key, opts) => infoRow(s, title, desc, segmented(
+      opts.map(([value, label]) => ({ value, label })),
+      settings[key], v => { settings[key] = v; saveSettings(); }, key));
+    padAct(t('Appui court sur PS / Home'), t('Relâché avant 0,5 s'), 'padGuideShort', [
+      ['gamebar', t('Game Bar')], ['taskview', t('Multitâche')], ['qam', t('Accès rapide')], ['home', t('Accueil')], ['none', t('Rien')],
+    ]);
+    padAct(t('Appui long sur PS / Home'), t('Maintenu 0,5 s (vibration courte)'), 'padGuideLong', [
+      ['taskview', t('Multitâche')], ['gamebar', t('Game Bar')], ['screenshot', t('Capture')], ['home', t('Accueil')], ['none', t('Rien')],
+    ]);
+    padAct(t('Bouton Mute (DualSense) / Capture (Switch)'), t('Un seul clic sans attendre d’appui long · jamais utilisé par les jeux PC'), 'padExtraAction', [
+      ['taskview', t('Multitâche')], ['gamebar', t('Game Bar')], ['screenshot', t('Capture')], ['none', t('Rien')],
+    ]);
+    toggle(s, 'padTouchpadExtra', t('Inclure le clic du pavé tactile (PS4 / PS5)'), t('Déclenche la même action que Mute / Capture · désactivé par défaut car certains jeux l’utilisent pour la carte.'));
+    toggle(s, 'padComboShortcuts', t('Combinaisons universelles (Select + LB / RB)'), t('Select + LB : Multitâche (Vue des tâches) · Select + RB : Game Bar · fonctionne avec toutes les manettes (8BitDo, génériques…), en pause pendant le streaming.'));
+    s.append(el('div', 'notice', t('Si Steam tourne en arrière-plan, désactivez « Le bouton Guide active Steam » dans ses réglages pour éviter les doubles déclenchements. Au-dessus d’un jeu administrateur, KaneMode bascule automatiquement sur le protocole Game Bar ou la manette Xbox virtuelle.')));
+
     page.padName = infoRow(s, t('Aucune manette détectée'), t('Appuyez sur un bouton de la manette pour la réveiller'));
     const tester = el('div', 'set-row');
     tester.style.gridTemplateColumns = '1fr';

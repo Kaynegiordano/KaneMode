@@ -341,6 +341,30 @@ public static class Native
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, INPUT[] inputs, int size);
 
+    /// <summary>Vrai si la fenêtre au premier plan appartient à un processus élevé (administrateur) : UIPI bloque alors SendInput.</summary>
+    public static bool IsForegroundElevated()
+    {
+        IntPtr f = GetForegroundWindow();
+        if (f == IntPtr.Zero) return false;
+        uint pid = WindowProcessId(f);
+        if (pid == 0 || pid == (uint)Environment.ProcessId) return false;
+        // PROCESS_QUERY_INFORMATION (0x0400) est refusé (ERROR_ACCESS_DENIED = 5) si la cible est élevée et pas nous
+        IntPtr h = OpenProcess(0x0400, false, pid);
+        if (h != IntPtr.Zero) { CloseHandle(h); return false; }
+        return Marshal.GetLastWin32Error() == 5;
+    }
+
+    /// <summary>Ouvre la Game Bar via son protocole Windows (contourne UIPI au-dessus d'un jeu administrateur).</summary>
+    public static bool OpenGameBarUri()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-gamebar://") { UseShellExecute = true });
+            return true;
+        }
+        catch { return false; }
+    }
+
     /// <summary>Appuie sur les touches dans l'ordre puis les relâche dans l'ordre inverse (ex. Windows + G).</summary>
     public static bool SendKeys(params ushort[] keys)
     {

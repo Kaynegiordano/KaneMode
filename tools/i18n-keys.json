@@ -932,6 +932,12 @@
  "Applis web populaires <small>un clic pour les ajouter</small>": [
   "ui/js/pages/add.js"
  ],
+ "Appui court sur PS / Home": [
+  "ui/js/pages/settings.js"
+ ],
+ "Appui long sur PS / Home": [
+  "ui/js/pages/settings.js"
+ ],
  "Appuyez sur un bouton de la manette pour la réveiller": [
   "ui/js/pages/settings.js"
  ],
@@ -1342,6 +1348,12 @@
  "Bouton d’alimentation, écran, veille du système": [
   "ui/js/pages/settings.js"
  ],
+ "Bouton Mute (DualSense) / Capture (Switch)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Bouton PS / Home (PlayStation, Nintendo, tierces)": [
+  "ui/js/pages/settings.js"
+ ],
  "Boutons de la console": [
   "ui/js/pages/settings.js"
  ],
@@ -1614,6 +1626,9 @@
  "Collections…": [
   "ui/js/pages/game.js"
  ],
+ "Combinaisons universelles (Select + LB / RB)": [
+  "ui/js/pages/settings.js"
+ ],
  "Commande de son spatial indisponible": [
   "host/lib/dolby.js"
  ],
@@ -1827,6 +1842,9 @@
   "ui/js/nav.js"
  ],
  "Déclarée à Windows comme application de jeu : elle peut devenir l’application d’accueil du mode Xbox.": [
+  "ui/js/pages/settings.js"
+ ],
+ "Déclenche la même action que Mute / Capture · désactivé par défaut car certains jeux l’utilisent pour la carte.": [
   "ui/js/pages/settings.js"
  ],
  "Décompression de {name}…": [
@@ -2454,6 +2472,9 @@
  "Game Bar": [
   "ui/js/pages/settings.js"
  ],
+ "Game Bar et multitâche (manettes non-Xbox)": [
+  "ui/js/pages/settings.js"
+ ],
  "Génération d’images NVIDIA": [
   "ui/js/widget.js"
  ],
@@ -2657,6 +2678,9 @@
   "ui/js/pages/settings.js"
  ],
  "Inchangé": [
+  "ui/js/pages/settings.js"
+ ],
+ "Inclure le clic du pavé tactile (PS4 / PS5)": [
   "ui/js/pages/settings.js"
  ],
  "Indépendants du son de démarrage": [
@@ -3318,6 +3342,9 @@
  "Maintenez Start/Options 1 s. Dans KaneMode : stick gauche et boutons pour naviguer, stick droit pour le curseur. Dans les autres fenêtres : sticks pour le curseur, A/Croix pour cliquer, Y/Triangle pour le clic droit, B/Rond pour revenir en arrière, X/Carré maintenu avec le stick pour défiler, LB/L1 pour le clic du milieu, RB/R1 pour avancer, croix pour défiler par crans.": [
   "ui/js/pages/settings.js"
  ],
+ "Maintenu 0,5 s (vibration courte)": [
+  "ui/js/pages/settings.js"
+ ],
  "Maintenu une seconde": [
   "ui/js/pages/settings.js"
  ],
@@ -3636,6 +3663,9 @@
   "ui/js/pages/settings.js"
  ],
  "Moyenne": [
+  "ui/js/pages/settings.js"
+ ],
+ "Multitâche": [
   "ui/js/pages/settings.js"
  ],
  "Nature": [
@@ -4572,6 +4602,9 @@
  "Rejoue l’animation et le son choisis": [
   "ui/js/pages/settings.js"
  ],
+ "Relâché avant 0,5 s": [
+  "ui/js/pages/settings.js"
+ ],
  "Relire les sorties audio et l’installation de Dolby Access": [
   "ui/js/dolby-settings.js"
  ],
@@ -4606,6 +4639,9 @@
  ],
  "Reprise instantanée": [
   "ui/index.html"
+ ],
+ "Reproduit le bouton Xbox sur DualSense, DualShock 4, Switch Pro, Joy-Con et manettes Bluetooth tierces : appui court pour la Game Bar, appui long (0,5 s) pour le multitâche.": [
+  "ui/js/pages/settings.js"
  ],
  "Requête invalide": [
   "host/server.js"
@@ -4829,6 +4865,9 @@
  "Select : menu · Start : accès rapide": [
   "ui/js/pages/settings.js"
  ],
+ "Select + LB : Multitâche (Vue des tâches) · Select + RB : Game Bar · fonctionne avec toutes les manettes (8BitDo, génériques…), en pause pendant le streaming.": [
+  "ui/js/pages/settings.js"
+ ],
  "Sélectionné : {a} · actif : {b}": [
   "ui/js/dolby-settings.js"
  ],
@@ -4851,6 +4890,9 @@
  ],
  "SHA256SUMS.txt introuvable sur la release officielle Veyra : installation annulée par sécurité.": [
   "host/lib/upscalers.js"
+ ],
+ "Si Steam tourne en arrière-plan, désactivez « Le bouton Guide active Steam » dans ses réglages pour éviter les doubles déclenchements. Au-dessus d’un jeu administrateur, KaneMode bascule automatiquement sur le protocole Game Bar ou la manette Xbox virtuelle.": [
+  "ui/js/pages/settings.js"
  ],
  "Silencieux": [
   "ui/js/pages/settings.js",
@@ -5315,6 +5357,9 @@
  ],
  "Un jeu": [
   "ui/js/personalization-settings.js"
+ ],
+ "Un seul clic sans attendre d’appui long · jamais utilisé par les jeux PC": [
+  "ui/js/pages/settings.js"
  ],
  "Une adresse web ou un lien d’application (steam://, ms-settings:…) qui s’ouvre dans le navigateur ou l’appli associée.": [
   "ui/js/pages/add.js"

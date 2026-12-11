@@ -96,6 +96,7 @@ public partial class MainWindow : Window
         _pads.Reclaim += () => Dispatcher.BeginInvoke(ReclaimForeground);
         _pads.Knock += () => Dispatcher.BeginInvoke(LogPadKnock);
         _pads.QuitRequested += (how, full) => Dispatcher.BeginInvoke(() => QuitEmulatedGame(how, full));
+        _pads.ShortcutTriggered += (action, reason) => Dispatcher.BeginInvoke(() => OnPadShortcut(action, reason));
         _pads.MouseModeChanged += on => Dispatcher.BeginInvoke(() =>
         {
             _cursor.Set(on); // curseur de KaneMode quand Windows cache le sien (mode Xbox)
@@ -293,7 +294,7 @@ public partial class MainWindow : Window
     private VirtualXbox.Use XboxUse()
     {
         long t = Environment.TickCount64;
-        if (t - _kanePlayCheckedAt > 1000) { _kanePlayCheckedAt = t; _kanePlayRunning = Native.ProcessRunning("KanePlay"); }
+        if (t - _kanePlayCheckedAt > 1000) { _kanePlayCheckedAt = t; _kanePlayRunning = Native.ProcessRunning("KanePlay"); _pads.SuppressPadCombos = _kanePlayRunning; }
         var g = _game;
         if (_kanePlayRunning || (g != null && g.Id.StartsWith("rom:", StringComparison.Ordinal))) return VirtualXbox.Use.RealPads;
         if (_pads.MouseMode) return VirtualXbox.Use.Idle;
@@ -593,22 +594,50 @@ public partial class MainWindow : Window
         _watch = null;
     }
 
-    // ---------- Boutons de la console (ROG Ally) ----------
+    // ---------- Boutons de la console (ROG Ally) et raccourcis manettes non-Xbox ----------
     private void OnDeviceButton(string button)
     {
         string action = _buttonActions.TryGetValue(button, out var a) ? a : "none";
         Log.Write($"Bouton {button} : {action}");
         if (action == "none" || !_ready) return;
         if (_blockAsusPrompt) _ = CloseAsusPromptAsync();
+        TriggerSystemAction(action);
+    }
+
+    private void OnPadShortcut(string action, string reason)
+    {
+        if (action == "none" || !_ready) return;
+        Log.Write($"Manette ({reason}) : {action}");
+        TriggerSystemAction(action);
+    }
+
+    private void TriggerSystemAction(string action)
+    {
         IntPtr front = Native.GetForegroundWindow();
         bool ours = front == Hwnd;
         switch (action)
         {
             case "gamebar":
-                Native.SendKeys(Native.VK_LWIN, 0x47 /* G */);
+                if (Native.IsForegroundElevated())
+                {
+                    Log.Write("Game Bar : fenêtre administrateur détectée, ouverture par protocole");
+                    if (!Native.OpenGameBarUri()) _xbox.PulseGuide(120);
+                }
+                else if (!Native.SendKeys(Native.VK_LWIN, 0x47 /* G */))
+                {
+                    if (!Native.OpenGameBarUri()) _xbox.PulseGuide(120);
+                }
                 break;
             case "taskview":
-                Native.SendKeys(Native.VK_LWIN, Native.VK_TAB);
+                if (Native.IsForegroundElevated() && _xbox.Connected)
+                {
+                    Log.Write("Multitâche : fenêtre administrateur détectée, impulsion Guide sur manette Xbox virtuelle");
+                    _xbox.PulseGuide(650);
+                }
+                else if (!Native.SendKeys(Native.VK_LWIN, Native.VK_TAB))
+                {
+                    _xbox.PulseGuide(650);
+                }
                 break;
             case "screenshot":
                 // Capture de la Game Bar (dossier Vidéos\Captures)
@@ -815,6 +844,21 @@ public partial class MainWindow : Window
                         if (root.TryGetProperty(key, out var v) && v.GetString() is string act) _buttonActions[key] = act;
                     if (root.TryGetProperty("blockPrompt", out var bp)) _blockAsusPrompt = bp.ValueKind == JsonValueKind.True;
                     break;
+                case "pad-shortcuts":
+                {
+                    // Raccourcis système (Game Bar, Multitâche) pour les manettes non-Xbox et combinaisons universelles
+                    var cur = _pads.ShortcutConfig;
+                    var cfg = new PadShortcuts.Config(
+                        GuideEnabled: root.TryGetProperty("guideEnabled", out var ge) ? ge.ValueKind != JsonValueKind.False : cur.GuideEnabled,
+                        GuideShort: Text(root, "guideShort") ?? cur.GuideShort,
+                        GuideLong: Text(root, "guideLong") ?? cur.GuideLong,
+                        ExtraAction: Text(root, "extraAction") ?? cur.ExtraAction,
+                        TouchpadExtra: root.TryGetProperty("touchpadExtra", out var te) ? te.ValueKind == JsonValueKind.True : cur.TouchpadExtra,
+                        ComboEnabled: root.TryGetProperty("comboEnabled", out var ce) ? ce.ValueKind != JsonValueKind.False : cur.ComboEnabled);
+                    _pads.ConfigureShortcuts(cfg);
+                    _xbox.StripNonXboxGuide = cfg.GuideEnabled;
+                    break;
+                }
                 case "stay":
                     _returnTo = IntPtr.Zero; // l'utilisateur est allé ailleurs dans KaneMode
                     break;

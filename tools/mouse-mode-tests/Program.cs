@@ -14,7 +14,7 @@ internal static class Log { public static void Write(string text) { } }
 internal sealed class VirtualXbox { public static volatile int UserIndex = -1; }
 internal static class Paths { public static string Data => Path.GetTempPath(); }
 // Raw Input demande WPF (fenêtre cachée) : le banc d'essai n'en a pas besoin
-internal sealed class RawInputSink : IDisposable { public RawInputSink(Action<string, byte[]> report) { } public void Enable(bool on) { } public void Dispose() { } }
+internal sealed class RawInputSink : IDisposable { public RawInputSink(Action<string, byte[]> report, Action<bool>? consumerHome = null) { } public void Enable(bool on) { } public void EnableConsumer(bool on) { } public void Dispose() { } }
 internal static class Program
 {
     private static void Check(bool ok, string text) { if (!ok) throw new Exception(text); }
