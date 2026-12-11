@@ -110,7 +110,7 @@ const SETUP = {
       input_quit_gamepad_combo: '3', input_exit_emulator: 'nul', input_menu_toggle_gamepad_combo: '2', quit_press_twice: 'false', confirm_quit: 'false',
       system_directory: c.bios, savefile_directory: mkdir(path.join(c.saves, 'RetroArch', 'saves')),
       savestate_directory: mkdir(path.join(c.saves, 'RetroArch', 'states')),
-      savestate_auto_save: 'true', savestate_auto_load: 'true',
+      savestate_auto_save: 'true', savestate_auto_load: 'true', savestate_thumbnail_enable: 'true',
       // Le jeu, rien d'autre : pas de messages ni de notifications à l'écran, réglages non réécrits en quittant
       menu_driver: 'ozone', config_save_on_exit: 'false', video_font_enable: 'false', menu_enable_widgets: 'false',
       notification_show_autoconfig: 'false', notification_show_remap_load: 'false', notification_show_config_override_load: 'false',

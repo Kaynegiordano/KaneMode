@@ -15,6 +15,7 @@ const emuSetup = require('./lib/emu-setup');
 const emuMetaLib = require('./lib/emu-meta');
 const nintendoLib = require('./lib/nintendo-art');
 const emuMods = require('./lib/emu-mods');
+const emuStates = require('./lib/emu-states');
 const emuPresets = require('./lib/emu-presets');
 const sys = require('./lib/system');
 const device = require('./lib/device');
@@ -1216,20 +1217,25 @@ function staleResume(e, args) {
   return moved;
 }
 const emuAutoUpdate = { at: 0 };
-/**
- * Supprime les sauvegardes d'état automatiques (« .state.auto ») d'un jeu RetroArch ; renvoie leur
- * nombre. backup : renommées en « .state.auto.bak » au lieu d'être supprimées.
- */
-function forgetResume(e, { backup = false } = {}) {
+/** Noms de base possibles des fichiers d'état RetroArch d'un jeu (ROM, zip interne, disque décompressé). */
+function romStateNames(e) {
   const names = new Set();
   const base = f => path.basename(f, path.extname(f)).toLowerCase();
   if (e.romPath) names.add(base(e.romPath));
   const inner = /#([^"]+)"/.exec((e.launch && e.launch.args) || '');
   if (inner) names.add(base(inner[1]));
-  // Jeu décompressé : le fichier donné à RetroArch (.cue, .m3u…)
   const sys = emu.SYSTEMS.find(s => s.id === e.system);
   if (e.archive === 'extract' && sys) { const f = emuArchive.ready(e.romPath, sys.exts, { m3u: true }); if (f) names.add(base(f)); }
   if (e.discs && e.romPath) names.add(base(e.romPath));
+  return names;
+}
+
+/**
+ * Supprime les sauvegardes d'état automatiques (« .state.auto ») d'un jeu RetroArch ; renvoie leur
+ * nombre. backup : renommées en « .state.auto.bak » au lieu d'être supprimées.
+ */
+function forgetResume(e, { backup = false } = {}) {
+  const names = romStateNames(e);
   const dir = path.join(emuDirs().saves, 'RetroArch', 'states');
   let removed = 0;
   const walk = d => {
@@ -2022,6 +2028,36 @@ const routes = {
     const e = findEntry(String(b.id || ''));
     if (!e || e.source !== 'rom') return json(res, 404, { ok: false, error: 'Jeu inconnu' });
     json(res, 200, { ok: true, removed: forgetResume(e) });
+  },
+  // Points de reprise visuels d'un jeu RetroArch : liste, activation et suppression
+  'GET /api/emu/states': (req, res, q) => {
+    const e = findEntry(String(q.get('id') || ''));
+    if (!e || e.source !== 'rom' || e.emulatorId !== 'retroarch') return json(res, 200, { states: [] });
+    const dir = path.join(emuDirs().saves, 'RetroArch', 'states');
+    const states = emuStates.listStates(dir, romStateNames(e)).map(s => ({
+      id: s.id,
+      slot: s.slot,
+      mtime: s.mtime,
+      size: s.size,
+      thumb: s.thumb ? `/preview?path=${encodeURIComponent(s.thumb)}&v=${s.mtime}` : null,
+    }));
+    json(res, 200, { states });
+  },
+  'POST /api/emu/states/load': async (req, res) => {
+    const b = await readBody(req);
+    const e = findEntry(String(b.id || ''));
+    if (!e || e.source !== 'rom' || e.emulatorId !== 'retroarch') return json(res, 404, { ok: false, error: 'Jeu inconnu' });
+    const dir = path.join(emuDirs().saves, 'RetroArch', 'states');
+    try { json(res, 200, emuStates.activateState(dir, romStateNames(e), String(b.state || ''))); }
+    catch (err) { json(res, 400, { ok: false, error: err.message }); }
+  },
+  'POST /api/emu/states/delete': async (req, res) => {
+    const b = await readBody(req);
+    const e = findEntry(String(b.id || ''));
+    if (!e || e.source !== 'rom' || e.emulatorId !== 'retroarch') return json(res, 404, { ok: false, error: 'Jeu inconnu' });
+    const dir = path.join(emuDirs().saves, 'RetroArch', 'states');
+    try { json(res, 200, emuStates.deleteState(dir, romStateNames(e), String(b.state || ''))); }
+    catch (err) { json(res, 400, { ok: false, error: err.message }); }
   },
   // Le jeu s'est fermé (KaneMode l'a vu) : on peut le relancer tout de suite
   'POST /api/launch/ended': async (req, res) => {

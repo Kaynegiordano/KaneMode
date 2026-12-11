@@ -484,6 +484,47 @@ function achievementsSection(g, r) {
   return box;
 }
 
+/** Frise des points de reprise visuels d'un jeu RetroArch (captures, reprise directe ou suppression). */
+function saveStatesSection(g, list) {
+  const box = el('section', 'save-states');
+  box.append(el('h2', 'row-title', `${esc(t('Points de reprise'))} <small>${esc(t('{n} disponible(s)', { n: list.length }))}</small>`));
+  const row = el('div', 'row states-row');
+  const slotLabel = slot => (slot === 'auto' ? t('Reprise auto') : t('Emplacement {n}', { n: slot }));
+  for (const s of list) {
+    const when = s.mtime ? new Date(s.mtime).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    const card = el('div', 'state-card',
+      `<div class="state-thumb">${s.thumb ? `<img src="${esc(s.thumb)}" alt="" loading="lazy">` : icon('i-clock')}<span class="state-badge">${esc(slotLabel(s.slot))}</span></div>` +
+      `<div class="state-meta"><b>${esc(slotLabel(s.slot))}</b><small>${esc(when)}</small></div>`);
+    nav(card, async () => {
+      const choice = await dialog({
+        title: slotLabel(s.slot),
+        text: when ? esc(when) : esc(g.name),
+        buttons: [
+          { label: t('Reprendre à ce moment'), value: 'load', icon: 'i-play', primary: true },
+          { label: t('Supprimer ce point de reprise'), value: 'delete', icon: 'i-trash', danger: true },
+          { label: t('Fermer'), value: null },
+        ],
+      });
+      if (choice === 'load') {
+        try {
+          await api.post('/api/emu/states/load', { id: g.id, state: s.id });
+          launch(g);
+        } catch (err) { toast(err.message, { error: true }); }
+      } else if (choice === 'delete' && (await confirmDialog(t('Supprimer ce point de reprise ?'), t('Cette sauvegarde d’état sera définitivement effacée.'), t('Supprimer'), true))) {
+        try {
+          await api.post('/api/emu/states/delete', { id: g.id, state: s.id });
+          card.remove();
+          if (!row.children.length) box.remove();
+          toast(t('Point de reprise supprimé'));
+        } catch (err) { toast(err.message, { error: true }); }
+      }
+    }, 'state:' + s.id);
+    row.append(card);
+  }
+  box.append(row);
+  return box;
+}
+
 // HDR propre à un jeu : suit le réglage général (Paramètres → HDR automatique), toujours ou jamais
 async function gameHdrDialog(g) {
   const modes = await api.get('/api/game-hdr').catch(() => ({}));
@@ -573,6 +614,12 @@ definePage('game', {
     root.replaceChildren(hero, bar);
     // Succès Steam (cache de Steam sur ce PC) : progression, derniers débloqués, prochains à débloquer
     if (g.steamAppId) api.get(`/api/achievements?id=${encodeURIComponent(g.id)}`).then(r => { if (r && r.total && this.g === g) bar.after(achievementsSection(g, r)); }).catch(() => {});
+    // Points de reprise visuels (RetroArch) : captures et reprise directe à l'emplacement choisi
+    if (g.source === 'rom' && g.emulatorId === 'retroarch' && !g.demo) {
+      api.get(`/api/emu/states?id=${encodeURIComponent(g.id)}`).then(r => {
+        if (r && Array.isArray(r.states) && r.states.length && this.g === g) bar.after(saveStatesSection(g, r.states));
+      }).catch(() => {});
+    }
     // Images/s mesurées sur cette console (pilote AMD), comme les moyennes des joueurs Steam Deck
     if (!g.streamHost && g.type !== 'app') api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}`).then(r => {
       const top = r && r.modes && r.modes[0];

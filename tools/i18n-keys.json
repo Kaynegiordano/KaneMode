@@ -206,6 +206,9 @@
  "{n} consoles": [
   "ui/js/pages/settings.js"
  ],
+ "{n} disponible(s)": [
+  "ui/js/pages/game.js"
+ ],
  "{n} disque": [
   "ui/js/pages/emulation.js"
  ],
@@ -1357,6 +1360,9 @@
  "Cet appareil": [
   "ui/js/pages/settings.js"
  ],
+ "Cette sauvegarde d’état sera définitivement effacée.": [
+  "ui/js/pages/game.js"
+ ],
  "Changer": [
   "ui/js/pages/emulation.js"
  ],
@@ -2032,6 +2038,9 @@
  ],
  "Emplacement": [
   "ui/js/pages/add.js"
+ ],
+ "Emplacement {n}": [
+  "ui/js/pages/game.js"
  ],
  "Emplacements": [
   "ui/js/pages/add.js"
@@ -3922,6 +3931,15 @@
  "Plus bas : moins de chaleur et plus d’autonomie": [
   "ui/js/pages/settings.js"
  ],
+ "Point de reprise introuvable": [
+  "host/lib/emu-states.js"
+ ],
+ "Point de reprise supprimé": [
+  "ui/js/pages/game.js"
+ ],
+ "Points de reprise": [
+  "ui/js/pages/game.js"
+ ],
  "Police": [
   "ui/js/pages/settings.js"
  ],
@@ -4332,8 +4350,14 @@
   "ui/js/pages/emulation.js",
   "ui/js/pages/home.js"
  ],
+ "Reprendre à ce moment": [
+  "ui/js/pages/game.js"
+ ],
  "Reprendre le jeu en cours ou retrouver votre dernière partie": [
   "ui/js/personalization-settings.js"
+ ],
+ "Reprise auto": [
+  "ui/js/pages/game.js"
  ],
  "Reprise instantanée": [
   "ui/index.html"
@@ -4768,6 +4792,12 @@
   "ui/js/pages/game.js"
  ],
  "Supprimer « {name} » ?": [
+  "ui/js/pages/game.js"
+ ],
+ "Supprimer ce point de reprise": [
+  "ui/js/pages/game.js"
+ ],
+ "Supprimer ce point de reprise ?": [
   "ui/js/pages/game.js"
  ],
  "Supprimer de la bibliothèque": [

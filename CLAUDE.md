@@ -4,6 +4,12 @@ Ce fichier résume le projet pour reprendre le travail sans contexte. **Répondr
 français.** Tout le texte visible (interface, messages, notes de version) et les commentaires du code
 sont en français. Les messages de commit sont en anglais.
 
+## Version 4.41.0 : points de reprise visuels de l’émulation et moteur KanePlay à jour
+
+- **Points de reprise visuels** : `host/lib/emu-states.js` (liste `.state.auto`/`.stateN` + miniatures `.png`, activation dans `.state.auto` avec `.bak`, suppression sécurisée), `savestate_thumbnail_enable: 'true'` dans `emu-setup.js`, routes `GET /api/emu/states`, `POST /api/emu/states/load`, `POST /api/emu/states/delete` dans `server.js`, frise visuelle dans `ui/js/pages/game.js` + `ui/app.css` + traductions `en.json` (`0` manquant, `0` en trop).
+- **Moteur KanePlay** : fusion de 75 commits amont `moonlight-qt` + sous-module `moonlight-common-c` + dépendances `moonlight-qt-deps v23` (Vulkan swapchain deadlock, mise à l’échelle SDL, crypto-agility RSA-4096, DPI Windows, adaptation `datausage.cpp` à `LiGetRTP*Stats`).
+- **Tests** : `verify-save-states.js` (4), `check-code.js`, `i18n.js`, `verify-interface.cjs` (20/20 sous `playwright-core 1.66.0`), bancs C#.
+
 ## Version 4.40.2 : interrupteur « Manette intégrée », manette de la console remise en marche
 
 - Retour de l’utilisateur : la manette de la ROG Ally ne fonctionnait plus du tout en mode portable (journal non reçu, cause non confirmée) ; demande d’un simple interrupteur dans le widget Game Bar de KaneMode et dans les Paramètres.
