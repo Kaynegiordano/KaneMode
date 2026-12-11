@@ -183,7 +183,7 @@ if (native.available) document.documentElement.classList.add('native');
 // ---------- Accès rapide ----------
 let sysTimer;
 async function pollSystem() {
-  if (!$('#cpu-bar')) return; // section « Moniteur » masquée
+  if (!$('#cpu-bar') || Date.now() - input.last < 350) return; // section « Moniteur » masquée ou navigation en cours
   try {
     const s = await api.get('/api/system');
     $('#cpu-bar').style.width = s.cpu + '%';

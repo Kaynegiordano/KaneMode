@@ -165,7 +165,7 @@ definePage('home', {
     const inProgress = running.has(g.id);
     const padBadge = m.controller ? `<span class="pill pad ${m.controller === 'full' ? 'full' : 'part'}">${icon('i-gamepad')}${esc(m.controller === 'full' ? t('Compatible manette') : t('Compatibilité partielle'))}</span>` : '';
     const titleHtml = bigArt && g.art?.logo && target.dataset.key !== 'home-resume'
-      ? `<div class="home-logo"><img src="${esc(g.art.logo)}" alt="${esc(g.name)}"></div>`
+      ? `<div class="home-logo"><img src="${esc(g.art.logo)}" decoding="async" alt="${esc(g.name)}"></div>`
       : `<h1>${esc(g.name)}</h1>`;
     const ctaHtml = bigArt && target.dataset.key !== 'home-resume'
       ? `<span class="big-art-cta${inProgress ? ' is-running' : ''}">${icon('i-play')}${esc(inProgress ? t('Reprendre') : t('Jouer'))}</span>`

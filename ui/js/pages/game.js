@@ -16,13 +16,18 @@ export function setBackground(src) {
   clearTimeout(bgTimer);
   bgTimer = setTimeout(() => {
     const img = new Image();
+    img.decoding = 'async';
     img.onload = () => {
-      if (bgWanted !== src) return;
-      const next = layers[bgIdx ^ 1];
-      next.style.backgroundImage = `url("${src}")`;
-      next.classList.add('show');
-      layers[bgIdx].classList.remove('show');
-      bgIdx ^= 1;
+      const applyBg = () => {
+        if (bgWanted !== src) return;
+        const next = layers[bgIdx ^ 1];
+        next.style.backgroundImage = `url("${src}")`;
+        next.classList.add('show');
+        layers[bgIdx].classList.remove('show');
+        bgIdx ^= 1;
+      };
+      if (img.decode) img.decode().catch(() => {}).then(applyBg);
+      else applyBg();
     };
     img.src = src;
   }, 220);
@@ -192,7 +197,8 @@ export async function launch(g, opts = {}) {
   launching = { g, layer };
   let waitForGame = false;
   try {
-    native.send('foreground', { id: g.id }); // relevé des fenêtres avant le lancement, puis passage de la main
+    const fgMsg = g.streamHost || g.source === 'kaneplay' ? { id: g.id, window: KANEPLAY_WINDOW } : { id: g.id };
+    native.send('foreground', fgMsg); // relevé des fenêtres avant le lancement, puis passage de la main
     let r = await api.post('/api/launch', { id: g.id, fresh: !!opts.fresh, emuOnly: !!opts.emuOnly, stream: !!opts.stream });
     // Premier jeu d'une console : son émulateur s'installe ici, puis le jeu démarre
     if (r.needsEmulator) {
@@ -201,7 +207,7 @@ export async function launch(g, opts = {}) {
       if (!launching || launching.layer !== layer) return;
       g = lib.byId(g.id) || g;
       r = error ? { ok: false, error } : await api.post('/api/launch', { id: g.id, fresh: !!opts.fresh, emuOnly: !!opts.emuOnly, stream: !!opts.stream });
-      if (r.ok) native.send('foreground', { id: g.id });
+      if (r.ok) native.send('foreground', fgMsg);
     }
     // Jeu dans une archive que l'émulateur ne lit pas : décompressé une fois, puis lancé
     if (r.needsExtract) {
@@ -209,7 +215,7 @@ export async function launch(g, opts = {}) {
       const error = await extractGame(g.id, text => { if (launching && launching.layer === layer) status.textContent = text; });
       if (!launching || launching.layer !== layer) return;
       r = error ? { ok: false, error } : await api.post('/api/launch', { id: g.id, fresh: !!opts.fresh, emuOnly: !!opts.emuOnly, stream: !!opts.stream });
-      if (r.ok) native.send('foreground', { id: g.id });
+      if (r.ok) native.send('foreground', fgMsg);
     }
     if (r.needsBios) {
       native.send('external-cancel');

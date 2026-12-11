@@ -142,7 +142,7 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
   position: fixed; top: calc(var(--top) + 6px); right: max(12px, calc(var(--gutter) - 12px)); z-index: 32;
   width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - var(--top) - var(--bottom) - 18px);
   display: flex; flex-direction: column; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.12);
-  background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(24px) saturate(1.35);
+  background: rgba(20, 27, 37, 0.98);
   box-shadow: 0 22px 64px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   opacity: 0; transform: translateY(-10px) scale(0.98); transform-origin: top right; pointer-events: none;
   transition: opacity 160ms ease, transform 200ms var(--ease);
@@ -361,7 +361,7 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
   position: absolute; left: 8px; bottom: 8px; z-index: 4;
   display: inline-flex; align-items: center; gap: 6px;
   padding: 3px 9px 3px 7px; border-radius: 999px;
-  background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(6px);
+  background: rgba(0, 0, 0, 0.82);
   font-size: 11px; font-weight: 700; letter-spacing: 0.03em;
   opacity: 0; transform: translateY(4px); transition: opacity 180ms, transform 180ms;
 }
@@ -446,7 +446,7 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
 .game-sticky {
   position: fixed; top: var(--top); left: 0; right: 0; z-index: 18;
   display: flex; align-items: center; gap: 12px; padding: 9px var(--gutter);
-  background: color-mix(in srgb, var(--panel) 90%, transparent); backdrop-filter: blur(18px);
+  background: rgba(20, 27, 37, 0.97);
   border-bottom: 1px solid var(--line);
   opacity: 0; transform: translateY(-100%); pointer-events: none;
   transition: opacity 180ms ease, transform 200ms var(--ease);
@@ -461,8 +461,8 @@ h1.game-logo { font-size: clamp(32px, 4vw, 64px); margin: 0; font-weight: 800; l
 
 .game-bar {
   display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-  padding: 18px var(--gutter) 16px; background: linear-gradient(180deg, rgba(14, 20, 27, 0.82), rgba(14, 20, 27, 0.96));
-  border-bottom: 1px solid var(--line); backdrop-filter: blur(14px);
+  padding: 18px var(--gutter) 16px; background: linear-gradient(180deg, rgba(14, 20, 27, 0.94), rgba(14, 20, 27, 0.98));
+  border-bottom: 1px solid var(--line);
 }
 .game-tabs {
   display: flex; align-items: center; gap: 10px; padding: 8px var(--gutter) 0;
@@ -684,7 +684,7 @@ h1.game-logo { font-size: clamp(32px, 4vw, 64px); margin: 0; font-weight: 800; l
 
 .panel {
   position: fixed; top: 0; bottom: var(--bottom); z-index: 31; width: min(312px, 84vw);
-  background: var(--surface); backdrop-filter: blur(26px) saturate(1.3);
+  background: rgba(20, 27, 37, 0.98);
   box-shadow: 0 0 56px rgba(0, 0, 0, 0.72);
   display: flex; flex-direction: column; transition: transform 240ms var(--ease);
   overflow-y: auto; scrollbar-width: none; padding-bottom: 12px;
@@ -976,7 +976,7 @@ body.monitor.pinned #mon { background: rgba(12, 15, 20, calc(0.6 * var(--mon-opa
 #toast {
   position: fixed; right: var(--gutter); bottom: calc(var(--bottom) + 18px); z-index: 90; transform: translateY(18px);
   padding: 13px 20px 13px 18px; border-radius: 10px;
-  background: color-mix(in srgb, var(--panel-2) 95%, transparent); backdrop-filter: blur(20px);
+  background: rgba(27, 37, 50, 0.98);
   border: 1px solid rgba(255, 255, 255, 0.12); border-left: 4px solid var(--accent);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.62); font-size: 14px; font-weight: 600; color: #fff;
   opacity: 0; pointer-events: none; transition: opacity 200ms, transform 240ms var(--ease);
@@ -988,8 +988,8 @@ body.monitor.pinned #mon { background: rgba(12, 15, 20, calc(0.6 * var(--mon-opa
 #hints {
   position: fixed; left: 0; right: 0; bottom: 0; height: var(--bottom); z-index: 85;
   display: flex; align-items: center; justify-content: flex-end; gap: 20px; padding: 0 var(--gutter);
-  background: rgba(12, 17, 23, 0.94);
-  backdrop-filter: blur(16px); border-top: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(12, 17, 23, 0.97);
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
   font-size: 13.5px; font-weight: 500; color: #d5e0ec;
 }
 #hints .left { margin-right: auto; display: flex; gap: 22px; }
@@ -1218,7 +1218,7 @@ body.solid .panel, body.solid #topbar, body.solid .layer .dialog-box { backdrop-
 .order-row .chip-btn { min-width: 44px; justify-content: center; }
 .order-row.off .txt { opacity: 0.5; }
 /* ---------- Menu d'alimentation (au centre, grandes tuiles) ---------- */
-#power { position: fixed; inset: 0; z-index: 86; display: grid; place-items: center; padding: 24px 24px calc(var(--bottom) + 12px); overflow-y: auto; background: rgba(4, 6, 10, 0.72); backdrop-filter: blur(6px); opacity: 0; pointer-events: none; transition: opacity 180ms; }
+#power { position: fixed; inset: 0; z-index: 86; display: grid; place-items: center; padding: 24px 24px calc(var(--bottom) + 12px); overflow-y: auto; background: rgba(4, 6, 10, 0.88); opacity: 0; pointer-events: none; transition: opacity 180ms; }
 #power.open { opacity: 1; pointer-events: auto; }
 .power-box { width: min(760px, 100%); display: grid; gap: 22px; justify-items: center; transform: scale(0.96); transition: transform 220ms var(--ease); }
 #power.open .power-box { transform: none; }
@@ -1273,9 +1273,10 @@ body.lowfx .focused.card { box-shadow: none; outline: 3px solid var(--focus); ou
 body.lowfx .focused.card::before { display: none; }
 body.lowfx .bg-layer { transition-duration: 250ms; }
 body.lowfx #bg::before { animation: none; }
-body.lowfx .game-bar, body.lowfx .game-sticky, body.lowfx #power, body.lowfx .panel, body.lowfx #status-panel, body.lowfx .status-tray, body.lowfx #toast, body.lowfx #hints { backdrop-filter: none; }
-body.lowfx .game-bar, body.lowfx .game-sticky { background: rgba(14, 20, 27, 0.95); }
-body.solid .status-tray, body.solid #status-panel, body.solid .game-bar, body.solid .game-sticky, body.solid #toast, body.solid #hints { backdrop-filter: none !important; }
+body.lowfx .game-bar, body.lowfx .game-sticky, body.lowfx #power, body.lowfx .panel, body.lowfx #status-panel, body.lowfx .status-tray, body.lowfx #toast, body.lowfx #hints, body.lowfx #page-home.big-art-stage .resume-tile, body.lowfx .running-pill { backdrop-filter: none; }
+body.lowfx .game-bar, body.lowfx .game-sticky { background: rgba(14, 20, 27, 0.97); }
+body.lowfx #page-home.big-art-stage .home-logo img, body.lowfx .game-logo { filter: none; }
+body.solid .status-tray, body.solid #status-panel, body.solid .game-bar, body.solid .game-sticky, body.solid #toast, body.solid #hints, body.solid #page-home.big-art-stage .resume-tile, body.solid .running-pill { backdrop-filter: none !important; }
 
 .chip-btn.danger { color: #ff8d90; }
 .chip-btn.danger.focused { background: var(--danger); color: #fff; }
@@ -1375,7 +1376,7 @@ body.emu-world[data-emu-motif="stripes"] #bg::before { background: repeating-lin
 }
 .emu-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .emu-welcome { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 16px var(--gutter) 6px; }
-.emu-step { display: flex; gap: 14px; align-items: flex-start; padding: 18px; border-radius: var(--radius); background: color-mix(in srgb, var(--panel) 78%, transparent); border: 1px solid var(--line); backdrop-filter: blur(14px); }
+.emu-step { display: flex; gap: 14px; align-items: flex-start; padding: 18px; border-radius: var(--radius); background: rgba(20, 27, 37, 0.92); border: 1px solid var(--line); }
 .emu-step > b { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; font: 700 16px Consolas, monospace; color: #0b0d12; background: var(--emu, var(--accent)); }
 .emu-step strong { display: block; margin-bottom: 4px; }
 .emu-step small { color: var(--muted); font-size: 13px; line-height: 1.45; word-break: break-word; }
@@ -1486,7 +1487,7 @@ body.emu-world #bg::after { background: linear-gradient(180deg, rgba(10, 14, 22,
 .kg-tab.focused { background: #fff; color: #111; }
 .kg-panel { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; padding: 4px 4px 12px; margin: 0 -4px; }
 .kg-acts { display: flex; flex-wrap: wrap; gap: 10px; }
-.kg-act { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 8px 20px; border-radius: 8px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .13); cursor: pointer; backdrop-filter: blur(8px); }
+.kg-act { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 8px 20px; border-radius: 8px; background: rgba(20, 27, 37, 0.88); border: 1px solid rgba(255, 255, 255, .14); cursor: pointer; }
 .kg-act svg { flex: none; width: 20px; height: 20px; fill: currentColor; }
 .kg-act b { display: block; font-size: 17px; font-weight: 800; }
 .kg-act small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
@@ -1537,7 +1538,7 @@ body.lowfx .kg-act { backdrop-filter: none; }
 
 /* ---------- Réglages d'une console : panneau qui glisse par-dessus, à droite */
 .panel.emu-sheet { right: 0; width: min(clamp(400px, 36vw, 620px), 100vw); transform: translateX(105%); border-left: 1px solid var(--line);
-  background: color-mix(in srgb, #0a0e18 94%, transparent); backdrop-filter: blur(24px); --sys: var(--accent); }
+  background: rgba(10, 14, 24, 0.98); --sys: var(--accent); }
 .panel.emu-sheet.open { transform: none; }
 .es-row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px; font-size: 16px; font-weight: 600; color: #d6dbe6; cursor: pointer; transition: background .12s; }
 .es-row svg { flex: none; width: 20px; height: 20px; fill: currentColor; opacity: .85; }
@@ -1569,8 +1570,9 @@ body.big-art .bg-layer {
   width: 100%; height: 100%;
   transform: scale(1.02);
   background-position: center 18%;
-  filter: saturate(1.08) brightness(0.9);
+  filter: none;
   transition: opacity 420ms ease;
+  will-change: opacity;
 }
 body.big-art .bg-shade {
   background:
@@ -1582,8 +1584,7 @@ body.big-art .bg-shade {
   width: min(760px, calc(100% - var(--gutter) * 2));
   height: auto;
   min-height: clamp(124px, calc(17 * var(--vh)), 176px);
-  background: linear-gradient(120deg, rgba(14, 20, 27, 0.78), rgba(14, 20, 27, 0.42));
-  backdrop-filter: blur(22px) saturate(1.3);
+  background: linear-gradient(120deg, rgba(16, 23, 32, 0.94), rgba(14, 20, 27, 0.84));
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.52);
 }
@@ -1653,7 +1654,7 @@ body.big-art .bg-shade {
   position: absolute; top: 8px; left: 8px; z-index: 5;
   display: inline-flex; align-items: center; gap: 6px;
   padding: 3px 9px; border-radius: 999px;
-  background: rgba(14, 20, 27, 0.84); backdrop-filter: blur(8px);
+  background: rgba(14, 20, 27, 0.94);
   border: 1px solid rgba(89, 191, 64, 0.55);
   color: #8ee679; font-size: 11px; font-weight: 700;
 }

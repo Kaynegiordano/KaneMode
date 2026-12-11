@@ -3,7 +3,7 @@
 // en sections que l'utilisateur choisit et ordonne (Paramètres → Accès rapide).
 import { t, locale } from './i18n.js';
 import { $, $$, el, esc, icon, api, settings, saveSettings, toast, sfx } from './core.js';
-import { nav, focusIn, scrollToPos } from './nav.js';
+import { nav, focusIn, scrollToPos, input } from './nav.js';
 
 /**
  * Raccourcis de l'accès rapide, fournis par la page qui l'affiche : l'interface de KaneMode
@@ -92,8 +92,11 @@ let liveTimer = 0;
 /** Mesures en direct tant que l'accès rapide est ouvert (une par seconde). */
 export function startLive() {
   stopLive();
-  const tick = async () => { try { live = await api.get('/api/sys/live'); paintLive(); } catch { /* hôte occupé */ } };
-  tick();
+  const tick = async (first = false) => {
+    if (!first && Date.now() - input.last < 350) return;
+    try { live = await api.get('/api/sys/live'); paintLive(); } catch { /* hôte occupé */ }
+  };
+  tick(true);
   liveTimer = setInterval(tick, 1000);
 }
 export function stopLive() { clearInterval(liveTimer); applied = null; }

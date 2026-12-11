@@ -22,6 +22,7 @@ native.on(m => {
 });
 
 export const DIRS = ['up', 'down', 'left', 'right'];
+export const narrowSettingsMq = matchMedia('(max-width: 800px)');
 export const state = { page: null, history: [], layers: [], input: 'kbd', padStyle: 'xbox' };
 const pages = {};
 export const actions = {};     // actions des éléments statiques (data-action)
@@ -294,7 +295,7 @@ export function move(dir, { repeat = false } = {}) {
   // Zones (ex. catégories à gauche et réglages à droite dans Paramètres) : haut et bas restent
   // strictement dans la zone courante (sauf barre d'onglets horizontale empilée sur petit écran <= 800 px).
   const zone = focused.closest('[data-zone]');
-  const horizStrip = zone && zone.classList.contains('settings-nav') && getComputedStyle(zone).overflowY === 'hidden';
+  const horizStrip = zone && zone.classList.contains('settings-nav') && narrowSettingsMq.matches;
   if (vertical && zone && !horizStrip) items = items.filter(e => zone.contains(e));
   // Contrôles horizontaux multi-options (.segmented, .swatches, .order-row, .pin-row) :
   // Gauche / Droite parcourt les options sans jamais s'échapper vers une autre colonne (zone),

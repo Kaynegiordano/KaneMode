@@ -58,7 +58,8 @@ public partial class MainWindow : Window
     {
         IntPtr front = Native.GetForegroundWindow();
         bool owned = front != IntPtr.Zero && (front == _hwnd || Native.WindowProcessId(front) == (uint)Environment.ProcessId
-            || Native.WindowTitle(front) == KanePlayTitle || (_game != null && (_game.Window == front || _game.Pushed.Contains(front))));
+            || Native.WindowTitle(front) == KanePlayTitle || Native.IsProcessWindow(front, "KanePlay")
+            || (_game != null && (_game.Window == front || _game.Pushed.Contains(front))));
         _idleProtection.Update(_preventIdleLock && _ready && !_closing && !_idleSuspended && !_sessionLocked && owned);
     }
 
@@ -473,15 +474,31 @@ public partial class MainWindow : Window
         var started = DateTime.UtcNow;
         int stable = 0;
         bool seen = false, lost = false;
+        bool isKanePlay = title == KanePlayTitle;
         _watch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _watch.Tick += (_, _) =>
         {
             double elapsed = (DateTime.UtcNow - started).TotalSeconds;
-            IntPtr hwnd = Native.FindVisibleWindow(title);
+            IntPtr front = Native.GetForegroundWindow();
+            // KanePlay ouvre une seconde fenêtre SDL (« <PC> - KanePlay ») pendant un flux alors que sa
+            // fenêtre QML (« KaneMode · Streaming ») reste visible : dès que n'importe quelle fenêtre de
+            // KanePlay a le premier plan, il ne faut surtout pas remettre le menu QML par-dessus le flux.
+            if (isKanePlay && Native.IsProcessWindow(front, "KanePlay"))
+            {
+                seen = true;
+                _kanePlayOpen = true;
+                if (++stable >= 4) StopForegroundWatch();
+                return;
+            }
+            IntPtr hwnd = isKanePlay ? Native.FindVisibleWindowOfProcess("KanePlay") : IntPtr.Zero;
+            if (hwnd == IntPtr.Zero) hwnd = Native.FindVisibleWindow(title);
             if (hwnd != IntPtr.Zero)
             {
                 seen = true;
-                if (Native.GetForegroundWindow() == hwnd) { if (++stable >= 5) StopForegroundWatch(); }
+                if (front == hwnd || (front != IntPtr.Zero && Native.WindowProcessId(front) == Native.WindowProcessId(hwnd)))
+                {
+                    if (++stable >= 4) StopForegroundWatch();
+                }
                 else
                 {
                     stable = 0;
@@ -489,9 +506,9 @@ public partial class MainWindow : Window
                     Native.ForceForeground(hwnd);
                 }
             }
-            else if (!seen && !lost && elapsed > 1.5 && !Native.ProcessRunning("KanePlay"))
+            else if (!seen && !lost && elapsed > 6.0 && !Native.ProcessRunning("KanePlay"))
             {
-                // Le lancement s'est perdu : on le signale une fois à l'interface, qui relance
+                // Le lancement s'est perdu (délai de 6 s pour laisser le démarrage Qt6/SDL3 ou Defender finir)
                 lost = true;
                 Log.Write($"« {title} » ne s’est pas ouvert : nouvelle tentative");
                 Post(new { type = "foreground-lost", window = title });
@@ -522,7 +539,7 @@ public partial class MainWindow : Window
             // Léger : KanePlay est repéré quand sa fenêtre a le premier plan (pas d'énumération des
             // fenêtres chaque seconde), puis on attend seulement la fin de son processus
             IntPtr front = Native.GetForegroundWindow();
-            if (front != Hwnd && Native.WindowTitle(front) == KanePlayTitle) { _kanePlayOpen = true; return; }
+            if (front != Hwnd && (Native.WindowTitle(front) == KanePlayTitle || Native.IsProcessWindow(front, "KanePlay"))) { _kanePlayOpen = true; return; }
             if (!_kanePlayOpen) return;
             if (Native.ProcessRunning("KanePlay")) return;
             _kanePlayOpen = false;
@@ -808,6 +825,14 @@ public partial class MainWindow : Window
                     string? title = root.TryGetProperty("window", out var w) ? w.GetString() : null;
                     if (string.IsNullOrEmpty(title)) { BeginExternalOpen(Text(root, "id")); break; }
                     _externalOpen.End();
+                    if (title == KanePlayTitle)
+                    {
+                        // Libère tout de suite HidHide et la manette virtuelle avant l'ouverture SDL de KanePlay
+                        _kanePlayRunning = true;
+                        _kanePlayCheckedAt = Environment.TickCount64;
+                        _pads.SuppressPadCombos = true;
+                        _xbox.Wake();
+                    }
                     // Le mode souris reste activé tant que l'utilisateur ne le coupe pas.
                     Native.GiveForeground(title);
                     if (!string.IsNullOrEmpty(title)) WatchForeground(title);

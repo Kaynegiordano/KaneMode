@@ -293,6 +293,14 @@ public static class Native
     public static IntPtr FindVisibleWindow(string title) =>
         VisibleWindows().FirstOrDefault(h => WindowTitle(h) == title);
 
+    /// <summary>Vrai si cette fenêtre appartient au processus `processName` (ex. menu QML ou fenêtre SDL de KanePlay).</summary>
+    public static bool IsProcessWindow(IntPtr hwnd, string processName) =>
+        hwnd != IntPtr.Zero && string.Equals(ProcessName(WindowProcessId(hwnd)), processName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Première fenêtre d'application visible appartenant à `processName`.</summary>
+    public static IntPtr FindVisibleWindowOfProcess(string processName) =>
+        VisibleWindows().FirstOrDefault(h => IsAppWindow(h) && IsProcessWindow(h, processName));
+
     /// <summary>
     /// Met une fenêtre au premier plan, même quand Windows le refuse à un programme en arrière-plan
     /// (bouton de la console pressé pendant un jeu) : on se rattache un instant à la file d'entrée

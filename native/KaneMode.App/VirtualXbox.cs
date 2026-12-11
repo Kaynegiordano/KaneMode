@@ -84,6 +84,9 @@ public sealed class VirtualXbox : IDisposable
     /// <summary>Choix de l'utilisateur : manette Xbox pour les jeux.</summary>
     public void Configure(bool enabled) { _enabled = enabled; _nextPlan = 0; }
 
+    /// <summary>Force une réévaluation immédiate (ex. ouverture de KanePlay : libérer HidHide sans délai de 1–2 s).</summary>
+    public void Wake() => _nextPlan = 0;
+
     public bool BuiltinOn => _builtinOn;
 
     /// <summary>

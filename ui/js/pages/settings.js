@@ -1,7 +1,7 @@
 // Paramètres, organisés comme SteamOS : catégories à gauche, réglages à droite.
 import { t, tn, tx, locale, LANGS, lang } from '../i18n.js';
 import { el, esc, icon, api, lib, settings, saveSettings, effectiveSettings, setAppearance, sourceOf, toast, busy, fmt, native, mergeOrder, sfx } from '../core.js';
-import { definePage, nav, padLive, mouseDiagnostic, focusIn, go, focused, setFocus, renderHints, refresh } from '../nav.js';
+import { definePage, nav, padLive, mouseDiagnostic, focusIn, go, focused, setFocus, renderHints, refresh, narrowSettingsMq } from '../nav.js';
 import { segmented, switchRow, openKeyboard, confirmDialog, dialog } from '../widgets.js';
 import { pickFile } from './add.js';
 import { openGame, openStreaming } from './game.js';
@@ -1242,7 +1242,7 @@ page = definePage('settings', {
     focusIn(pane, pane._navLast && pane.contains(pane._navLast) ? pane._navLast.dataset.key : null);
   },
   button(k, { repeat = false } = {}) {
-    if (k === 'right' && !repeat && focused && this.side && this.side.contains(focused) && getComputedStyle(this.side).overflowY !== 'hidden') {
+    if (k === 'right' && !repeat && focused && this.side && this.side.contains(focused) && !narrowSettingsMq.matches) {
       const id = focused.dataset.key && focused.dataset.key.startsWith('sec:') && focused.dataset.key.slice(4);
       if (id) { sfx('move'); this.enter(id); return true; }
     }
@@ -1266,7 +1266,8 @@ page = definePage('settings', {
     const tick = () => {
       if (!this.el.classList.contains('active') || this.section !== 'pad') return;
       if (padLive.connected) {
-        this.padName.innerHTML = `<div class="txt"><b>${esc(tx(padLive.id.replace(/\(.*?\)/g, '').trim()) || t('Manette'))}</b><small>${tn(padLive.connected, '{n} manette connectée', '{n} manettes connectées')} · ${/054c/i.test(padLive.id) ? 'PlayStation' : t('Xbox / standard')}</small></div>`;
+        const html = `<div class="txt"><b>${esc(tx(padLive.id.replace(/\(.*?\)/g, '').trim()) || t('Manette'))}</b><small>${tn(padLive.connected, '{n} manette connectée', '{n} manettes connectées')} · ${/054c/i.test(padLive.id) ? 'PlayStation' : t('Xbox / standard')}</small></div>`;
+        if (this.padName._lastHtml !== html) { this.padName._lastHtml = html; this.padName.innerHTML = html; }
       }
       [...this.buttons.children].forEach((b, i) => b.classList.toggle('on', !!padLive.buttons[i]));
       const [lx, ly, rx, ry] = padLive.axes;
