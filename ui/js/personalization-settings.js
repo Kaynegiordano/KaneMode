@@ -97,7 +97,8 @@ export async function renderPersonalization(s, { h2, infoRow, actionRow, rerende
 
   if (parts.includes('homeperso')) {
     h2(s, 'i-home', t('Accueil'));
-    toggle('homeResume', t('Grande tuile de reprise'), t('Reprendre le jeu en cours ou retrouver votre dernière partie'));
+    toggle('bigArtMode', t('Mode Big Art'), t('Présentation SteamOS 3.9 : illustration plein écran et étagère de jaquettes en bas'));
+    toggle('homeResume', t('Grande tuile de reprise'), t('Reprendre le jeu en cours ou retrouver votre dernière partie (hors mode Big Art)'));
     actionRow(s, 'i-plus', t('Ajouter une épingle'), t('Jeux et collections affichés dans l’ordre de votre choix'), async () => { await choosePin(); rerender('pin-add'); }, 'pin-add');
     const pins = normalizePins(settings.homePins, lib.visible(), lib.collections);
     const pinBox = el('div', 'order-list'); s.append(pinBox);

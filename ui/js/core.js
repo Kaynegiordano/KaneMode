@@ -54,7 +54,7 @@ export const settings = Object.assign({
   // Rangée « Bons plans et nouveautés » de l'accueil : sources, catégories, avance automatique
   dealsSteam: true, dealsEpic: true, dealsGog: true, dealsOther: true,
   dealsFree: true, dealsPromo: true, dealsNew: true, dealsSoon: true, dealsAuto: true,
-  homePins: [], homeResume: true, homeDensity: 'comfortable', soundTheme: 'round', soundVolume: 100, soundMoves: true,
+  homePins: [], homeResume: true, bigArtMode: true, screensaverStyle: 'art', homeDensity: 'comfortable', soundTheme: 'round', soundVolume: 100, soundMoves: true,
   motionStyle: 'normal', displayMode: 'manual', displayBindings: {}, displayProfiles: {}, immersive: false, immersiveDelay: 6, preventIdleLock: true,
 }, store.get('settings', {}));
 // 3.9.0 : silence de l'interface au premier lancement après mise à jour ; démarrage indépendant.

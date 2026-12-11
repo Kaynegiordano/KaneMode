@@ -139,6 +139,17 @@ export function openPowerMenu() {
   actions['overlay-leave']();
   closeLayer();
   if (topLayer()) closeLayer();
+  const warn = $('#power-warn');
+  if (warn) {
+    const active = [...running].map(id => lib.byId(id)).filter(Boolean);
+    if (active.length) {
+      warn.innerHTML = `${icon('i-info')}<span>${t('Partie en cours : <b>{name}</b> — redémarrer ou éteindre fermera le jeu sans sauvegarder.', { name: esc(active[0].name) })}</span>`;
+      warn.hidden = false;
+    } else {
+      warn.hidden = true;
+      warn.textContent = '';
+    }
+  }
   openLayer({ el: $('#power'), name: 'power', scrim: true, focusKey: 'sleep', hints: () => [['a', t('Choisir')], ['b', t('Annuler')]] });
 }
 actions['power-open'] = openPowerMenu;

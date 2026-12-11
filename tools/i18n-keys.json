@@ -487,9 +487,6 @@
  "<div class=\"stick\"><i></i></div>Stick gauche<div class=\"stick\"><i></i></div>Stick droit": [
   "ui/js/pages/settings.js"
  ],
- "<h1>{a}</h1>\n      <p><span class=\"pill src\" style=\"--src:{color}\">{b}</span>\n      {c}\n      <span>Dernière session : <b>{played}</b></span>\n      {d}\n      {e}\n      {f}</p>": [
-  "ui/js/pages/home.js"
- ],
  "<h1>{a}</h1><p>Recherche sur {b}…</p>": [
   "ui/js/pages/artpicker.js"
  ],
@@ -866,6 +863,9 @@
  "Aperçu": [
   "ui/js/pages/artpicker.js",
   "ui/js/pages/game.js"
+ ],
+ "Aperçu de l’écran de veille": [
+  "ui/js/pages/settings.js"
  ],
  "Aperçu des ambiances": [
   "ui/js/personalization-settings.js"
@@ -1863,6 +1863,9 @@
   "ui/js/pages/game.js",
   "ui/js/pages/library.js"
  ],
+ "Dernière session : <b>{played}</b>": [
+  "ui/js/pages/home.js"
+ ],
  "Dernière session de streaming": [
   "ui/js/pages/settings.js"
  ],
@@ -1909,6 +1912,12 @@
   "ui/js/pages/game.js"
  ],
  "Diagnostic du curseur": [
+  "ui/js/pages/settings.js"
+ ],
+ "Diaporama Big Art": [
+  "ui/js/pages/settings.js"
+ ],
+ "Diaporama plein écran des jeux ou logo rebondissant rétro (SteamOS 3.9)": [
   "ui/js/pages/settings.js"
  ],
  "Discrètes": [
@@ -2111,6 +2120,9 @@
  ],
  "En charge · pleine dans {d}": [
   "ui/js/statusbar.js"
+ ],
+ "En cours": [
+  "ui/js/pages/home.js"
  ],
  "Énergie": [
   "ui/js/pages/settings.js"
@@ -2921,6 +2933,9 @@
  "La première fois, Windows demande les droits d’administrateur : KaneMode pourra ensuite mettre à jour les applis de Sunshine et le redémarrer, jamais pendant un streaming.": [
   "ui/js/pages/settings.js"
  ],
+ "Lance immédiatement l’écran de veille choisi · un bouton suffit pour revenir": [
+  "ui/js/pages/settings.js"
+ ],
  "Lancement de {name} avec {emulator}…": [
   "ui/js/pages/game.js"
  ],
@@ -3163,6 +3178,9 @@
  "Logo pendant le chargement": [
   "ui/js/pages/settings.js"
  ],
+ "Logo rebondissant": [
+  "ui/js/pages/settings.js"
+ ],
  "Lossless Scaling": [
   "ui/js/widget.js"
  ],
@@ -3355,6 +3373,9 @@
  ],
  "Mode {name}{a}{b}": [
   "ui/js/widget.js"
+ ],
+ "Mode Big Art": [
+  "ui/js/personalization-settings.js"
  ],
  "Mode d’alimentation, profil de la console, puissance, fréquence de l’écran": [
   "ui/js/qam.js"
@@ -3782,6 +3803,9 @@
   "ui/js/main.js",
   "ui/js/pages/home.js"
  ],
+ "Partie en cours : <b>{name}</b> — redémarrer ou éteindre fermera le jeu sans sauvegarder.": [
+  "ui/js/main.js"
+ ],
  "Partiellement nuageux": [
   "ui/js/statusbar.js"
  ],
@@ -3993,6 +4017,9 @@
  ],
  "Préréglage": [
   "ui/js/pages/emulation.js"
+ ],
+ "Présentation SteamOS 3.9 : illustration plein écran et étagère de jaquettes en bas": [
+  "ui/js/personalization-settings.js"
  ],
  "Preset IA": [
   "ui/js/pages/emulation.js"
@@ -4375,7 +4402,7 @@
  "Reprendre à ce moment": [
   "ui/js/pages/game.js"
  ],
- "Reprendre le jeu en cours ou retrouver votre dernière partie": [
+ "Reprendre le jeu en cours ou retrouver votre dernière partie (hors mode Big Art)": [
   "ui/js/personalization-settings.js"
  ],
  "Reprise auto": [
@@ -4782,6 +4809,9 @@
  ],
  "Style de jaquettes": [
   "ui/js/personalization-settings.js"
+ ],
+ "Style de l’écran de veille": [
+  "ui/js/pages/settings.js"
  ],
  "Style enregistré": [
   "ui/js/pages/settings.js"

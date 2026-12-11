@@ -7,6 +7,7 @@ import { pickFile } from './add.js';
 import { openGame, openStreaming } from './game.js';
 import { playBoot, chime } from '../boot.js';
 import { sleepNow } from '../power.js';
+import { showScreensaver } from '../screensaver.js';
 import { QAM_SECTIONS, PERF_MODES } from '../qam.js';
 import { HOME_ROWS } from './home.js';
 import { renderPersonalization, ambienceNames } from '../personalization-settings.js';
@@ -881,6 +882,11 @@ const BUILDERS = {
     actionRow(s, 'i-moon', t('Mettre en veille maintenant'), native.available ? t('L’écran s’éteint en fondu ; au réveil, KaneMode revient là où vous étiez') : t('Simulée dans le navigateur : n’importe quel bouton réveille'), () => sleepNow(), 'sleep-now');
     const mins = (list, key, never = t('Jamais')) => segmented(list.map(v => ({ value: v, label: v ? `${v} min` : never })), settings[key], v => { settings[key] = +v; saveSettings(); }, key);
     infoRow(s, t('Écran de veille après'), t('Les illustrations de vos jeux défilent · le premier bouton le ferme, sans rien lancer'), mins([0, 1, 2, 3, 5, 10], 'screensaverAfter'));
+    infoRow(s, t('Style de l’écran de veille'), t('Diaporama plein écran des jeux ou logo rebondissant rétro (SteamOS 3.9)'), segmented([
+      { value: 'art', label: t('Diaporama Big Art') },
+      { value: 'dvd', label: t('Logo rebondissant') },
+    ], settings.screensaverStyle || 'art', v => { settings.screensaverStyle = v; saveSettings(); }, 'screensaverStyle'));
+    actionRow(s, 'i-image', t('Aperçu de l’écran de veille'), t('Lance immédiatement l’écran de veille choisi · un bouton suffit pour revenir'), () => showScreensaver(), 'screensaver-preview');
     infoRow(s, t('Atténuer l’écran après'), t('Sans activité dans KaneMode · le moindre bouton le rallume'), mins([0, 1, 2, 5, 10], 'dimAfter'));
     infoRow(s, t('Veille automatique sur batterie'), t('Consoles portables et PC portables · jamais pendant un jeu'), mins([0, 5, 10, 15, 30], 'sleepAfterBattery'));
     infoRow(s, t('Veille automatique sur secteur'), t('PC branché ou console en charge'), mins([0, 15, 30, 60], 'sleepAfterAC'));

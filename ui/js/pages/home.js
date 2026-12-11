@@ -31,11 +31,13 @@ export function homeRows() {
 const ROWS = {
   recent(root, vis) {
     const games = vis.filter(g => g.type === 'game' && g.installed && g.source !== 'rom' && g.source !== 'kaneplay').sort(byRecent);
+    const bigArt = settings.bigArtMode !== false;
     root.append(el('h2', 'row-title', t('Jeux récents')));
-    const row = el('div', 'row recent-row');
+    const row = el('div', 'row recent-row' + (bigArt ? ' big-art-shelf' : ''));
     games.slice(0, 12).forEach((g, i) => {
-      const card = gameCard(g, i === 0 ? 'hero-card' : 'capsule', openGame);
-      if (i === 0) {
+      const card = gameCard(g, !bigArt && i === 0 ? 'hero-card' : 'capsule', openGame);
+      if (running.has(g.id)) card.append(el('span', 'running-pill', '<i class="live-dot"></i>' + esc(t('En cours'))));
+      if (!bigArt && i === 0) {
         const sub = [fmt.played(g.lastPlayed), g.playtime ? fmt.playtime(g.playtime) : ''].filter(Boolean).join(' · ');
         card.append(el('span', 'hero-card-meta', `<b>${esc(g.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`));
       }
@@ -106,6 +108,9 @@ definePage('home', {
     const root = this.el;
     root.innerHTML = '';
     const vis = lib.visible();
+    const bigArt = settings.bigArtMode !== false;
+    document.body.classList.toggle('big-art', bigArt);
+    root.classList.toggle('big-art-stage', bigArt);
     const game = settings.homeResume && resumeEntry(lib.resumable(), running);
     root.classList.toggle('has-resume', !!game);
     if (game) {
@@ -156,10 +161,25 @@ definePage('home', {
     setBackground(heroUrl(g));
     const s = sourceOf(g.source);
     const m = g.meta || {};
+    const bigArt = settings.bigArtMode !== false;
+    const inProgress = running.has(g.id);
     const padBadge = m.controller ? `<span class="pill pad ${m.controller === 'full' ? 'full' : 'part'}">${icon('i-gamepad')}${esc(m.controller === 'full' ? t('Compatible manette') : t('Compatibilité partielle'))}</span>` : '';
-    this.info.innerHTML = t('<h1>{a}</h1>\n      <p><span class="pill src" style="--src:{color}">{b}</span>\n      {c}\n      <span>Dernière session : <b>{played}</b></span>\n      {d}\n      {e}\n      {f}</p>', { a: esc(g.name), color: s.color, b: esc(g.systemName || (g.source === 'kaneplay' ? t("Streaming depuis vos PC") : s.label)), c: (g.demo ? t("<span class=\"pill demo\">Démo</span>") : '') + padBadge, played: fmt.played(g.lastPlayed), d: g.playtime ? `<span>${icon('i-clock').replace('<svg', '<svg width="14" height="14" style="fill:currentColor;vertical-align:-2px;margin-right:4px"')}${fmt.playtime(g.playtime)}</span>` : '', e: g.sizeOnDisk ? `<span>${fmt.size(g.sizeOnDisk)}</span>` : '', f: m.genres && m.genres.length ? `<span>${esc(m.genres.slice(0, 3).join(' · '))}</span>` : '' });
-    if (target.dataset.key === 'home-resume') this.info.querySelector('h1').hidden = true;
+    const titleHtml = bigArt && g.art?.logo && target.dataset.key !== 'home-resume'
+      ? `<div class="home-logo"><img src="${esc(g.art.logo)}" alt="${esc(g.name)}"></div>`
+      : `<h1>${esc(g.name)}</h1>`;
+    const ctaHtml = bigArt && target.dataset.key !== 'home-resume'
+      ? `<span class="big-art-cta${inProgress ? ' is-running' : ''}">${icon('i-play')}${esc(inProgress ? t('Reprendre') : t('Jouer'))}</span>`
+      : '';
+    this.info.innerHTML = `${titleHtml}
+      <p>${ctaHtml}<span class="pill src" style="--src:${s.color}">${esc(g.systemName || (g.source === 'kaneplay' ? t("Streaming depuis vos PC") : s.label))}</span>
+      ${(g.demo ? t("<span class=\"pill demo\">Démo</span>") : '') + padBadge}
+      <span>${t('Dernière session : <b>{played}</b>', { played: fmt.played(g.lastPlayed) })}</span>
+      ${g.playtime ? `<span>${icon('i-clock').replace('<svg', '<svg width="14" height="14" style="fill:currentColor;vertical-align:-2px;margin-right:4px"')}${fmt.playtime(g.playtime)}</span>` : ''}
+      ${g.sizeOnDisk ? `<span>${fmt.size(g.sizeOnDisk)}</span>` : ''}
+      ${m.genres && m.genres.length ? `<span>${esc(m.genres.slice(0, 3).join(' · '))}</span>` : ''}</p>`;
+    if (target.dataset.key === 'home-resume') { const h = this.info.querySelector('h1'); if (h) h.hidden = true; }
   },
+  leave() { document.body.classList.remove('big-art'); },
   // B sur l'accueil (rien derrière) : le menu principal, comme Select
   back() { if (hooks.menu) { hooks.menu(); return true; } return false; },
   hints: () => [['b', t('Menu')], ['y', t('Rechercher')], ['a', t('Ouvrir')]],

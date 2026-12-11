@@ -6,7 +6,9 @@ import { $, el, esc, lib, settings } from './core.js';
 import { inputLock } from './nav.js';
 
 const SLIDE_MS = 9000;
-let layer = null, timer = 0, clockTimer = 0, queue = [], shown = false, front = 0;
+const DVD_COLORS = ['#1a9fff', '#6a5cff', '#22c55e', '#f59e0b', '#ec4899', '#38bdf8'];
+let layer = null, timer = 0, clockTimer = 0, dvdRaf = 0, queue = [], shown = false, front = 0;
+let dvd = { x: 80, y: 80, vx: 2.2, vy: 1.7, color: 0 };
 
 /** Jeux avec une grande illustration : les derniers joués d'abord, puis le reste au hasard. */
 function pickGames() {
@@ -20,6 +22,7 @@ function pickGames() {
 
 function build() {
   layer = el('div', '', `<div class="ss-slide"></div><div class="ss-slide"></div>
+    <div class="ss-dvd" aria-hidden="true"><svg viewBox="0 0 48 48"><use href="#i-brand"/></svg><span>KaneMode</span></div>
     <div class="ss-info"><div class="ss-title"></div><div class="ss-clock"><b></b><small></small></div></div>`);
   layer.id = 'screensaver';
   layer.setAttribute('aria-hidden', 'true');
@@ -30,6 +33,25 @@ function tick() {
   const now = new Date();
   $('.ss-clock b', layer).textContent = now.toLocaleTimeString(locale, { hour: settings.clock24 ? '2-digit' : 'numeric', minute: '2-digit', hour12: !settings.clock24 });
   $('.ss-clock small', layer).textContent = now.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+function stepDvd() {
+  if (!shown || !layer.classList.contains('dvd-mode')) return;
+  const box = $('.ss-dvd', layer);
+  const w = box.offsetWidth || 200, h = box.offsetHeight || 72;
+  const maxX = Math.max(0, window.innerWidth - w), maxY = Math.max(0, window.innerHeight - h);
+  dvd.x += dvd.vx; dvd.y += dvd.vy;
+  let hit = false;
+  if (dvd.x <= 0) { dvd.x = 0; dvd.vx = Math.abs(dvd.vx); hit = true; }
+  else if (dvd.x >= maxX) { dvd.x = maxX; dvd.vx = -Math.abs(dvd.vx); hit = true; }
+  if (dvd.y <= 0) { dvd.y = 0; dvd.vy = Math.abs(dvd.vy); hit = true; }
+  else if (dvd.y >= maxY) { dvd.y = maxY; dvd.vy = -Math.abs(dvd.vy); hit = true; }
+  if (hit) {
+    dvd.color = (dvd.color + 1) % DVD_COLORS.length;
+    box.style.setProperty('--dvd-accent', DVD_COLORS[dvd.color]);
+  }
+  box.style.transform = `translate3d(${dvd.x.toFixed(1)}px, ${dvd.y.toFixed(1)}px, 0)`;
+  dvdRaf = requestAnimationFrame(stepDvd);
 }
 
 function next() {
@@ -58,18 +80,26 @@ function next() {
   title.classList.add('in');
 }
 
-/** Affiche l'écran de veille (inactivité de KaneMode, voir power.js). */
+/** Affiche l'écran de veille (inactivité de KaneMode ou aperçu, style SteamOS 3.9). */
 export function showScreensaver() {
   if (shown) return;
   if (!layer) build();
   shown = true;
-  queue = pickGames();
+  const isDvd = settings.screensaverStyle === 'dvd';
+  layer.classList.toggle('dvd-mode', isDvd);
   inputLock.on = true;
   layer.classList.add('open');
   tick();
-  next();
-  timer = setInterval(next, SLIDE_MS);
   clockTimer = setInterval(tick, 10000);
+  if (isDvd) {
+    dvd = { x: Math.max(24, window.innerWidth * 0.25), y: Math.max(24, window.innerHeight * 0.28), vx: 2.2, vy: 1.7, color: 0 };
+    $('.ss-dvd', layer).style.setProperty('--dvd-accent', DVD_COLORS[0]);
+    dvdRaf = requestAnimationFrame(stepDvd);
+  } else {
+    queue = pickGames();
+    next();
+    timer = setInterval(next, SLIDE_MS);
+  }
 }
 
 /**
@@ -81,7 +111,8 @@ export function hideScreensaver({ keepLock = false } = {}) {
   shown = false;
   clearInterval(timer);
   clearInterval(clockTimer);
-  layer.classList.remove('open');
+  cancelAnimationFrame(dvdRaf);
+  layer.classList.remove('open', 'dvd-mode');
   layer.querySelectorAll('.ss-slide').forEach(s => s.classList.remove('on'));
   if (!keepLock) setTimeout(() => { if (!shown) inputLock.on = false; }, 400);
   return true;
