@@ -272,8 +272,8 @@ const BUILD = {
     const details = el('div', 'toggles');
     if (gfx && gfx.available && (gfx.vendor === 'amd' || gfx.vendor === 'nvidia')) {
       const isAmd = gfx.vendor === 'amd';
-      const avail = (isAmd ? ['rsr', 'afmf', 'antilag'] : ['smooth', 'antilag', 'nis']).filter(f => gfx[f]);
-      const primary = (isAmd ? ['rsr', 'afmf'] : ['smooth', 'nis']).filter(f => gfx[f]);
+      const avail = (isAmd ? ['rsr', 'antilag'] : ['antilag', 'nis']).filter(f => gfx[f]);
+      const primary = (isAmd ? ['rsr'] : ['nis']).filter(f => gfx[f]);
       const activePool = primary.length ? primary : avail;
       const boostOn = activePool.some(f => gfx[f]?.on);
       if (avail.length) {

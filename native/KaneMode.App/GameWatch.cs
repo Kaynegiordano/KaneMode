@@ -189,9 +189,9 @@ public partial class MainWindow
         // Lancement : l'écran de lancement ne reste pas indéfiniment
         if (s.Cover && elapsed > CoverSeconds)
         {
-            // Rien n'a pris le premier plan : une petite fenêtre (lanceur, choix d'options de
-            // Steam…) attend peut-être derrière l'écran de lancement. On la met devant.
-            IntPtr late = s.Dir == null ? FindNewWindow(s, anySize: true) : IntPtr.Zero;
+            // Rien n'a pris le premier plan : une petite fenêtre (lanceur externe hors dossier Steam/Epic,
+            // anti-triche, choix d'options de Steam…) attend peut-être derrière l'écran de lancement.
+            IntPtr late = FindNewWindow(s, anySize: true);
             DropLaunchCover();
             if (late != IntPtr.Zero)
             {
@@ -217,16 +217,17 @@ public partial class MainWindow
             return;
         }
 
-        // Plus rien ne tourne : KaneMode revient devant tout de suite (sans laisser Steam s'afficher),
-        // puis quelques secondes de grâce avant de conclure (un lanceur qui relance le jeu : sa
-        // nouvelle fenêtre repassera devant)
+        // Plus rien ne tourne : pendant la phase de démarrage (< 90 s, ex. lanceur Infinity Nikki qui se
+        // ferme en passant le relais à Anti-Cheat Expert + le vrai jeu), on laisse 12 s sans voler le
+        // premier plan pour ne pas interrompre l'initialisation de l'anti-triche en mode Xbox.
+        bool handoffPhase = elapsed < 90;
         if (s.Gone == null)
         {
             s.Gone = DateTime.UtcNow;
             s.InsistUntil = DateTime.MinValue;
-            if (!_externalOpen.Active) BackToKaneMode();
+            if (!_externalOpen.Active && !handoffPhase) BackToKaneMode();
         }
-        double grace = s.Dir != null ? 3 : Native.ProcessRunning(s.Pid) ? 20 : 4;
+        double grace = handoffPhase ? 12 : (s.Dir != null ? 3 : Native.ProcessRunning(s.Pid) ? 20 : 4);
         if ((DateTime.UtcNow - s.Gone.Value).TotalSeconds < grace) return;
         Log.Write($"Jeu fermé ({(s.Process != "" ? s.Process : s.Id)}) : retour à KaneMode");
         string id = s.Id;
@@ -273,7 +274,7 @@ public partial class MainWindow
     {
         if (s.Dir != null && Native.ProcessesIn(s.Dir).Count > 0) return true;
         if (s.SteamAppId != 0 && SteamRunning(s.SteamAppId)) return true;
-        return s.Dir == null && s.Window != IntPtr.Zero && WindowAlive(s);
+        return s.Window != IntPtr.Zero && WindowAlive(s);
     }
 
     private void Adopt(GameState s, IntPtr hwnd)
@@ -317,11 +318,23 @@ public partial class MainWindow
             .ToList();
     }
 
-    /// <summary>Fenêtre du jeu pas encore mise devant.</summary>
+    /// <summary>Fenêtre du jeu pas encore mise devant (dossier connu, ou lanceur/jeu installé dans un autre dossier).</summary>
     private IntPtr NewGameWindow(GameState s)
     {
-        if (s.Dir != null) return GameWindows(s).FirstOrDefault(h => !s.Pushed.Contains(h));
-        IntPtr h = FindNewWindow(s);
+        if (s.Dir != null)
+        {
+            IntPtr inDir = GameWindows(s).FirstOrDefault(h => !s.Pushed.Contains(h));
+            if (inDir != IntPtr.Zero) return inDir;
+            // Lanceur ou jeu installé hors du dossier de la boutique (ex. Infinity Nikki Epic/standalone, anti-triche) :
+            // tant que le jeu principal n'a pas de fenêtre active, toute nouvelle fenêtre d'application est adoptée.
+            if (s.Window == IntPtr.Zero || !WindowAlive(s))
+            {
+                IntPtr ext = FindNewWindow(s, anySize: s.Cover);
+                return s.Pushed.Contains(ext) ? IntPtr.Zero : ext;
+            }
+            return IntPtr.Zero;
+        }
+        IntPtr h = FindNewWindow(s, anySize: s.Cover);
         return s.Pushed.Contains(h) ? IntPtr.Zero : h;
     }
 

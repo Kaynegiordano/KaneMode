@@ -25,7 +25,8 @@ try {
         $start.FileName = $target
         $start.Arguments = [string]$request.args
         $start.UseShellExecute = $true
-        $start.ErrorDialog = $false
+        # Autorise l'invite UAC Windows (elevation administrateur requise par certains lanceurs et anti-triches en mode Xbox)
+        $start.ErrorDialog = $true
         if ($request.cwd -and (Test-Path -LiteralPath $request.cwd -PathType Container)) { $start.WorkingDirectory = [string]$request.cwd }
         if (-not $CheckOnly) { [void][Diagnostics.Process]::Start($start) }
     }

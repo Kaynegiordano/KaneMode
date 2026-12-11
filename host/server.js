@@ -917,7 +917,11 @@ async function startStoreSilently(id, { wait = true } = {}) {
     if (!isFile(lnk)) { console.error(`Raccourci ${s.name} sans fenêtre impossible à créer`); return false; }
   }
   console.log(`${s.name} fermé : démarrage sans sa fenêtre${wait ? '' : ' (prêt pour le premier jeu)'}`);
-  spawn('explorer.exe', [lnk], { detached: true, stdio: 'ignore' }).unref();
+  // En mode Xbox (Full Screen Experience), explorer.exe ne tourne pas : ShellExecute (via run/launch.ps1)
+  // ouvre le raccourci hors du conteneur MSIX sans dépendre du bureau Explorateur.
+  await run({ kind: 'shell', target: lnk }).catch(() => {
+    spawn('explorer.exe', [lnk], { detached: true, stdio: 'ignore' }).unref();
+  });
   if (!wait) return true;
   for (let i = 0; i < 20 && !await processOpen(s.proc); i++) await new Promise(r => setTimeout(r, 250));
   await new Promise(r => setTimeout(r, 1500)); // le temps qu'elle prenne la main sur ses liens
@@ -2420,13 +2424,22 @@ const routes = {
         writeJson(FILES.config, c);
         return json(res, 200, withFps(await applyFpsScope()));
       }
+      if (feature === 'afmf' || feature === 'smooth') {
+        const c = config();
+        c.driverFrameGen = !!(typeof b.value === 'boolean' ? b.value : Number(b.value));
+        writeJson(FILES.config, c);
+      }
       json(res, 200, withFps(await gfx.set(feature, b.value)));
     } catch (e) { json(res, 400, { error: e.message }); }
   },
-  // Boost IPS Pilote 1 clic : AMD (RSR + AFMF + Anti-Lag) ou NVIDIA (Smooth Motion + Faible latence + NIS)
+  // Boost IPS Pilote 1 clic (sans génération d'images globale AFMF / Smooth Motion)
   'POST /api/graphics/boost': async (req, res) => {
     const b = await readBody(req);
-    try { json(res, 200, withFps(await gfx.boost(!!b.on))); }
+    try {
+      const c = config();
+      if (c.driverFrameGen) { c.driverFrameGen = false; writeJson(FILES.config, c); }
+      json(res, 200, withFps(await gfx.boost(!!b.on)));
+    }
     catch (e) { json(res, 400, { error: e.message }); }
   },
   // Mise à l'échelle & Streaming IA : OptiScaler (par jeu), Magpie (fenêtre plein écran), Veyra-NRVideo (streaming)
@@ -2807,3 +2820,24 @@ setTimeout(() => { if (fpsScope.front) accounts.sync().catch(() => {}); }, 20000
 setInterval(() => { if (fpsScope.front) accounts.sync().catch(() => {}); }, 15 * 60e3);
 // Préchauffage : appareil et réglages système prêts avant que l'accès rapide ne les demande
 setTimeout(() => { device.info().then(() => sysctl.state()).catch(() => {}); }, 1500); // nouveaux PC appairés, nouvelles applis sur l'hôte
+// Sécurité pilote graphique : ne jamais laisser la génération d'images globale (AFMF / Smooth Motion)
+// active par défaut sur tous les jeux (sauf activation manuelle explicite dans le widget Game Bar).
+setTimeout(async () => {
+  try {
+    const st = await gfx.state(true);
+    if (!st || !st.available) return;
+    const c = config();
+    let dirty = false;
+    if (!c.driverFrameGen) {
+      if (st.afmf && st.afmf.on) { await gfx.set('afmf', 0); console.log('Pilote AMD : génération d’images globale (AFMF) désactivée par défaut'); }
+      if (st.smooth && st.smooth.on) { await gfx.set('smooth', 0); console.log('Pilote NVIDIA : génération d’images globale (Smooth Motion) désactivée par défaut'); }
+    }
+    if (!c.boostFgCleaned) {
+      if (st.rsr && st.rsr.on) { try { await gfx.set('rsr', 0); } catch { /* ignoré */ } }
+      if (st.nis && st.nis.on) { try { await gfx.set('nis', 0); } catch { /* ignoré */ } }
+      c.boostFgCleaned = true;
+      dirty = true;
+    }
+    if (dirty) writeJson(FILES.config, c);
+  } catch { /* pas de GPU réglable */ }
+}, 2500);

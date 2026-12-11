@@ -72,7 +72,6 @@ public sealed class XInputPads : IDisposable
     /// <summary>Vrai pendant KanePlay : désactive Select+LB/RB pour laisser les combinaisons du streaming.</summary>
     public volatile bool SuppressPadCombos;
     private readonly PadShortcuts _shortcuts = new();
-    private volatile bool _consumerHomeDown;
     private long _diagnosticAt, _acceptedBefore, _rejectedBefore;
     private string _diagnosticKey = "";
 
@@ -136,12 +135,8 @@ public sealed class XInputPads : IDisposable
         Log.Write(on ? $"Mode souris activé ({why})" : $"Mode souris désactivé ({why})");
     }
 
-    /// <summary>Règle les raccourcis système des manettes non-Xbox (appelé depuis le fil de l'interface).</summary>
-    public void ConfigureShortcuts(PadShortcuts.Config cfg)
-    {
-        _shortcuts.Configure(cfg);
-        _raw?.EnableConsumer(cfg.GuideEnabled);
-    }
+    /// <summary>Règle les raccourcis système des manettes non-Xbox.</summary>
+    public void ConfigureShortcuts(PadShortcuts.Config cfg) => _shortcuts.Configure(cfg);
 
     public PadShortcuts.Config ShortcutConfig => _shortcuts.Current;
 
@@ -151,12 +146,8 @@ public sealed class XInputPads : IDisposable
         thread.Start();
         _hid.Start();
         // Doit être créé sur le fil de l'interface (pompe de messages) ; le système livre les rapports même
-        // quand une autre fenêtre a le focus
-        try
-        {
-            _raw = new RawInputSink(_hid.Feed, down => _consumerHomeDown = down);
-            _raw.EnableConsumer(_shortcuts.Current.GuideEnabled);
-        }
+        // quand une autre fenêtre a le focus (inscrit uniquement pendant le mode souris)
+        try { _raw = new RawInputSink(_hid.Feed); }
         catch (Exception ex) { Log.Write("Raw Input indisponible : " + ex.Message); }
     }
 
@@ -356,7 +347,7 @@ public sealed class XInputPads : IDisposable
 
     private void CheckShortcuts(long t, ushort allButtons)
     {
-        bool guideDown = _consumerHomeDown;
+        bool guideDown = false;
         byte extraMask = 0;
         int hapticHid = -1;
         for (int k = 0; k < HidGamepads.Max; k++)

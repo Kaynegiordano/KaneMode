@@ -71,16 +71,22 @@ internal sealed class HidHideControl
             var mine = want.Where(d => !black.Contains(d)).ToList();
             black.UnionWith(want);
             SetList(h, SET_BLACKLIST, black);
-            // Liste blanche : KaneMode lit toujours les vraies manettes
+            // Liste blanche : KaneMode lit toujours les vraies manettes (retire aussi les anciennes versions MSIX)
             var white = new HashSet<string>(GetList(h, GET_WHITELIST), StringComparer.OrdinalIgnoreCase);
             white.ExceptWith(_saved.Allowed);
+            white.RemoveWhere(p => p.Contains(@"\WindowsApps\KaneMode_", StringComparison.OrdinalIgnoreCase));
             var allowed = new List<string>();
             if (active && FullImageName(Environment.ProcessPath) is string self && white.Add(self)) allowed.Add(self);
             SetList(h, SET_WHITELIST, white);
-            // Masquage en marche ; l'état d'avant revient quand KaneMode ne masque plus rien
+            // Masquage en marche ; l'état d'avant revient quand KaneMode ne masque plus rien (et toujours coupé si la liste noire est vide)
             bool before = GetActive(h);
             if (active) { _saved.ActiveBefore ??= before; if (!before) SetActive(h, true); }
-            else if (_saved.ActiveBefore is bool was) { if (was != before) SetActive(h, was); _saved.ActiveBefore = null; }
+            else
+            {
+                bool targetActive = black.Count > 0 && (_saved.ActiveBefore == true);
+                if (before != targetActive) SetActive(h, targetActive);
+                _saved.ActiveBefore = null;
+            }
             _saved.Hidden = mine;
             _saved.Allowed = allowed;
             Save();
@@ -91,10 +97,10 @@ internal sealed class HidHideControl
         catch (Exception ex) { Log.Write("HidHide : réglage refusé (" + ex.Message + ")"); return false; }
     }
 
-    /// <summary>Retire ce que KaneMode avait masqué (fermeture, ou arrêt brutal la fois précédente).</summary>
+    /// <summary>Retire ce que KaneMode avait masqué (fermeture, ou arrêt brutal / mise à jour MSIX la fois précédente).</summary>
     public void Restore()
     {
-        if (_saved.Hidden.Count == 0 && _saved.Allowed.Count == 0 && _saved.ActiveBefore == null && _applied.Count == 0) return;
+        if (!Installed()) return;
         if (Apply(Array.Empty<string>(), force: true)) Log.Write("HidHide : manettes de nouveau visibles par tous les programmes");
     }
 

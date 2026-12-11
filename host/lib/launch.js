@@ -73,7 +73,8 @@ function create(options={}) {
       if(onExit)p.on('exit',()=>onExit((now()-started)/60000));
       p.on('error',async error=>{
         // Un fichier absent ou une commande invalide n’est jamais envoyée à l’Explorateur.
-        if(['EACCES','EPERM'].includes(error.code)&&checks.isFile(target.target))return resolve(await shell(target));
+        // Win32 ERROR_ELEVATION_REQUIRED (740, jeux/lanceurs avec anti-triche comme Infinity Nikki) remonte EACCES ou UNKNOWN sous Node/libuv.
+        if(['EACCES','EPERM','UNKNOWN'].includes(error.code)&&checks.isFile(target.target))return resolve(await shell(target));
         resolve({ok:false,error:error.message});
       });
     });

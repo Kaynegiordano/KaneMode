@@ -216,9 +216,9 @@ function tiles() {
     if (gfx.nis) add({ key: 'nis', cat: 'graphics', icon: 'rsr', title: t('Mise à l’échelle NVIDIA'), on: gfx.nis.on, act: () => sendGfx('nis', !gfx.nis.on) });
     if (gfx.vendor === 'amd' || gfx.vendor === 'nvidia') {
       const isAmd = gfx.vendor === 'amd';
-      const names = { rsr: 'RSR', afmf: 'AFMF', antilag: isAmd ? 'Anti-Lag' : t('Latence'), smooth: 'Smooth Motion', nis: 'NIS' };
-      const avail = (isAmd ? ['rsr', 'afmf', 'antilag'] : ['smooth', 'antilag', 'nis']).filter(f => gfx[f]);
-      const primary = (isAmd ? ['rsr', 'afmf'] : ['smooth', 'nis']).filter(f => gfx[f]);
+      const names = { rsr: 'RSR', antilag: isAmd ? 'Anti-Lag' : t('Latence'), nis: 'NIS' };
+      const avail = (isAmd ? ['rsr', 'antilag'] : ['antilag', 'nis']).filter(f => gfx[f]);
+      const primary = (isAmd ? ['rsr'] : ['nis']).filter(f => gfx[f]);
       const activePool = primary.length ? primary : avail;
       const boostOn = activePool.some(f => gfx[f]?.on);
       if (avail.length) {

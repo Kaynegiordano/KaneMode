@@ -703,7 +703,10 @@
  "Active : les jeux voient une manette Xbox (joueur {n})": [
   "ui/js/pages/settings.js"
  ],
- "Active la génération d’images pilote NVIDIA Smooth Motion, la faible latence et la mise à l’échelle": [
+ "Active Anti-Lag (et RSR si exposé) sans activer la génération d’images globale AFMF par défaut": [
+  "ui/js/pages/settings.js"
+ ],
+ "Active la faible latence et la mise à l’échelle NIS sans activer Smooth Motion global par défaut": [
   "ui/js/pages/settings.js"
  ],
  "Activer les sons": [
@@ -1351,7 +1354,7 @@
  "Bouton Mute (DualSense) / Capture (Switch)": [
   "ui/js/pages/settings.js"
  ],
- "Bouton PS / Home (PlayStation, Nintendo, tierces)": [
+ "Bouton PS / Home (PlayStation, Nintendo)": [
   "ui/js/pages/settings.js"
  ],
  "Boutons de la console": [
@@ -2580,9 +2583,6 @@
  ],
  "Icône": [
   "ui/js/pages/artpicker.js"
- ],
- "Idéal sur ROG Ally X : active automatiquement les fonctions prises en charge par le pilote AMD sans surcharge IA lourde": [
-  "ui/js/pages/settings.js"
  ],
  "Identifiant d’application Windows invalide": [
   "host/lib/launch.js"
@@ -4640,7 +4640,7 @@
  "Reprise instantanée": [
   "ui/index.html"
  ],
- "Reproduit le bouton Xbox sur DualSense, DualShock 4, Switch Pro, Joy-Con et manettes Bluetooth tierces : appui court pour la Game Bar, appui long (0,5 s) pour le multitâche.": [
+ "Reproduit le bouton Xbox sur DualSense, DualShock 4, Switch Pro et Joy-Con : appui court pour la Game Bar, appui long (0,5 s) pour le multitâche.": [
   "ui/js/pages/settings.js"
  ],
  "Requête invalide": [
@@ -4811,7 +4811,7 @@
  "Route inconnue": [
   "host/server.js"
  ],
- "RSR n’est pas exposé par le pilote graphique actuel sur cet écran. <b>AFMF</b>, <b>OptiScaler (FSR 3.1 + Frame Gen par jeu)</b> et <b>Magpie</b> ci-dessous fonctionnent indépendamment de RSR.": [
+ "RSR n’est pas exposé par le pilote graphique actuel sur cet écran. <b>Anti-Lag</b>, <b>OptiScaler (FSR 3.1 par jeu)</b> et <b>Magpie</b> ci-dessous fonctionnent indépendamment de RSR, sans génération d’images globale forcée.": [
   "ui/js/pages/settings.js"
  ],
  "Sa description se dévoile une fois débloqué.": [

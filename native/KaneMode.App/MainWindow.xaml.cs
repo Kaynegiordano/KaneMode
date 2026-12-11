@@ -177,11 +177,13 @@ public partial class MainWindow : Window
             WidgetBridge.Start(_host.Url);
             if (!_servicesStarted)
             {
-                // Une seule fois, même si l'écran d'erreur fait réessayer (hôte qui plantait)
+                // Une seule fois, même si l'écran d'erreur fait réessayer (hôte qui plantait).
+                // _xbox.Start() restaure d'abord HidHide de façon synchrone (après une mise à jour MSIX,
+                // l'ancienne version tuée net pouvait laisser les vraies manettes masquées à la nouvelle).
                 _servicesStarted = true;
+                _xbox.Start();
                 _buttons.Start();
                 _pads.Start();
-                _xbox.Start();
                 WatchKanePlay();
             }
         }

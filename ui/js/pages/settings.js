@@ -665,9 +665,9 @@ const BUILDERS = {
     const isNv = (g.vendor || st.vendor) === 'nvidia';
     const FEAT_LABEL = { rsr: 'RSR', afmf: 'AFMF', antilag: isAmd ? 'Anti-Lag' : t('Faible latence'), smooth: 'Smooth Motion', nis: 'NIS' };
     if (g.available && (isAmd || isNv)) {
-      const plan = isAmd ? ['rsr', 'afmf', 'antilag'] : ['smooth', 'antilag', 'nis'];
+      const plan = isAmd ? ['rsr', 'antilag'] : ['antilag', 'nis'];
       const avail = plan.filter(f => g[f]);
-      const primary = (isAmd ? ['rsr', 'afmf'] : ['smooth', 'nis']).filter(f => g[f]);
+      const primary = (isAmd ? ['rsr'] : ['nis']).filter(f => g[f]);
       const activePool = primary.length ? primary : avail;
       const boostOn = activePool.some(f => g[f]?.on);
       if (avail.length) {
@@ -676,8 +676,8 @@ const BUILDERS = {
           key: 'driver-boost',
           title: t('Boost IPS Pilote ({gpu})', { gpu: gpuSummary }),
           desc: isAmd
-            ? t('Idéal sur ROG Ally X : active automatiquement les fonctions prises en charge par le pilote AMD sans surcharge IA lourde')
-            : t('Active la génération d’images pilote NVIDIA Smooth Motion, la faible latence et la mise à l’échelle'),
+            ? t('Active Anti-Lag (et RSR si exposé) sans activer la génération d’images globale AFMF par défaut')
+            : t('Active la faible latence et la mise à l’échelle NIS sans activer Smooth Motion global par défaut'),
           on: boostOn,
           onToggle: async on => {
             busy(on ? t('Activation du Boost IPS Pilote…') : t('Désactivation du Boost IPS Pilote…'));
@@ -700,7 +700,7 @@ const BUILDERS = {
         }));
       }
       if (isAmd && !g.rsr) {
-        s.append(el('div', 'notice', t('RSR n’est pas exposé par le pilote graphique actuel sur cet écran. <b>AFMF</b>, <b>OptiScaler (FSR 3.1 + Frame Gen par jeu)</b> et <b>Magpie</b> ci-dessous fonctionnent indépendamment de RSR.')));
+        s.append(el('div', 'notice', t('RSR n’est pas exposé par le pilote graphique actuel sur cet écran. <b>Anti-Lag</b>, <b>OptiScaler (FSR 3.1 par jeu)</b> et <b>Magpie</b> ci-dessous fonctionnent indépendamment de RSR, sans génération d’images globale forcée.')));
       }
     }
     const opt = st.optiscaler || {};
@@ -968,7 +968,7 @@ const BUILDERS = {
     showXboxState();
 
     h2(s, 'i-view', t('Game Bar et multitâche (manettes non-Xbox)'));
-    toggle(s, 'padGuideShortcuts', t('Bouton PS / Home (PlayStation, Nintendo, tierces)'), t('Reproduit le bouton Xbox sur DualSense, DualShock 4, Switch Pro, Joy-Con et manettes Bluetooth tierces : appui court pour la Game Bar, appui long (0,5 s) pour le multitâche.'));
+    toggle(s, 'padGuideShortcuts', t('Bouton PS / Home (PlayStation, Nintendo)'), t('Reproduit le bouton Xbox sur DualSense, DualShock 4, Switch Pro et Joy-Con : appui court pour la Game Bar, appui long (0,5 s) pour le multitâche.'));
     const padAct = (title, desc, key, opts) => infoRow(s, title, desc, segmented(
       opts.map(([value, label]) => ({ value, label })),
       settings[key], v => { settings[key] = v; saveSettings(); }, key));

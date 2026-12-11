@@ -139,11 +139,11 @@ function create({ vendors = async () => null } = {}) {
   }
 
   /**
-   * Préréglage 1 clic « Boost IPS Pilote » :
-   *  - AMD (ROG Ally X, Radeon) : RSR (si exposé) + AFMF + Anti-Lag
-   *  - NVIDIA (RTX 40/50)       : Smooth Motion (si exposé) + Faible latence + Mise à l'échelle qualité
-   * Ignore proprement les fonctions non exposées par le pilote (ex. RSR sur certains pilotes OEM ROG Ally X)
-   * afin de ne pas bloquer l'activation des autres fonctions disponibles.
+   * Préréglage 1 clic « Boost IPS Pilote » (sans génération d'images globale par optical flow) :
+   *  - AMD (ROG Ally X, Radeon) : RSR (si exposé) + Anti-Lag (coupe AFMF s'il était resté actif)
+   *  - NVIDIA (RTX 40/50)       : Faible latence + Mise à l'échelle qualité NIS (coupe Smooth Motion s'il était resté actif)
+   * La génération d'images globale du pilote (AFMF / Smooth Motion) déforme l'image et les menus sur tous
+   * les jeux par défaut : elle n'est jamais activée par ce bouton.
    */
   async function boost(enable) {
     const on = !!enable;
@@ -151,11 +151,17 @@ function create({ vendors = async () => null } = {}) {
     if (!t) throw new Error(reason);
     const cur = await state(true);
     const candidates = t.id === 'amd'
-      ? ['rsr', 'afmf', 'antilag']
+      ? ['rsr', 'antilag']
       : t.id === 'nvidia'
-        ? ['smooth', 'antilag', 'nis']
+        ? ['antilag', 'nis']
         : ['antilag'];
     const applied = [], skipped = [], errors = [];
+    // Coupe toujours toute génération d'images globale restée active dans le pilote (AFMF / Smooth Motion)
+    for (const fg of ['afmf', 'smooth']) {
+      if (TOOLS[t.id].features.includes(fg) && cur && cur[fg] && cur[fg].on) {
+        try { await set(fg, 0); } catch { /* ignoré */ }
+      }
+    }
     // Sur AMD, RSR et RIS (Radeon Image Sharpening) sont mutuellement exclusifs dans le pilote
     if (t.id === 'amd' && on && cur.rsr && cur.ris && cur.ris.on) {
       try { await set('ris', 0); } catch { /* ignoré si déjà inactif */ }
