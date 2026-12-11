@@ -24,7 +24,7 @@ internal sealed class RawInputSink : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetRawInputDeviceInfo(IntPtr device, uint command, StringBuilder? data, ref uint size);
 
-    private const int WM_INPUT = 0x00FF;
+    private const int WM_INPUT = 0x00FF, WM_INPUT_DEVICE_CHANGE = 0x00FE;
     private const uint RID_INPUT = 0x10000003, RIDI_DEVICENAME = 0x20000007, RIM_TYPEHID = 2;
     private const uint RIDEV_REMOVE = 0x1, RIDEV_INPUTSINK = 0x100, RIDEV_DEVNOTIFY = 0x2000;
     // RAWINPUTHEADER : dwType, dwSize (4 octets chacun), hDevice, wParam (un pointeur chacun)
@@ -72,6 +72,7 @@ internal sealed class RawInputSink : IDisposable
     {
         // « handled » reste faux : Windows doit finir son traitement du message (DefWindowProc)
         if (msg == WM_INPUT && !_disposed) { try { Read(lParam); } catch (Exception ex) { Log.Write("Raw Input : " + ex.GetType().Name + " : " + ex.Message); } }
+        else if (msg == WM_INPUT_DEVICE_CHANGE && lParam != IntPtr.Zero) _names.Remove(lParam);
         return IntPtr.Zero;
     }
 
@@ -104,6 +105,8 @@ internal sealed class RawInputSink : IDisposable
         var name = new StringBuilder((int)size);
         if (GetRawInputDeviceInfo(device, RIDI_DEVICENAME, name, ref size) == uint.MaxValue) return "";
         string path = name.ToString();
+        // Certains pilotes HID / Bluetooth LE renvoient « \??\HID#… » au lieu de « \\?\hid#… » (SetupAPI)
+        if (path.StartsWith(@"\??\", StringComparison.Ordinal)) path = @"\\?\" + path[4..];
         return path.Contains("&ig_", StringComparison.OrdinalIgnoreCase) || DualShockReports.Candidate(path) ? path : "";
     }
 

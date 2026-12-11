@@ -15,8 +15,8 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   assert.match(vx, /bool realPads = use is Use\.RealPads or Use\.DirectPads;/);
   assert.match(vx, /bool needsVirtual = NeedsVirtualController\(devices, builtinOff\);/);
   assert.match(vx, /_enabled && !realPads && \(needsVirtual \|\| keepDuringReorder\) && VigemPresent\(\) && HidHideControl\.Installed\(\)/);
-  // HidHide n'est actif que pendant un jeu (jamais dans les menus KaneMode en mode Xbox Full Screen Experience)
-  assert.match(vx, /bool hideAllForGame = wantPad && \(use == Use\.Live \|\| _gameActive\);/);
+  // HidHide n'est actif que pendant un jeu ou une superposition externe (jamais quand KaneMode est devant en mode Xbox)
+  assert.match(vx, /bool hideAllForGame = wantPad && \(use == Use\.Live \|\| _gameLaunching\);/);
   // Interrupteur « Manette intégrée » : désactivée, masquée aux jeux et jamais recopiée ; réactivée, remise en marche
   assert.match(vx, /bool builtinOff = !_builtinOn;/);
   assert.match(vx, /if \(on\) Task\.Run\(RepairBuiltin\);/);
@@ -93,4 +93,17 @@ test('Manettes directes par jeu : exclusion automatique anti-triche (Infinity Ni
   assert.match(mw, /Native\.RootWindow\(f\) == me/);
   assert.match(mw, /SetBackgroundRaw\(Native\.FullScreenExperienceActive/);
   assert.match(gameJs, /\[play, stop, fav, more, perfBtn, stats\]/);
+});
+
+test('Multitâche et Game Bar : jamais volés comme focus orphelin, reprise immédiate au retour dans KaneMode', () => {
+  const nat = read('native', 'KaneMode.App', 'Native.cs');
+  assert.match(nat, /XamlExplorerHostIslandWindow/);
+  assert.match(nat, /public static bool IsSystemOverlay\(IntPtr hwnd, bool stagingGrace = false\)/);
+  assert.match(nat, /public static bool HasVisibleWindowAbove\(IntPtr me, IntPtr target\)/);
+  const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
+  assert.match(mw, /if \(overlayGrace \|\| Native\.IsSystemOverlay\(f, overlayGrace\)\) return XInputPads\.Focus\.Other;/);
+  assert.match(mw, /if \(Native\.HasVisibleWindowAbove\(me, f\)\) return XInputPads\.Focus\.Other;/);
+  assert.match(mw, /Dispatcher\.BeginInvoke\(EnsureUiResumed\)/);
+  assert.match(read('native', 'KaneMode.App', 'RawInputSink.cs'), /StartsWith\(@"\\\?\?\\"/);
+  assert.match(read('ui', 'js', 'nav.js'), /next\.length && bgSuspended && !handoffTimer && !document\.hidden/);
 });

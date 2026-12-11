@@ -41,13 +41,14 @@ public partial class MainWindow : Window
     private bool _preventIdleLock = true, _idleSuspended, _sessionLocked;
     private IntPtr _displayPowerNotification;
     private readonly ForegroundHandoff _externalOpen = new();
+    private long _systemOverlayUntil;
     private (string Id, HashSet<IntPtr> Before, bool DirectPads, string PadMode)? _preparedLaunch;
     private void BeginExternalOpen(string? id, bool directPads = false, string padMode = "auto")
     {
         bool isNormalGame = !string.IsNullOrEmpty(id) && !id.StartsWith("launcher:") && !id.StartsWith("rom:");
         _preparedLaunch = !string.IsNullOrEmpty(id) && !id.StartsWith("launcher:") ? (id, new HashSet<IntPtr>(Native.VisibleWindows()), directPads, padMode) : null;
         _externalOpen.Begin();
-        _xbox.SetGameActive(isNormalGame && !directPads);
+        _xbox.SetGameLaunching(isNormalGame && !directPads);
         _xbox.Wake();
         // Le mode souris est global : une boutique ou une fenêtre de connexion ne le coupe pas.
         _returnTo = IntPtr.Zero;
@@ -345,17 +346,45 @@ public partial class MainWindow : Window
 
     private XInputPads.Focus PadFocus()
     {
+        var prev = _lastPadFocus;
         var focus = ComputePadFocus();
-        if (focus != _lastPadFocus)
+        if (focus != prev)
         {
             // Journal : qui a la main pour la manette (diagnostic du mode Xbox sur la console)
             _lastPadFocus = focus;
             IntPtr f = Native.GetForegroundWindow();
             Log.Write($"Manette : {focus} (premier plan « {Native.WindowTitle(f)} », {Native.ProcessName(Native.WindowProcessId(f))}, {Native.WindowClass(f)})");
+            // Retour du multitâche ou d'une superposition Windows directement sur WebView2 (processus séparé) :
+            // WPF ne déclenche pas toujours Window.Activated sur MainWindow, ce qui laissait l'interface suspendue.
+            if (focus == XInputPads.Focus.Ours)
+                Dispatcher.BeginInvoke(EnsureUiResumed);
+            // Multitâche ou Game Bar refermé (B / Échap) : si Windows laisse sa fenêtre masquée (cloaked)
+            // au premier plan alors que KaneMode est tout devant, reprendre proprement le focus Win32.
+            else if (focus == XInputPads.Focus.Orphan && prev is XInputPads.Focus.Other or XInputPads.Focus.Desktop or XInputPads.Focus.Hidden)
+                Dispatcher.BeginInvoke(ReclaimAfterOverlayClosedAsync);
         }
         return focus;
     }
     private XInputPads.Focus _lastPadFocus = XInputPads.Focus.Hidden;
+
+    private void EnsureUiResumed()
+    {
+        if (!_ready || _closing || _externalOpen.Active || _game is { Cover: true }) return;
+        _lighten.Stop();
+        SetMemoryLow(false);
+        IntPtr f = Native.GetForegroundWindow();
+        if (f == Hwnd) Web.Focus();
+        Post(new { type = "resume" });
+    }
+
+    private async void ReclaimAfterOverlayClosedAsync()
+    {
+        await Task.Delay(120);
+        if (!_ready || _closing || _externalOpen.Active || Environment.TickCount64 < _systemOverlayUntil) return;
+        if (ComputePadFocus() != XInputPads.Focus.Orphan) return;
+        ReclaimForeground();
+        EnsureUiResumed();
+    }
 
     private XInputPads.Focus ComputePadFocus()
     {
@@ -365,24 +394,33 @@ public partial class MainWindow : Window
         if (f == me || (f != IntPtr.Zero && Native.RootWindow(f) == me)) return XInputPads.Focus.Ours;
         // Autre fenêtre de KaneMode (curseur du mode souris) : c'est toujours nous
         if (f != IntPtr.Zero && Native.WindowProcessId(f) == (uint)Environment.ProcessId) return XInputPads.Focus.Ours;
+        long now = Environment.TickCount64;
+        bool overlayGrace = now < _systemOverlayUntil;
+        // Multitâche (Gaming Task View / Vue des tâches), Alt+Tab, Game Bar ou ouverture en cours (ForegroundStaging) :
+        // ne jamais considérer la superposition comme orpheline ni lui reprendre le premier plan.
+        if (overlayGrace || Native.IsSystemOverlay(f, overlayGrace)) return XInputPads.Focus.Other;
         if (_externalOpen.Active)
         {
             // Une invite externe / UAC refermée ou un lancement annulé sans réactiver la fenêtre ne doit pas bloquer les manettes
-            if (_externalOpen.ElapsedMs > 3500 && Native.IsOrphanForeground(f) && !Native.IsMinimized(me)
-                && Native.VisibleWindows().FirstOrDefault(Native.IsAppWindow) == me)
+            if (_externalOpen.ElapsedMs > 3500 && Native.IsOrphanForeground(f) && Native.IsTopVisibleWindow(me))
             {
                 _externalOpen.End();
                 return XInputPads.Focus.Orphan;
             }
             return XInputPads.Focus.Hidden;
         }
-        // Jeu suivi ou KanePlay qu'on met devant : c'est à eux, KaneMode n'y touche pas
-        if (_game != null || _watch != null) return XInputPads.Focus.Hidden;
-        // Le reste énumère les fenêtres : refait seulement quand le premier plan change, ou après 1 s
+        // Jeu suivi ou KanePlay : c'est à eux, sauf si l'utilisateur est revenu sur KaneMode par le multitâche
+        // et vient de refermer une superposition (KaneMode visible tout devant et premier plan orphelin).
+        if (_game != null || _watch != null)
+        {
+            if (_watch == null && _game is { Cover: false } && Native.IsOrphanForeground(f) && Native.IsTopVisibleWindow(me))
+                return XInputPads.Focus.Orphan;
+            return XInputPads.Focus.Hidden;
+        }
+        // Le reste énumère les fenêtres : refait seulement quand le premier plan change, ou après 500 ms
         // (le fil des manettes le demande jusqu'à 20 fois par seconde)
-        long now = Environment.TickCount64;
         bool minimized = Native.IsMinimized(me);
-        if (f == _focusFor && minimized == _focusMinimized && now - _focusAt < 1000) return _focusCached;
+        if (f == _focusFor && minimized == _focusMinimized && now - _focusAt < 500) return _focusCached;
         var result = ComputeOtherFocus(me, f, minimized);
         (_focusFor, _focusMinimized, _focusAt, _focusCached) = (f, minimized, now, result);
         return result;
@@ -396,9 +434,11 @@ public partial class MainWindow : Window
     {
         if (!minimized && Native.IsAppWindow(me))
         {
+            // Toute fenêtre visible (ou superposition système : Multitâche XamlExplorerHostIslandWindow,
+            // fenêtre possédée, dialogue) située DEVANT KaneMode dans l'ordre Z garde le focus (Other).
+            if (Native.HasVisibleWindowAbove(me, f)) return XInputPads.Focus.Other;
             if (Native.IsOrphanForeground(f)) return XInputPads.Focus.Orphan;
-            // Fenêtre d'application cachée derrière KaneMode : on peut reprendre la main. Sinon (fenêtre
-            // outil, superposition), on ne fait que le noter dans le journal.
+            // Fenêtre d'application cachée DERRIÈRE KaneMode : on peut reprendre la main.
             IntPtr top = Native.VisibleWindows().FirstOrDefault(Native.IsAppWindow);
             if (top == me) return Native.IsAppWindow(f) ? XInputPads.Focus.Orphan : XInputPads.Focus.Other;
         }
@@ -709,10 +749,14 @@ public partial class MainWindow : Window
     private void TriggerSystemAction(string action)
     {
         IntPtr front = Native.GetForegroundWindow();
-        bool ours = front == Hwnd;
+        bool ours = front == Hwnd || (front != IntPtr.Zero && Native.RootWindow(front) == Hwnd);
+        bool closingOverlay = Native.IsSystemOverlay(front);
         switch (action)
         {
             case "gamebar":
+                StopInsisting();
+                _systemOverlayUntil = closingOverlay ? 0 : Environment.TickCount64 + 1200;
+                _xbox.Wake();
                 if (Native.IsForegroundElevated())
                 {
                     Log.Write("Game Bar : fenêtre administrateur détectée, ouverture par protocole");
@@ -724,6 +768,9 @@ public partial class MainWindow : Window
                 }
                 break;
             case "taskview":
+                StopInsisting();
+                _systemOverlayUntil = closingOverlay ? 0 : Environment.TickCount64 + 1200;
+                _xbox.Wake();
                 if (Native.IsForegroundElevated() && _xbox.Connected)
                 {
                     Log.Write("Multitâche : fenêtre administrateur détectée, impulsion Guide sur manette Xbox virtuelle");
@@ -936,7 +983,7 @@ public partial class MainWindow : Window
                 case "external-cancel":
                     _preparedLaunch = null;
                     _externalOpen.End();
-                    if (_game == null) _xbox.SetGameActive(false);
+                    if (_game is not { Cover: true }) _xbox.SetGameLaunching(false);
                     _xbox.Wake();
                     break;
                 case "idle-protection":
@@ -969,7 +1016,8 @@ public partial class MainWindow : Window
                     break;
                 case "refocus":
                     // WebView2 a perdu le focus interne de Chromium alors que l'app envoie des entrées manette
-                    if (Native.GetForegroundWindow() == Hwnd) Web.Focus();
+                    IntPtr curFg = Native.GetForegroundWindow();
+                    if (curFg == Hwnd || (curFg != IntPtr.Zero && Native.RootWindow(curFg) == Hwnd)) Web.Focus();
                     break;
                 case "log":
                     // Diagnostic de l'interface (ex. source de la manette), dans kanemode.log

@@ -125,9 +125,78 @@ public static class Native
     public static bool IsAppWindow(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || !IsWindow(hwnd) || !IsWindowVisible(hwnd)) return false;
-        if (DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return false;
+        if (IsCloaked(hwnd)) return false;
         return ((long)GetWindowLongPtr(hwnd, -20 /* GWL_EXSTYLE */) & 0x80 /* WS_EX_TOOLWINDOW */) == 0;
     }
+
+    public static bool IsCloaked(IntPtr hwnd) =>
+        DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+
+    private static readonly HashSet<string> SystemOverlayClasses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "TaskListThumbnailWnd", "Xaml_WindowedPopupClass",
+    };
+
+    private static readonly HashSet<string> SystemOverlayProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "GameBar", "GameBarFTServer", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SearchApp", "CredentialUIBroker", "LockApp",
+    };
+
+    /// <summary>
+    /// Vrai si `hwnd` (ou sa fenêtre racine, ex. CoreWindow hébergée dans XamlExplorerHostIslandWindow)
+    /// est une superposition système active : Multitâche / Gaming Task View, Alt+Tab, Game Bar, menu Démarrer.
+    /// `ForegroundStaging` n'est retenue que pendant `stagingGrace` (ouverture en cours de Win+Tab).
+    /// </summary>
+    public static bool IsSystemOverlay(IntPtr hwnd, bool stagingGrace = false)
+    {
+        if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return false;
+        IntPtr root = RootWindow(hwnd);
+        if (root == IntPtr.Zero) root = hwnd;
+        string cls = WindowClass(hwnd), rootCls = root == hwnd ? cls : WindowClass(root);
+        if (stagingGrace && (cls == "ForegroundStaging" || rootCls == "ForegroundStaging")) return true;
+        if (!IsWindowVisible(root) || IsCloaked(root)) return false;
+        var (w, h) = WindowSize(root);
+        if (w <= 0 || h <= 0) return false;
+        if (SystemOverlayClasses.Contains(cls) || SystemOverlayClasses.Contains(rootCls)) return true;
+        string proc = ProcessName(WindowProcessId(root));
+        return SystemOverlayProcesses.Contains(proc);
+    }
+
+    /// <summary>
+    /// Vrai si la fenêtre `target` (ou toute superposition système visible comme le Multitâche ou la Game Bar)
+    /// se trouve visuellement DEVANT `me` dans l'ordre Z de Windows, y compris les fenêtres outils (`WS_EX_TOOLWINDOW`)
+    /// et les fenêtres possédées (`GW_OWNER != 0`). Empêche KaneMode de reprendre le focus pendant le multitâche.
+    /// </summary>
+    public static bool HasVisibleWindowAbove(IntPtr me, IntPtr target)
+    {
+        if (me == IntPtr.Zero) return false;
+        IntPtr targetRoot = target == IntPtr.Zero ? IntPtr.Zero : RootWindow(target);
+        if (targetRoot == IntPtr.Zero) targetRoot = target;
+        bool targetValid = targetRoot != IntPtr.Zero && targetRoot != me && IsWindow(targetRoot)
+            && IsWindowVisible(targetRoot) && !IsCloaked(targetRoot) && !IsDesktopShellClass(WindowClass(targetRoot));
+        uint selfPid = (uint)Environment.ProcessId;
+        bool above = false;
+        EnumWindows((h, _) =>
+        {
+            if (h == me) return false; // `me` atteint avant toute fenêtre cible ou superposition : rien devant nous
+            if (!IsWindowVisible(h) || IsCloaked(h)) return true;
+            if (WindowProcessId(h) == selfPid) return true; // nos propres surimpressions (curseur, performances)
+            var (w, ht) = WindowSize(h);
+            if (w <= 1 || ht <= 1) return true;
+            if (targetValid && h == targetRoot) { above = true; return false; }
+            if (w >= 200 && ht >= 120 && SystemOverlayClasses.Contains(WindowClass(h))) { above = true; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return above;
+    }
+
+    /// <summary>Vrai si `me` est la première fenêtre d'application visible à l'écran et qu'aucune superposition système n'est devant elle.</summary>
+    public static bool IsTopVisibleWindow(IntPtr me) =>
+        me != IntPtr.Zero && !IsMinimized(me) && IsAppWindow(me)
+        && !HasVisibleWindowAbove(me, IntPtr.Zero)
+        && VisibleWindows().FirstOrDefault(IsAppWindow) == me;
+
+    private static bool IsDesktopShellClass(string cls) => cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);

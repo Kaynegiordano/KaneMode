@@ -216,7 +216,17 @@ public sealed class XInputPads : IDisposable
                     if (!dllMissing) ReadAll(t);
                     ReadOthers(t);
                     ushort all = 0;
-                    for (int i = 0; i < SLOTS; i++) if (_connected[i]) all |= _state[i].Pad.Buttons;
+                    bool stickOrTrigger = false;
+                    for (int i = 0; i < SLOTS; i++)
+                    {
+                        if (!_connected[i]) continue;
+                        var gp = _state[i].Pad;
+                        all |= gp.Buttons;
+                        if (gp.LeftTrigger > 120 || gp.RightTrigger > 120
+                            || Math.Abs((int)gp.ThumbLX) > 16000 || Math.Abs((int)gp.ThumbLY) > 16000
+                            || Math.Abs((int)gp.ThumbRX) > 16000 || Math.Abs((int)gp.ThumbRY) > 16000)
+                            stickOrTrigger = true;
+                    }
                     bool pressed = (all & ~_prevAll) != 0;
                     _prevAll = all;
                     // Start maintenu : seulement quand KaneMode a la main (ou pour quitter le mode souris)
@@ -226,10 +236,10 @@ public sealed class XInputPads : IDisposable
                     if (quitWatch) CheckQuit(t);
                     if (shortcutWatch) CheckShortcuts(t, all);
                     now = NavigationJson(focus);
-                    if (pressed && !_mouse)
+                    if ((pressed || stickOrTrigger) && !_mouse)
                     {
                         if (focus == Focus.Orphan) Reclaim?.Invoke();
-                        else if (focus == Focus.Other && t - lastKnock > 3000) { lastKnock = t; Knock?.Invoke(); }
+                        else if (pressed && focus == Focus.Other && t - lastKnock > 3000) { lastKnock = t; Knock?.Invoke(); }
                     }
                 }
                 catch (DllNotFoundException) { dllMissing = true; Log.Write("XInput absent : manettes lues par WebView2 seulement"); }

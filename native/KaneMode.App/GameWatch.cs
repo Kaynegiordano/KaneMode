@@ -108,7 +108,7 @@ public partial class MainWindow
         }
         _game = s;
         _pads.QuitArmed = id.StartsWith("rom:", StringComparison.Ordinal);
-        _xbox.SetGameActive(!_pads.QuitArmed && !s.DirectPads);
+        _xbox.SetGameLaunching(!_pads.QuitArmed && !s.DirectPads && !alreadyRunning);
         _xbox.Wake();
         if (cover) Topmost = true;
         Log.Write($"{(alreadyRunning ? "Jeu en cours suivi" : "Lancement suivi")} : {id}{(steamAppId != 0 ? $", Steam {steamAppId}" : "")}{(s.Dir != null ? $", dossier {s.Dir}" : ", sans dossier")}{(s.DirectPads ? ", manettes directes" : "")}{(cover ? " (écran de lancement par-dessus)" : "")}{(Native.FullScreenExperienceActive ? ", mode Xbox" : ", bureau")}");
@@ -125,7 +125,7 @@ public partial class MainWindow
         _game = null;
         _pads.QuitArmed = false;
         Topmost = false;
-        _xbox.SetGameActive(false);
+        _xbox.SetGameLaunching(false);
         _xbox.Wake();
     }
 
@@ -160,6 +160,7 @@ public partial class MainWindow
         if (_game == null || !_game.Cover) return;
         _game.Cover = false;
         Topmost = false;
+        if (_game.Seen) { _xbox.SetGameLaunching(false); _xbox.Wake(); }
     }
 
     private void GameTick(GameState s)
@@ -195,6 +196,7 @@ public partial class MainWindow
             if (!s.Seen) Post(new { type = "game-state", id = s.Id, running = true });
             s.Seen = true;
             s.Gone = null;
+            if (!s.Cover) _xbox.SetGameLaunching(false);
         }
 
         // Lancement : l'écran de lancement ne reste pas indéfiniment
@@ -300,7 +302,7 @@ public partial class MainWindow
         {
             s.DirectPads = true;
             Log.Write($"Anti-triche noyau détecté pour « {s.Process} » : passage en manettes directes");
-            _xbox.SetGameActive(false);
+            _xbox.SetGameLaunching(false);
             _xbox.Wake();
         }
         // Assez souvent pour revenir sur KaneMode dès la fermeture du jeu
@@ -444,7 +446,7 @@ public partial class MainWindow
             {
                 _game.DirectPads = directPads;
                 _game.PadMode = padMode;
-                _xbox.SetGameActive(!_pads.QuitArmed && !_game.DirectPads);
+                _xbox.SetGameLaunching(!_pads.QuitArmed && !_game.DirectPads && !_game.Seen);
                 _xbox.Wake();
             }
             running = _game.Seen || IsRunning(_game);

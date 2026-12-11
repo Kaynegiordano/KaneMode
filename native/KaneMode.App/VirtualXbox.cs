@@ -89,12 +89,12 @@ public sealed class VirtualXbox : IDisposable
     /// <summary>Force une réévaluation immédiate (ex. ouverture de KanePlay : libérer HidHide sans délai de 1–2 s).</summary>
     public void Wake() => _nextPlan = 0;
 
-    private volatile bool _gameActive;
-    /// <summary>Indique qu'un jeu ordinaire est en train de démarrer ou tourne : active alors le masquage HidHide.</summary>
-    public void SetGameActive(bool active)
+    private volatile bool _gameLaunching;
+    /// <summary>Indique qu'un jeu ordinaire est en train de démarrer (avant que sa fenêtre ne prenne le premier plan) : prépare alors HidHide.</summary>
+    public void SetGameLaunching(bool launching)
     {
-        if (_gameActive == active) return;
-        _gameActive = active;
+        if (_gameLaunching == launching) return;
+        _gameLaunching = launching;
         _nextPlan = 0;
     }
 
@@ -219,10 +219,11 @@ public sealed class VirtualXbox : IDisposable
         bool wantPad = _enabled && !realPads && (needsVirtual || keepDuringReorder) && VigemPresent() && HidHideControl.Installed();
 
         // En mode Xbox Full Screen Experience, masquer les manettes pendant que KaneMode est lui-même à
-        // l'écran (aucun jeu ouvert) empêche le courtier GameInput de Windows de livrer la manette aux menus.
-        // On ne masque toutes les vraies manettes que lorsqu'un jeu démarre ou a le premier plan (Live / _gameActive) ;
-        // seule la manette intégrée explicitement coupée (builtinOff) reste masquée en permanence.
-        bool hideAllForGame = wantPad && (use == Use.Live || _gameActive);
+        // l'écran empêche le courtier GameInput de Windows de livrer la manette aux menus (y compris lorsqu'on
+        // revient sur KaneMode via le multitâche pendant qu'un jeu tourne en arrière-plan).
+        // On ne masque toutes les vraies manettes que lorsqu'une autre fenêtre ou superposition a la main (Live)
+        // ou pendant la phase de démarrage d'un jeu (_gameLaunching).
+        bool hideAllForGame = wantPad && (use == Use.Live || _gameLaunching);
         var hide = new List<string>();
         foreach (var d in devices)
             if (hideAllForGame || (builtinOff && d.Builtin)) hide.AddRange(Instances(d.Instance));
@@ -542,10 +543,18 @@ public sealed class VirtualXbox : IDisposable
                 if (_rescanAt != 0 && t >= _rescanAt) { _rescanAt = 0; _reorderGraceUntil = 0; _hid.WakeScan(); _nextPlan = 0; }
                 if (_rescanFollowupAt != 0 && t >= _rescanFollowupAt) { _rescanFollowupAt = 0; _hid.WakeScan(); _nextPlan = 0; }
                 var pad = _pad;
-                // Qui a la main : revu 20 fois par seconde, pas à chaque recopie
-                if (t - useAt >= 50) { useAt = t; use = pad == null ? Use.RealPads : _use(); }
+                // Qui a la main : revu ~33 fois par seconde (et immédiatement sur Wake)
+                if (_nextPlan == 0 || t - useAt >= 30) { useAt = t; use = pad == null ? Use.RealPads : _use(); }
                 bool live = pad != null && use == Use.Live;
-                if (live != fast) { fast = live; if (live) timeBeginPeriod(1); else timeEndPeriod(1); }
+                if (live != fast)
+                {
+                    fast = live;
+                    if (live) timeBeginPeriod(1); else timeEndPeriod(1);
+                    // Synchronise immédiatement HidHide dès le passage vers le multitâche/jeu ou le retour à KaneMode
+                    // (évite tout délai jusqu'à 1 s avec double entrée XInput ou masquage résiduel).
+                    lock (_lock) Plan(t);
+                    pad = _pad;
+                }
                 if (live && pad != null)
                 {
                     _idleSent = false;

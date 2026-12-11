@@ -6,20 +6,30 @@ import { prioritizeArt } from './cards.js';
 import { createInputGate } from './input-gate.js';
 import { createMouseFreshness } from './mouse-relay.js';
 const inputGate = createInputGate();
-let handoffTimer, xpads = [];
+let handoffTimer, bgSuspended = false, xpads = [];
 const canNavigate = () => inputGate.allows(!document.hidden, document.hasFocus() || xpads.length > 0);
 export function suspendNavigation() {
+  bgSuspended = false;
   inputGate.suspend(); swallow = true;
   for (const k in startAt) delete startAt[k];
   clearTimeout(handoffTimer);
   // Un moteur qui ne s'ouvre pas ne doit pas bloquer définitivement l'interface.
   handoffTimer = setTimeout(resumeNavigation, 20000);
 }
-export function resumeNavigation() { clearTimeout(handoffTimer); inputGate.resume(); swallow = true; }
+export function resumeNavigation() {
+  clearTimeout(handoffTimer); handoffTimer = 0;
+  bgSuspended = false;
+  inputGate.resume(); swallow = true;
+}
 native.on(m => {
-  if (m.type === 'background') { suspendNavigation(); clearTimeout(handoffTimer); }
-  else if (m.type === 'resume') resumeNavigation();
+  if (m.type === 'background') {
+    bgSuspended = true;
+    inputGate.suspend(); swallow = true;
+    for (const k in startAt) delete startAt[k];
+    clearTimeout(handoffTimer); handoffTimer = 0;
+  } else if (m.type === 'resume') resumeNavigation();
 });
+window.addEventListener('focus', () => { if (bgSuspended && !handoffTimer && !document.hidden) resumeNavigation(); });
 
 export const DIRS = ['up', 'down', 'left', 'right'];
 export const narrowSettingsMq = matchMedia('(max-width: 800px)');
@@ -548,7 +558,10 @@ export function setNativePads(list) {
     buttons: XBITS.map(bit => ({ pressed: bit === -1 ? x.lt > 30 : bit === -2 ? x.rt > 30 : (x.b & bit) !== 0 })),
     axes: [x.lx, x.ly, x.rx, x.ry],
   }));
-  // Retour au premier plan : un bouton encore enfoncé (celui qui a quitté KanePlay) ne compte pas
+  // Retour du multitâche (l'app native n'envoie une liste non vide que lorsque KaneMode est devant) :
+  // si l'évènement de premier plan est arrivé directement sur WebView2 sans réveiller WPF, on reprend.
+  if (next.length && bgSuspended && !handoffTimer && !document.hidden) { bgSuspended = false; inputGate.resume(); }
+  // Retour au premier plan : un bouton encore enfoncé (celui qui a quitté KanePlay ou le multitâche) ne compte pas
   if (next.length && !xpads.length) swallow = true;
   xpads = next;
   // Traité tout de suite, sans attendre l'image suivante (voir readPads)
