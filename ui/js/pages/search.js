@@ -2,7 +2,7 @@
 // et au-dessus les rubriques des Paramètres et les actions qui répondent au texte tapé.
 import { t, tn } from '../i18n.js';
 import { el, esc, icon, lib, normName, sourceOf, sfx } from '../core.js';
-import { definePage, focusIn, nav, go, hooks } from '../nav.js';
+import { definePage, focusIn, focused, nav, go, hooks } from '../nav.js';
 import { qamShortcuts } from '../qam.js';
 import { SECTIONS } from './settings.js';
 import { gameCard } from '../cards.js';
@@ -51,7 +51,7 @@ definePage('search', {
     this.count = el('div', 'row-title');
     this.results = el('div', 'results');
     this.results.dataset.zone = 'content';
-    const dock = el('div', 'dock');
+    const dock = this.dock = el('div', 'dock');
     dock.append(keyboard({
       onChar: c => this.set(this.q + c),
       onBackspace: () => this.set(this.q.slice(0, -1)),
@@ -86,9 +86,34 @@ definePage('search', {
     if (g) setBackground(heroUrl(g));
   },
   leave() { this.typing = null; },
+  back() {
+    if (focused && this.results && this.results.contains(focused) && this.dock) {
+      focusIn(this.dock, 'k1-0', { scroll: false });
+      return true;
+    }
+    return false;
+  },
   button(k) {
     if (k === 'x') { this.set(this.q.slice(0, -1)); sfx('key'); return true; }
     if (k === 'y') { this.set(this.q + ' '); sfx('key'); return true; }
+    if (k === 'up' && focused && this.dock && this.dock.contains(focused) && /^k0-/.test(focused.dataset.key || '') && this.results && this.results.querySelector('[data-nav]')) {
+      sfx('move');
+      focusIn(this.results);
+      return true;
+    }
+    if (k === 'down' && focused && this.results && this.results.contains(focused) && this.dock) {
+      const cy = focused.getBoundingClientRect().top + focused.getBoundingClientRect().height / 2;
+      const moreBelow = [...this.results.querySelectorAll('[data-nav]')].some(e => {
+        const c = e.getBoundingClientRect();
+        return (c.width || c.height) && (c.top + c.height / 2) > cy + 2;
+      });
+      const canScroll = this.results.scrollTop + this.results.clientHeight < this.results.scrollHeight - 4;
+      if (!moreBelow && !canScroll) {
+        sfx('move');
+        focusIn(this.dock, 'k0-4', { scroll: false });
+        return true;
+      }
+    }
     return false;
   },
   hints: () => [['x', t('Effacer')], ['y', t('Espace')], ['a', t('Sélectionner')], ['b', t('Retour')]],

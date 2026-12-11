@@ -212,6 +212,20 @@ const server=http.createServer(async(req,res)=>{
       assert.equal(await page.evaluate(()=>navigation.focused.dataset.key),'sec:'+section);
     }
     check('Paramètres : cinq changements directs gardent la catégorie demandée');
+    await settingsSection('library');
+    for(let i=0;i<15;i++){await page.keyboard.press('ArrowDown');assert.equal(await page.evaluate(()=>navigation.focused?.closest('[data-zone]')?.dataset?.zone),'side');}
+    assert.equal(await page.evaluate(()=>navigation.focused.dataset.key),'sec:system');
+    for(let i=0;i<15;i++){await page.keyboard.press('ArrowUp');assert.equal(await page.evaluate(()=>navigation.focused?.closest('[data-zone]')?.dataset?.zone),'side');}
+    await settingsSection('media');
+    await page.keyboard.press('ArrowRight');await settled();
+    assert.equal(await page.evaluate(()=>navigation.focused?.closest('[data-zone]')?.dataset?.zone),'content');
+    for(let i=0;i<22;i++){await page.keyboard.press('ArrowDown');assert.equal(await page.evaluate(()=>navigation.focused?.closest('[data-zone]')?.dataset?.zone),'content');}
+    for(let i=0;i<22;i++){await page.keyboard.press('ArrowUp');assert.equal(await page.evaluate(()=>navigation.focused?.closest('[data-zone]')?.dataset?.zone),'content');}
+    await page.keyboard.press('ArrowDown');
+    for(let i=0;i<6;i++){await page.keyboard.press('ArrowLeft');assert.equal(await page.evaluate(()=>navigation.focused?.closest('[data-zone]')?.dataset?.zone),'content');}
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(()=>navigation.focused.dataset.key),'sec:media');
+    check('Paramètres : confinement strict colonne de gauche, sous-menus et sélecteurs');
     await settingsSection('personal');
     await page.keyboard.press('Enter');await settled();
     await visibleFocus('Entrer dans les réglages');

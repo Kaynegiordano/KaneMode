@@ -1,6 +1,6 @@
 // Paramètres, organisés comme SteamOS : catégories à gauche, réglages à droite.
 import { t, tn, tx, locale, LANGS, lang } from '../i18n.js';
-import { el, esc, icon, api, lib, settings, saveSettings, effectiveSettings, setAppearance, sourceOf, toast, busy, fmt, native, mergeOrder } from '../core.js';
+import { el, esc, icon, api, lib, settings, saveSettings, effectiveSettings, setAppearance, sourceOf, toast, busy, fmt, native, mergeOrder, sfx } from '../core.js';
 import { definePage, nav, padLive, mouseDiagnostic, focusIn, go, focused, setFocus, renderHints, refresh } from '../nav.js';
 import { segmented, switchRow, openKeyboard, confirmDialog, dialog } from '../widgets.js';
 import { pickFile } from './add.js';
@@ -1161,6 +1161,7 @@ page = definePage('settings', {
         this.side.append(nav(it, () => this.enter(id), 'sec:' + id));
       }
       const content = el('div', 'settings');
+      content.dataset.zone = 'content';
       this.wrap.append(this.side, content);
       root.replaceChildren(el('div', 'page-head', t('<h1>Paramètres</h1>')), this.wrap);
     }
@@ -1170,8 +1171,8 @@ page = definePage('settings', {
     for (const m of this.side.children) {
       const cur = m.dataset.key === 'sec:' + section;
       m.classList.toggle('current', cur);
-      if (cur) m.setAttribute('aria-current', 'true'); else m.removeAttribute('aria-current');
-      if (cur) m.dataset.autofocus = ''; else delete m.dataset.autofocus;
+      if (cur) { m.setAttribute('aria-current', 'true'); m.dataset.autofocus = ''; this.side._navLast = m; }
+      else { m.removeAttribute('aria-current'); delete m.dataset.autofocus; }
     }
     if (focus && focus.startsWith('sec:')) focusIn(root, focus, { scroll: false });
     // Construit hors de l'écran puis remplace d'un coup : pas de page vide ni de saut
@@ -1182,38 +1183,51 @@ page = definePage('settings', {
     const token = (this.token = {});
     this.wrap.lastElementChild.setAttribute('aria-busy', 'true');
     this.wrap.lastElementChild.inert = changed;
-    // Les blocs de la rubrique se préparent en même temps, puis se rangent dans l'ordre
-    const built = await Promise.all((entry ? entry[3] : [section]).map(async part => {
-      const box = el('div', 'settings-part');
-      box.dataset.part = part;
-      try { await BUILDERS[part](box); }
-      catch (e) { box.append(el('div', 'notice', t('Impossible de charger cette section : {a}', { a: esc(e.message) }))); }
-      return box;
-    }));
-    s.append(...built);
-    if (token !== this.token) return; // une autre catégorie a été demandée entre-temps
-    const firstGroup = s.querySelector('.settings-part > h2');
-    if (entry && firstGroup && firstGroup.textContent.trim() === entry[2]) firstGroup.remove();
-    const old = this.wrap.lastElementChild;
-    const hadFocus = focused && old.contains(focused);
-    const top = old.scrollTop;
-    old.replaceWith(s);
-    // Même catégorie (rafraîchissement) : on reste au même endroit
-    if (!changed) s.scrollTop = top;
-    if (focus && !focus.startsWith('sec:')) focusIn(root, focus);
-    else if (hadFocus) focusIn(s);
-    if (this.part) {
-      const box = s.querySelector(`[data-part="${this.part}"]`);
-      this.part = null;
-      if (box && box.firstElementChild) { focusIn(box); box.firstElementChild.scrollIntoView({ block: 'start' }); }
-    }
-    if (section === 'pad') this.live();
+    const job = (async () => {
+      // Les blocs de la rubrique se préparent en même temps, puis se rangent dans l'ordre
+      const built = await Promise.all((entry ? entry[3] : [section]).map(async part => {
+        const box = el('div', 'settings-part');
+        box.dataset.part = part;
+        try { await BUILDERS[part](box); }
+        catch (e) { box.append(el('div', 'notice', t('Impossible de charger cette section : {a}', { a: esc(e.message) }))); }
+        return box;
+      }));
+      s.append(...built);
+      if (token !== this.token) return; // une autre catégorie a été demandée entre-temps
+      const firstGroup = s.querySelector('.settings-part > h2');
+      if (entry && firstGroup && firstGroup.textContent.trim() === entry[2]) firstGroup.remove();
+      const old = this.wrap.lastElementChild;
+      const hadFocus = focused && old.contains(focused);
+      const top = old.scrollTop;
+      old.replaceWith(s);
+      // Même catégorie (rafraîchissement) : on reste au même endroit
+      if (!changed) s.scrollTop = top;
+      if (focus && !focus.startsWith('sec:')) focusIn(root, focus);
+      else if (hadFocus) focusIn(s);
+      if (this.part) {
+        const box = s.querySelector(`[data-part="${this.part}"]`);
+        this.part = null;
+        if (box && box.firstElementChild) { focusIn(box); box.firstElementChild.scrollIntoView({ block: 'start' }); }
+      }
+      if (section === 'pad') this.live();
+    })();
+    this.loading = job.finally(() => { if (this.loading === job) this.loading = null; });
+    return this.loading;
   },
   /** A (ou droite) sur une catégorie : on entre dans ses réglages. */
   async enter(id) {
     clearTimeout(this.hover);
     if (id !== this.section || !this.wrap.lastElementChild.children.length) await this.show(id);
-    focusIn(this.wrap.lastElementChild);
+    else if (this.loading) await this.loading;
+    const pane = this.wrap.lastElementChild;
+    focusIn(pane, pane._navLast && pane.contains(pane._navLast) ? pane._navLast.dataset.key : null);
+  },
+  button(k, { repeat = false } = {}) {
+    if (k === 'right' && !repeat && focused && this.side && this.side.contains(focused) && getComputedStyle(this.side).overflowY !== 'hidden') {
+      const id = focused.dataset.key && focused.dataset.key.startsWith('sec:') && focused.dataset.key.slice(4);
+      if (id) { sfx('move'); this.enter(id); return true; }
+    }
+    return false;
   },
   onFocus(t) {
     // Comme sur SteamOS : parcourir les catégories affiche leur contenu

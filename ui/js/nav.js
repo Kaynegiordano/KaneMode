@@ -171,10 +171,11 @@ export function setFocus(target, { scroll = true, sound = true } = {}) {
     if (sound) sfx('move');
   }
   if (document.activeElement !== target && target.isConnected && !target.closest('[inert]')) target.focus({ preventScroll: true });
-  // Mémoire de position : chaque rangée et chaque zone retient son dernier élément
-  const row = target.closest('.row'), zone = target.closest('[data-zone]');
+  // Mémoire de position : chaque rangée, groupe d'options et zone retient son dernier élément
+  const row = target.closest('.row'), zone = target.closest('[data-zone]'), seg = target.closest('.segmented, .swatches');
   if (row) row._navLast = target;
   if (zone) zone._navLast = target;
+  if (seg) seg._navLast = target;
   const owner = topLayer() || currentPage();
   if (owner && owner.onFocus) owner.onFocus(target);
   if (scroll) reveal(target, scroll === 'instant');
@@ -258,7 +259,7 @@ function reveal(target, instant) {
 // Dernier élément visité d'un groupe (rangée, zone), s'il est toujours affiché
 const lastOf = (group, items) => (group && group._navLast && group._navLast.isConnected && items.includes(group._navLast) ? group._navLast : null);
 
-export function move(dir) {
+export function move(dir, { repeat = false } = {}) {
   // Dans les rangées et grilles, le voisin est connu sans mesurer toute la bibliothèque.
   if (focused && focused.isConnected && scope().contains(focused) && !focused._dir) {
     const group = focused.parentElement;
@@ -290,10 +291,26 @@ export function move(dir) {
   }
   if (focused._dir && focused._dir(dir) === true) return; // ex. curseurs
   const vertical = dir === 'up' || dir === 'down';
-  // Zones (ex. catégories et réglages des Paramètres) : haut et bas restent dans la zone,
-  // gauche et droite passent d'une zone à l'autre (sauf si la zone est une bande horizontale empilée).
+  // Zones (ex. catégories à gauche et réglages à droite dans Paramètres) : haut et bas restent
+  // strictement dans la zone courante (sauf barre d'onglets horizontale empilée sur petit écran <= 800 px).
   const zone = focused.closest('[data-zone]');
-  if (vertical && zone && getComputedStyle(zone).overflowX !== 'auto') items = items.filter(e => zone.contains(e));
+  const horizStrip = zone && zone.classList.contains('settings-nav') && getComputedStyle(zone).overflowY === 'hidden';
+  if (vertical && zone && !horizStrip) items = items.filter(e => zone.contains(e));
+  // Contrôles horizontaux multi-options (.segmented, .swatches, .order-row, .pin-row) :
+  // Gauche / Droite parcourt les options sans jamais s'échapper vers une autre colonne (zone),
+  // et Haut / Bas passe directement au réglage précédent ou suivant même si les options sont sur 2 lignes.
+  const inlineGroup = focused.closest('.segmented, .swatches, .order-row, .pin-row');
+  if (!vertical && inlineGroup) {
+    const groupItems = items.filter(e => inlineGroup.contains(e));
+    const idx = groupItems.indexOf(focused);
+    const adj = idx >= 0 ? groupItems[idx + (dir === 'right' ? 1 : -1)] : null;
+    if (adj) return setFocus(adj);
+    if (zone) return;
+    items = items.filter(e => !inlineGroup.contains(e));
+  }
+  if (!vertical && zone && repeat) items = items.filter(e => zone.contains(e));
+  const segGroup = focused.closest('.segmented, .swatches');
+  if (vertical && segGroup) items = items.filter(e => !segGroup.contains(e));
   // Rangée horizontale (.row) : haut et bas quittent toujours la rangée (jamais de saut latéral dans la même ligne)
   const curRow = focused.closest('.row');
   if (vertical && curRow) items = items.filter(e => !curRow.contains(e));
@@ -336,16 +353,22 @@ export function move(dir) {
   // l'accès rapide, fin d'une page…), sinon ces informations resteraient sous la barre des boutons
   if (!cands.length) {
     const scrolled = vertical && nudgeScroll(focused, dir);
-    // Tout en haut d'une page : Haut ouvre la barre d'état (notifications, réseau, batterie, heure)
-    if (!scrolled && dir === 'up' && !state.layers.length && hooks.statusUp) hooks.statusUp();
+    // Tout en haut d'une page principale (hors zones de menus / sous-menus et hors répétition maintenue) :
+    // Haut ouvre la barre d'état (notifications, réseau, batterie, heure).
+    if (!scrolled && dir === 'up' && !repeat && !zone && !state.layers.length && hooks.statusUp) hooks.statusUp();
     return;
   }
   const min = Math.min(...cands.map(c => c.gap));
   let next = cands.filter(c => c.gap <= min + 30).sort((a, b) => a.off - b.off || a.gap - b.gap)[0].e;
-  // Retour dans une rangée ou une zone déjà visitée : on retrouve l'élément quitté
+  // Retour dans une rangée, un sélecteur ou une zone déjà visitée : on retrouve l'élément actif ou quitté
   if (vertical) {
     const row = next.closest('.row');
-    if (row && row !== focused.closest('.row')) next = lastOf(row, items) || next;
+    if (row && row !== curRow) next = lastOf(row, items) || next;
+    const nextSeg = next.closest('.segmented, .swatches');
+    if (nextSeg && nextSeg !== segGroup) {
+      const active = nextSeg.querySelector('.active[data-nav]');
+      next = (active && items.includes(active) ? active : null) || lastOf(nextSeg, items) || next;
+    }
   } else {
     const z = next.closest('[data-zone]');
     if (z && z !== zone) next = lastOf(z, items) || next;
@@ -389,17 +412,17 @@ export function activate(t) {
 export const inputLock = { on: false }; // vrai pendant la vidéo de démarrage
 // Dernière action de l'utilisateur : les mises à jour de fond attendent qu'il ne navigue plus
 export const input = { last: 0 };
-export function press(k) {
+export function press(k, opts) {
   if (!canNavigate()) return;
   input.last = Date.now();
   emit('activity');
   if (inputLock.on) return;
   const L = topLayer(), P = currentPage();
   const owner = L || P;
-  if (owner && owner.button && owner.button(k) === true) return;
+  if (owner && owner.button && owner.button(k, opts) === true) return;
   // Widget Game Bar : pas de pages, ses boutons propres (LB / RB : catégories) passent par hooks.button
-  if (!owner && hooks.button && hooks.button(k) === true) return;
-  if (DIRS.includes(k)) return move(k);
+  if (!owner && hooks.button && hooks.button(k, opts) === true) return;
+  if (DIRS.includes(k)) return move(k, opts);
   switch (k) {
     case 'a': return activate(focused);
     case 'b': return back();
@@ -480,7 +503,7 @@ addEventListener('keydown', e => {
   if (!k) return;
   e.preventDefault();
   setInput('kbd');
-  press(k);
+  press(k, { repeat: e.repeat });
 });
 
 // Coller du texte (Ctrl+V) dans un champ : utile pour une clé API.
@@ -600,10 +623,17 @@ function readPads() {
     const down = new Set();
     p.buttons.forEach((b, i) => { if (b.pressed && PAD[i]) down.add(PAD[i]); });
     const x = axis(p, 0), y = axis(p, 1);
-    if (x < -0.55) down.add('left');
-    if (x > 0.55) down.add('right');
-    if (y < -0.55) down.add('up');
-    if (y > 0.55) down.add('down');
+    // Stick analogique : une seule direction cardinale dominante à la fois (avec hystérésis),
+    // pour qu'incliner le stick vers le bas en biais ne déclenche jamais Gauche/Droite en même temps.
+    if (Math.abs(x) > 0.55 || Math.abs(y) > 0.55) {
+      const prevH = heldBy[p.index + ':left'] || heldBy[p.index + ':right'];
+      const prevV = heldBy[p.index + ':up'] || heldBy[p.index + ':down'];
+      const horiz = prevH && !prevV ? Math.abs(x) >= Math.abs(y) * 0.85
+        : prevV && !prevH ? Math.abs(x) > Math.abs(y) * 1.18
+        : Math.abs(x) > Math.abs(y);
+      if (horiz && Math.abs(x) > 0.55) down.add(x < 0 ? 'left' : 'right');
+      else if (!horiz && Math.abs(y) > 0.55) down.add(y < 0 ? 'up' : 'down');
+    }
     if (down.size || !source) {
       source = p;
       padLive.id = p.id;
@@ -633,7 +663,7 @@ function readPads() {
         heldBy[id] = now + 90;
         if (now - (lastRepeat[k] || -1e9) < 60) continue;
         lastRepeat[k] = now;
-        press(k);
+        press(k, { repeat: true });
       }
     }
   }
