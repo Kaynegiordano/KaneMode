@@ -1805,5 +1805,18 @@
   "Déclenche la même action que Mute / Capture · désactivé par défaut car certains jeux l’utilisent pour la carte.": "Triggers the same action as Mute / Capture · off by default since some games use it for the map.",
   "Combinaisons universelles (Select + LB / RB)": "Universal combos (Select + LB / RB)",
   "Select + LB : Multitâche (Vue des tâches) · Select + RB : Game Bar · fonctionne avec toutes les manettes (8BitDo, génériques…), en pause pendant le streaming.": "Select + LB: Multitasking (Task View) · Select + RB: Game Bar · works with all controllers (8BitDo, generic…), paused during streaming.",
-  "Si Steam tourne en arrière-plan, désactivez « Le bouton Guide active Steam » dans ses réglages pour éviter les doubles déclenchements. Au-dessus d’un jeu administrateur, KaneMode bascule automatiquement sur le protocole Game Bar ou la manette Xbox virtuelle.": "If Steam runs in the background, disable “Guide button focuses Steam” in Steam settings to avoid double triggers. Over an administrator game, KaneMode automatically falls back to the Game Bar protocol or virtual Xbox controller."
+  "Si Steam tourne en arrière-plan, désactivez « Le bouton Guide active Steam » dans ses réglages pour éviter les doubles déclenchements. Au-dessus d’un jeu administrateur, KaneMode bascule automatiquement sur le protocole Game Bar ou la manette Xbox virtuelle.": "If Steam runs in the background, disable “Guide button focuses Steam” in Steam settings to avoid double triggers. Over an administrator game, KaneMode automatically falls back to the Game Bar protocol or virtual Xbox controller.",
+  "Automatique (manettes directes · anti-triche détecté)": "Automatic (direct controllers · anti-cheat detected)",
+  "Automatique (manettes directes)": "Automatic (direct controllers)",
+  "Automatique (selon vos réglages généraux)": "Automatic (use global settings)",
+  "Le mode « Manettes directes » coupe la manette Xbox virtuelle et lève HidHide pendant {name}, en remettant votre vraie manette en Joueur 1 (recommandé pour les jeux à anti-triche comme Infinity Nikki).": "“Direct controllers” mode disconnects the virtual Xbox controller and lifts HidHide while {name} runs, restoring your physical controller as Player 1 (recommended for anti-cheat games like Infinity Nikki).",
+  "Manette du jeu": "Game controller mode",
+  "Manette du jeu : {a}…": "Game controller: {a}…",
+  "Manette Xbox virtuelle": "Virtual Xbox controller",
+  "Manette Xbox virtuelle (ViGEm + HidHide)": "Virtual Xbox controller (ViGEm + HidHide)",
+  "Manettes directes": "Direct controllers",
+  "Manettes directes (sans pilote virtuel)": "Direct controllers (no virtual driver)",
+  "Manettes directes activées (anti-triche) : la manette Xbox virtuelle est coupée le temps de la partie.": "Direct controllers enabled (anti-cheat): virtual Xbox controller is disconnected during gameplay.",
+  "Mettre à jour le service Joueur 1…": "Update Player 1 service…",
+  "Mise à jour requise (bouton ci-dessous) : prend en charge le Joueur 1 sur ROG Ally (X) et manettes Xbox Bluetooth": "Update required (button below): enables Player 1 ordering on ROG Ally (X) and Bluetooth Xbox controllers"
 }

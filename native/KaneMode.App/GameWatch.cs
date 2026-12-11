@@ -42,6 +42,8 @@ public partial class MainWindow
         public int SteamAppId;
         public string? Dir;
         public bool Cover;
+        public bool DirectPads;
+        public string PadMode = "auto";
         public DateTime Started = DateTime.UtcNow;
         public HashSet<IntPtr> Before = new();
         // Fenêtres du jeu déjà mises devant (une seule fois chacune : on peut revenir à KaneMode)
@@ -85,13 +87,18 @@ public partial class MainWindow
         return full;
     }
 
-    private void StartGameWatch(string id, int steamAppId, string? dir, bool cover, bool alreadyRunning = false, string? name = null)
+    private void StartGameWatch(string id, int steamAppId, string? dir, bool cover, bool alreadyRunning = false, string? name = null, bool directPads = false, string padMode = "auto")
     {
         StopGameWatch();
-        var s = new GameState { Id = id, Name = name, SteamAppId = steamAppId, Dir = GameDir(dir), Cover = cover, Launched = !alreadyRunning, Before = new(Native.VisibleWindows()) };
+        var s = new GameState { Id = id, Name = name, SteamAppId = steamAppId, Dir = GameDir(dir), Cover = cover, DirectPads = directPads, PadMode = padMode, Launched = !alreadyRunning, Before = new(Native.VisibleWindows()) };
         // Les applis Store peuvent afficher leur fenêtre avant le retour de ShellExecute.
         // Conserver le relevé effectué avant le lancement, pas seulement celui après la réponse.
-        if (!alreadyRunning && _preparedLaunch is { } prepared && prepared.Id == id) s.Before = prepared.Before;
+        if (!alreadyRunning && _preparedLaunch is { } prepared && prepared.Id == id)
+        {
+            s.Before = prepared.Before;
+            if (!s.DirectPads && prepared.DirectPads) s.DirectPads = true;
+            if (s.PadMode == "auto" && prepared.PadMode != "auto") s.PadMode = prepared.PadMode;
+        }
         _preparedLaunch = null;
         if (alreadyRunning)
         {
@@ -101,8 +108,9 @@ public partial class MainWindow
         }
         _game = s;
         _pads.QuitArmed = id.StartsWith("rom:", StringComparison.Ordinal);
+        _xbox.Wake();
         if (cover) Topmost = true;
-        Log.Write($"{(alreadyRunning ? "Jeu en cours suivi" : "Lancement suivi")} : {id}{(steamAppId != 0 ? $", Steam {steamAppId}" : "")}{(s.Dir != null ? $", dossier {s.Dir}" : ", sans dossier")}{(cover ? " (écran de lancement par-dessus)" : "")}{(Native.FullScreenExperienceActive ? ", mode Xbox" : ", bureau")}");
+        Log.Write($"{(alreadyRunning ? "Jeu en cours suivi" : "Lancement suivi")} : {id}{(steamAppId != 0 ? $", Steam {steamAppId}" : "")}{(s.Dir != null ? $", dossier {s.Dir}" : ", sans dossier")}{(s.DirectPads ? ", manettes directes" : "")}{(cover ? " (écran de lancement par-dessus)" : "")}{(Native.FullScreenExperienceActive ? ", mode Xbox" : ", bureau")}");
         _lastForeground = IntPtr.Zero;
         _gameTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(alreadyRunning ? 1000 : 250) };
         _gameTimer.Tick += (_, _) => { if (_game == s) GameTick(s); };
@@ -111,11 +119,13 @@ public partial class MainWindow
 
     private void StopGameWatch()
     {
+        bool hadDirect = _game is { DirectPads: true };
         _gameTimer?.Stop();
         _gameTimer = null;
         _game = null;
         _pads.QuitArmed = false;
         Topmost = false;
+        if (hadDirect) _xbox.Wake();
     }
 
     /// <summary>
@@ -285,8 +295,28 @@ public partial class MainWindow
         s.Process = Native.ProcessName(s.Pid);
         s.Gone = null;
         Log.Write($"Fenêtre du jeu : « {Native.WindowTitle(hwnd)} » ({s.Process})");
+        if (!s.DirectPads && s.PadMode != "xbox" && HasKernelAntiCheatProcess(s))
+        {
+            s.DirectPads = true;
+            Log.Write($"Anti-triche noyau détecté pour « {s.Process} » : passage en manettes directes");
+            _xbox.Wake();
+        }
         // Assez souvent pour revenir sur KaneMode dès la fermeture du jeu
         if (_gameTimer != null) _gameTimer.Interval = TimeSpan.FromMilliseconds(500);
+    }
+
+    private static bool HasKernelAntiCheatProcess(GameState s)
+    {
+        if (s.Process.Equals("X6Game-Win64-Shipping", StringComparison.OrdinalIgnoreCase)) return true;
+        try
+        {
+            if (s.Pid == 0) return false;
+            using var p = System.Diagnostics.Process.GetProcessById((int)s.Pid);
+            string? exe = p.MainModule?.FileName;
+            string? dir = exe != null ? Path.GetDirectoryName(exe) : null;
+            return dir != null && Directory.Exists(Path.Combine(dir, "AntiCheatExpert"));
+        }
+        catch { return false; }
     }
 
     /// <summary>Sans dossier connu : la fenêtre suivie, ou une autre du même processus, est encore là.</summary>
@@ -403,15 +433,24 @@ public partial class MainWindow
     // ---------- Demandes de l'interface : état, reprise, arrêt ----------
 
     /// <summary>Le jeu tourne-t-il ? S'il tourne sans être suivi, on le suit (retour ici à sa fermeture).</summary>
-    private void QueryGame(string id, int steamAppId, string? dir)
+    private void QueryGame(string id, int steamAppId, string? dir, bool directPads = false, string padMode = "auto")
     {
         bool running;
-        if (_game != null && _game.Id == id) running = _game.Seen || IsRunning(_game);
+        if (_game != null && _game.Id == id)
+        {
+            if (_game.DirectPads != directPads || _game.PadMode != padMode)
+            {
+                _game.DirectPads = directPads;
+                _game.PadMode = padMode;
+                _xbox.Wake();
+            }
+            running = _game.Seen || IsRunning(_game);
+        }
         else
         {
             string? d = GameDir(dir);
             running = (d != null && Native.ProcessesIn(d).Count > 0) || (steamAppId != 0 && SteamRunning(steamAppId));
-            if (running && _game == null) StartGameWatch(id, steamAppId, dir, cover: false, alreadyRunning: true);
+            if (running && _game == null) StartGameWatch(id, steamAppId, dir, cover: false, alreadyRunning: true, directPads: directPads, padMode: padMode);
         }
         Post(new { type = "game-state", id, running });
     }

@@ -30,6 +30,8 @@ public sealed class VirtualXbox : IDisposable
         Idle,
         /// <summary>Jeu d'émulation, streaming : les vraies manettes, sans manette virtuelle.</summary>
         RealPads,
+        /// <summary>Jeu PC en manettes directes (ex. anti-triche noyau) : sans manette virtuelle, vraie manette remise en joueur 1.</summary>
+        DirectPads,
     }
 
     /// <summary>Emplacement XInput de la manette virtuelle (-1 : aucune) : KaneMode ne la lit pas.</summary>
@@ -121,20 +123,29 @@ public sealed class VirtualXbox : IDisposable
     }
 
     /// <summary>État pour l'interface (Paramètres → Manette).</summary>
-    public object State() { lock (_lock) return new
+    public object State()
     {
-        type = "xbox-pad",
-        enabled = _enabled,
-        builtin = _builtinOn,
-        vigem = VigemPresent(),
-        hidhide = HidHideControl.Installed(),
-        order = OrderInstalled(),
-        player = UserIndex + 1,
-        connected = _pad != null,
-        builtinHidden = _builtinHidden,
-        source = _sourceName,
-        pads = _hid.Devices().Count,
-    }; }
+        lock (_lock)
+        {
+            bool task = OrderInstalled();
+            bool current = task && OrderScriptCurrent();
+            return new
+            {
+                type = "xbox-pad",
+                enabled = _enabled,
+                builtin = _builtinOn,
+                vigem = VigemPresent(),
+                hidhide = HidHideControl.Installed(),
+                order = current,
+                orderOutdated = task && !current,
+                player = UserIndex + 1,
+                connected = _pad != null,
+                builtinHidden = _builtinHidden,
+                source = _sourceName,
+                pads = _hid.Devices().Count,
+            };
+        }
+    }
 
     public void Start()
     {
@@ -143,7 +154,8 @@ public sealed class VirtualXbox : IDisposable
     }
 
     // ---------------------------------------------------------------- Plan (toutes les secondes)
-    private long _nextPlan;
+    private long _nextPlan, _reorderGraceUntil;
+    private bool _directRestored;
     private volatile bool _builtinHidden;
     private volatile string _sourceName = "";
     private HashSet<int> _skipXInput = new(); // manette de la console ignorée (interrupteur)
@@ -155,7 +167,10 @@ public sealed class VirtualXbox : IDisposable
         var use = _use();
         var devices = _hid.Devices();
         bool builtinOff = !_builtinOn;
-        bool wantPad = _enabled && use != Use.RealPads && devices.Count > 0 && VigemPresent() && HidHideControl.Installed();
+        bool realPads = use is Use.RealPads or Use.DirectPads;
+        // Pendant les 4 s où OrdreManettes coupe les vraies manettes, devices tombe à 0 : garder la manette virtuelle branchée en joueur 1
+        bool keepDuringReorder = _pad != null && t < _reorderGraceUntil;
+        bool wantPad = _enabled && !realPads && (devices.Count > 0 || keepDuringReorder) && VigemPresent() && HidHideControl.Installed();
 
         // Masqués aux jeux : toutes les vraies manettes avec la manette virtuelle ; sinon, manette intégrée
         // désactivée, elle seule
@@ -171,17 +186,32 @@ public sealed class VirtualXbox : IDisposable
         _skipXInput = skipX;
 
         if (wantPad && _pad == null) Connect();
-        else if (!wantPad && _pad != null) Disconnect(use == Use.RealPads ? "jeu d'émulation ou streaming" : "réglage ou manettes");
+        else if (!wantPad && _pad != null) Disconnect(use == Use.DirectPads ? "manettes directes pour ce jeu" : use == Use.RealPads ? "jeu d'émulation ou streaming" : "réglage ou manettes");
+
+        if (use == Use.DirectPads)
+        {
+            if (!_directRestored)
+            {
+                _directRestored = true;
+                _reorders = 0; _reorderAt = -1000000;
+                RestorePhysicalPlayerOne();
+            }
+        }
+        else _directRestored = false;
     }
     private long _hidHideWarned = -60000;
 
-    /// <summary>Périphérique à masquer, et son parent XInput (classe XnaComposite / XboxComposite) : XInput passe par lui.</summary>
+    /// <summary>Périphérique à masquer, et son parent XInput (XnaComposite / XboxComposite ou xinputhid) : XInput passe par lui.</summary>
     private static IEnumerable<string> Instances(string instance)
     {
         yield return instance;
-        if (DeviceTree.Node(instance) is uint dev && DeviceTree.Parent(dev) is uint parent &&
-            DeviceTree.Class(parent) is "XnaComposite" or "XboxComposite" && DeviceTree.Id(parent) is string id)
-            yield return id;
+        if (DeviceTree.Node(instance) is uint dev && DeviceTree.Parent(dev) is uint parent && DeviceTree.Id(parent) is string id)
+        {
+            string? cls = DeviceTree.Class(parent);
+            if (cls is "XnaComposite" or "XboxComposite" ||
+                (cls == "HIDClass" && string.Equals(DeviceTree.Service(parent), "xinputhid", StringComparison.OrdinalIgnoreCase)))
+                yield return id;
+        }
     }
 
     private bool VigemPresent()
@@ -196,14 +226,76 @@ public sealed class VirtualXbox : IDisposable
     }
     private long _vigemRetry;
 
-    /// <summary>Emplacement XInput donné par le pilote (il arrive un instant après le branchement).</summary>
-    private static int ReadIndex(IXbox360Controller pad)
+    /// <summary>Identifiant USB de la manette Xbox 360 virtuelle créée par ViGEmBus.</summary>
+    internal static bool IsVirtualXbox360Ids((ushort Vendor, ushort Product) ids) => ids.Vendor == 0x045E && ids.Product == 0x028E;
+
+    /// <summary>
+    /// Détermine le véritable emplacement XInput (0..3 dans xinput1_4.dll) de la manette virtuelle.
+    /// Sur ROG Ally / Ally X (ou avec une manette Xbox Bluetooth LE), xusb22.sys attribue l'anneau LED 0
+    /// (pad.UserIndex == 0) alors que xinputhid.sys occupe déjà le slot 0 dans xinput1_4.dll et relègue
+    /// la manette virtuelle en slot 1 (Joueur 2).
+    /// </summary>
+    internal static int PickVirtualSlot(ReadOnlySpan<bool> beforeConnected, ReadOnlySpan<bool> nowConnected, ReadOnlySpan<(ushort Vendor, ushort Product)?> nowIds, int? vigemLedIndex)
     {
-        for (int i = 0; i < 30; i++)
+        // 1. Nouvel emplacement apparu après pad.Connect() ayant l'identifiant Xbox 360 de ViGEm (ou inconnu)
+        for (int i = 0; i < 4; i++)
+            if (!beforeConnected[i] && nowConnected[i] && (nowIds[i] is not { } ids || IsVirtualXbox360Ids(ids)))
+                return i;
+        // 2. Tout nouvel emplacement apparu après pad.Connect()
+        for (int i = 0; i < 4; i++)
+            if (!beforeConnected[i] && nowConnected[i])
+                return i;
+        // 3. Index LED annoncé par ViGEm, vérifié contre l'identifiant réel du slot dans xinput1_4.dll
+        if (vigemLedIndex is int led and >= 0 and < 4)
         {
-            try { return pad.UserIndex; } catch { Thread.Sleep(50); }
+            if (nowConnected[led] && (nowIds[led] is not { } ledIds || IsVirtualXbox360Ids(ledIds)) && !beforeConnected[led])
+                return led;
+            if (nowIds[led] is { } occupied && !IsVirtualXbox360Ids(occupied))
+            {
+                // Le slot annoncé par xusb22 est en réalité pris par une manette xinputhid (ex. 0B05:1B4C ROG Ally X)
+                for (int j = 0; j < 4; j++)
+                    if (j != led && nowConnected[j] && nowIds[j] is { } jIds && IsVirtualXbox360Ids(jIds))
+                        return j;
+            }
         }
-        return -1;
+        // 4. Recherche directe d'un slot Xbox 360 ViGEm parmi les emplacements actifs (en préférant le dernier arrivé)
+        for (int j = 3; j >= 0; j--)
+            if (nowConnected[j] && nowIds[j] is { } jIds && IsVirtualXbox360Ids(jIds))
+                return j;
+        if (vigemLedIndex == 0 && nowConnected[0] && nowIds[0] is { } slot0 && !IsVirtualXbox360Ids(slot0))
+            return -1;
+        return vigemLedIndex ?? -1;
+    }
+
+    /// <summary>Emplacement réel de la manette virtuelle dans xinput1_4.dll juste après son branchement.</summary>
+    private static int ResolveXInputSlot(IXbox360Controller pad, ReadOnlySpan<bool> beforeConnected)
+    {
+        Span<bool> now = stackalloc bool[4];
+        Span<(ushort Vendor, ushort Product)?> ids = stackalloc (ushort, ushort)?[4];
+        int? led = null;
+        for (int attempt = 0; attempt < 30; attempt++)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                now[i] = XInputGetState(i, out _) == 0;
+                ids[i] = now[i] ? XInputIds(i) : null;
+            }
+            try { led = pad.UserIndex; } catch { }
+            // Dès qu'un nouvel emplacement apparaît dans xinput1_4.dll, ou après stabilisation si le slot était déjà vide
+            bool newSlotSeen = false;
+            for (int i = 0; i < 4; i++) if (!beforeConnected[i] && now[i]) { newSlotSeen = true; break; }
+            if (newSlotSeen || (attempt >= 8 && led is >= 0))
+            {
+                int slot = PickVirtualSlot(beforeConnected, now, ids, led);
+                if (slot >= 0) return slot;
+            }
+            Thread.Sleep(50);
+        }
+        int finalSlot = PickVirtualSlot(beforeConnected, now, ids, led);
+        if (finalSlot >= 0) return finalSlot;
+        // Slot 0 occupé par une manette non-ViGEm alors que ViGEm croit être en 0 : forcer le réordonnancement
+        if (led == 0 && now[0] && ids[0] is { } s0 && !IsVirtualXbox360Ids(s0)) return 1;
+        return led ?? -1;
     }
 
     // ---------------------------------------------------------------- Joueur 1
@@ -213,8 +305,11 @@ public sealed class VirtualXbox : IDisposable
     // coupe les vraies manettes XInput quelques secondes : la manette virtuelle, rebranchée pendant ce temps,
     // prend la place du joueur 1 ; les vraies reviennent ensuite derrière elle.
     private const string OrderTask = @"KaneMode\OrdreManettes";
+    private static readonly string InstalledOrderScript = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "KaneMode", "OrdreManettes.ps1");
+    private static readonly string BundledOrderScript = Path.Combine(AppContext.BaseDirectory, "setup", "manette-xbox", "OrdreManettes.ps1");
+    private static readonly string BundledInstallerScript = Path.Combine(AppContext.BaseDirectory, "setup", "manette-xbox", "Installer.ps1");
     private long _orderChecked = -100000, _reorderAt = -1000000, _rescanAt;
-    private bool _orderTask;
+    private bool _orderTask, _orderScriptTried;
     private int _reorders;
 
     /// <summary>Tâche d'ordre des manettes installée (revue toutes les 30 s).</summary>
@@ -225,6 +320,55 @@ public sealed class VirtualXbox : IDisposable
         _orderChecked = t;
         _orderTask = Schtasks("/query /tn \"" + OrderTask + "\"") == 0;
         return _orderTask;
+    }
+
+    /// <summary>Vérifie que C:\ProgramData\KaneMode\OrdreManettes.ps1 contient la prise en charge xinputhid / Bluetooth LE.</summary>
+    internal static bool OrderScriptCurrent()
+    {
+        try { return File.Exists(InstalledOrderScript) && File.ReadAllText(InstalledOrderScript).Contains("xinputhid", StringComparison.Ordinal); }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// Après une mise à jour MSIX, C:\ProgramData\KaneMode\OrdreManettes.ps1 peut encore être à l'ancienne
+    /// version (créée par l'installateur des pilotes). Tente une copie directe, puis relance Installer.ps1
+    /// une seule fois avec élévation UAC si le fichier appartient aux administrateurs.
+    /// </summary>
+    private bool EnsureOrderScript()
+    {
+        if (OrderScriptCurrent()) return true;
+        if (!File.Exists(BundledOrderScript)) return true;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(InstalledOrderScript)!);
+            File.Copy(BundledOrderScript, InstalledOrderScript, overwrite: true);
+            Log.Write("Ordre des manettes : script système mis à jour");
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            if (_orderScriptTried || !File.Exists(BundledInstallerScript)) return false;
+            _orderScriptTried = true;
+            Log.Write("Ordre des manettes : mise à jour administrateur de OrdreManettes.ps1 demandée");
+            try
+            {
+                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",
+                    $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{BundledInstallerScript}\"")
+                {
+                    Verb = "runas",
+                    UseShellExecute = true,
+                    ErrorDialog = true,
+                });
+                if (p != null && p.WaitForExit(60000) && (p.ExitCode == 0 || p.ExitCode == 3010))
+                {
+                    _orderChecked = -100000;
+                    Log.Write("Ordre des manettes : script système mis à jour avec succès");
+                    return OrderScriptCurrent();
+                }
+            }
+            catch (Exception uacEx) { Log.Write("Ordre des manettes : mise à jour refusée (" + uacEx.Message + ")"); }
+            return false;
+        }
     }
 
     private static int Schtasks(string args)
@@ -245,19 +389,40 @@ public sealed class VirtualXbox : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// Jeu lancé en manettes directes alors que la vraie manette était reléguée en XInput 1..3 derrière la
+    /// manette virtuelle : relance OrdreManettes une fois la virtuelle débranchée pour lui rendre XInput 0.
+    /// </summary>
+    private void RestorePhysicalPlayerOne()
+    {
+        Thread.Sleep(150);
+        if (XInputGetState(0, out _) == 0) return;
+        bool stranded = false;
+        for (int i = 1; i < 4; i++) if (XInputGetState(i, out _) == 0) { stranded = true; break; }
+        if (!stranded || !OrderInstalled() || !EnsureOrderScript()) return;
+        if (Schtasks("/run /tn \"" + OrderTask + "\"") == 0)
+        {
+            Log.Write("Ordre des manettes : remise de la vraie manette en joueur 1 pour ce jeu");
+            _rescanAt = Environment.TickCount64 + 6500;
+        }
+    }
+
     private void Reorder()
     {
         long t = Environment.TickCount64;
         // Trois essais au plus, espacés : jamais de manettes coupées en boucle
         if (!OrderInstalled() || _reorders >= 3 || t - _reorderAt < 120000) return;
+        if (!EnsureOrderScript()) { Log.Write("Ordre des manettes : script obsolète, réordonnancement ignoré"); return; }
         _reorders++; _reorderAt = t;
         try { _pad?.Disconnect(); } catch { }
         _pad = null; UserIndex = -1;
+        Thread.Sleep(150);
         if (Schtasks("/run /tn \"" + OrderTask + "\"") != 0) { Log.Write("Ordre des manettes : tâche refusée"); Connect(false); return; }
         // Les vraies manettes XInput disparaissent (la tâche les garde coupées 4 s) : la virtuelle se branche alors
-        long limit = t + 12000;
+        long limit = Environment.TickCount64 + 12000;
         bool gone = false;
         while (Environment.TickCount64 < limit && !(gone = !PhysicalXInput())) Thread.Sleep(50);
+        _reorderGraceUntil = Environment.TickCount64 + 10000;
         Connect(false);
         Log.Write(gone ? $"Ordre des manettes : manette virtuelle joueur {UserIndex + 1}" : "Ordre des manettes : les vraies manettes sont restées branchées");
         _rescanAt = Environment.TickCount64 + 6000; // KaneMode rouvre les manettes revenues
@@ -267,13 +432,15 @@ public sealed class VirtualXbox : IDisposable
     {
         try
         {
+            Span<bool> before = stackalloc bool[4];
+            for (int i = 0; i < 4; i++) before[i] = XInputGetState(i, out _) == 0;
             _client ??= new ViGEmClient();
             var pad = _client.CreateXbox360Controller();
             pad.AutoSubmitReport = false;
             pad.FeedbackReceived += (_, e) => { _large = e.LargeMotor; _small = e.SmallMotor; };
             pad.Connect();
             _pad = pad;
-            UserIndex = ReadIndex(pad);
+            UserIndex = ResolveXInputSlot(pad, before);
             Log.Write($"Manette Xbox virtuelle branchée (XInput {UserIndex})");
             // Joueur 2 ou plus : beaucoup de jeux n'écoutent que le joueur 1, pris par une vraie manette
             if (UserIndex > 0 && allowReorder) Reorder();
@@ -319,7 +486,7 @@ public sealed class VirtualXbox : IDisposable
             try
             {
                 if (t >= _nextPlan) lock (_lock) Plan(t);
-                if (_rescanAt != 0 && t >= _rescanAt) { _rescanAt = 0; _hid.Reconnect(); }
+                if (_rescanAt != 0 && t >= _rescanAt) { _rescanAt = 0; _reorderGraceUntil = 0; _hid.Reconnect(); _nextPlan = 0; }
                 var pad = _pad;
                 // Qui a la main : revu 20 fois par seconde, pas à chaque recopie
                 if (t - useAt >= 50) { useAt = t; use = pad == null ? Use.RealPads : _use(); }

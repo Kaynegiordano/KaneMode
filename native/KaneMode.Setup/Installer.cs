@@ -93,6 +93,25 @@ public sealed class Installer
         if (result.ExtendedErrorCode != null)
             throw new InvalidOperationException($"Windows a refusé le paquet : {result.ErrorText} (0x{result.ExtendedErrorCode.HResult:X8})");
         _log.Report("App KaneMode installée.");
+        TryUpdateOrderScript(pm);
+    }
+
+    /// <summary>Met à jour C:\ProgramData\KaneMode\OrdreManettes.ps1 s'il est déjà installé sur cette machine.</summary>
+    private void TryUpdateOrderScript(PackageManager pm)
+    {
+        try
+        {
+            string dest = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "KaneMode", "OrdreManettes.ps1");
+            if (!File.Exists(dest)) return;
+            var pkg = pm.FindPackagesForUser("").FirstOrDefault(p => string.Equals(p.Id.Name, "KaneMode", StringComparison.OrdinalIgnoreCase));
+            string? src = pkg != null ? Path.Combine(pkg.InstalledLocation.Path, "app", "setup", "manette-xbox", "OrdreManettes.ps1") : null;
+            if (src != null && File.Exists(src))
+            {
+                File.Copy(src, dest, overwrite: true);
+                _log.Report("Service Joueur 1 (OrdreManettes.ps1) mis à jour.");
+            }
+        }
+        catch { /* sans effet bloquant sur l'installation */ }
     }
 
 

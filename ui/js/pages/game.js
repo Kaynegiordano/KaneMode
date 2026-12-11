@@ -64,7 +64,7 @@ export function prepareWallpaper(g) {
 // « Jouer » devient « Reprendre » et un bouton permet de l'arrêter
 export const running = new Set();
 const tracked = g => native.available && g.installed && !g.demo && !g.streamHost && g.type !== 'app';
-const gameRef = g => ({ id: g.id, steamAppId: g.steamAppId || 0, dir: g.trackDir || null });
+const gameRef = g => ({ id: g.id, steamAppId: g.steamAppId || 0, dir: g.trackDir || null, directPads: !!g.directPads, padMode: g.padMode || 'auto' });
 function setRunning(id, on) {
   if (running.has(id) === !!on) return;
   on ? running.add(id) : running.delete(id);
@@ -179,9 +179,10 @@ export async function launch(g, opts = {}) {
     img.src = g.art.logo;
   }
   const status = $('#launch-status');
-  // Jeu d'émulateur : la façon de revenir ici est dite avant que le jeu ne prenne l'écran
+  // Jeu d'émulateur ou manettes directes : indication utile avant que le jeu ne prenne l'écran
   $('#launch-hint').innerHTML = g.source === 'rom' && !opts.emuOnly ? t('Pour revenir à KaneMode : maintenez <b>Select + Start</b> ou <b>Échap</b> 5 secondes. 8 secondes : quitter complètement, le jeu repartira du début.')
-    : g.streamHost ? t('Pour quitter le jeu : maintenez <b>LB + RB + Select + Y</b> 5 secondes. <b>LB + RB + Select + Start</b> ouvre le menu du streaming.') : '';
+    : g.streamHost ? t('Pour quitter le jeu : maintenez <b>LB + RB + Select + Y</b> 5 secondes. <b>LB + RB + Select + Start</b> ouvre le menu du streaming.')
+    : g.directPads ? t('Manettes directes activées (anti-triche) : la manette Xbox virtuelle est coupée le temps de la partie.') : '';
   status.textContent = g.streamHost ? t('Connexion à {streamHost}…', { streamHost: g.streamHost })
     : !g.installed ? t('Ouverture de {store} pour installer {name}…', { store: sourceOf(g.source).label, name: g.name })
     : opts.emuOnly ? t('Ouverture de {emulator}…', { emulator: g.emulator || t('l’émulateur') })
@@ -197,7 +198,9 @@ export async function launch(g, opts = {}) {
   launching = { g, layer };
   let waitForGame = false;
   try {
-    const fgMsg = g.streamHost || g.source === 'kaneplay' ? { id: g.id, window: KANEPLAY_WINDOW } : { id: g.id };
+    const fgMsg = g.streamHost || g.source === 'kaneplay'
+      ? { id: g.id, window: KANEPLAY_WINDOW }
+      : { id: g.id, directPads: !!g.directPads, padMode: g.padMode || 'auto' };
     native.send('foreground', fgMsg); // relevé des fenêtres avant le lancement, puis passage de la main
     let r = await api.post('/api/launch', { id: g.id, fresh: !!opts.fresh, emuOnly: !!opts.emuOnly, stream: !!opts.stream });
     // Premier jeu d'une console : son émulateur s'installe ici, puis le jeu démarre
@@ -355,6 +358,7 @@ async function options(g) {
       { label: t('Collections…'), value: 'collections', icon: 'i-collection' },
       { label: (settings.homePins || []).some(p => p.type === 'game' && p.id === g.id) ? t('Retirer de l’accueil') : t('Épingler sur l’accueil'), value: 'pin', icon: 'i-home' },
       ...(!g.demo && g.type === 'game' ? [{ label: t('Performance du jeu…'), value: 'mode', icon: 'i-cpu' }] : []),
+      ...(!g.demo && g.type === 'game' && !g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Manette du jeu : {a}…', { a: padModeLabel(g) }), value: 'pad', icon: 'i-gamepad' }] : []),
       ...(!g.demo && g.type === 'game' && g.installed && !g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Mise à l’échelle (OptiScaler)…'), value: 'upscaler', icon: 'i-bolt' }] : []),
       ...(!g.demo && !g.streamHost && g.source !== 'kaneplay' ? [{ label: t('HDR du jeu…'), value: 'hdr', icon: 'i-hdr' }] : []),
       ...(!g.demo ? [{ label: t('Visuels (SteamGridDB, image perso)…'), value: 'art', icon: 'i-image' }] : []),
@@ -370,6 +374,7 @@ async function options(g) {
   if (choice === 'collections') collectionsDialog(g);
   if (choice === 'pin') pinItem('game', g.id);
   if (choice === 'mode') gamePerfDialog(g);
+  if (choice === 'pad') gamePadDialog(g);
   if (choice === 'upscaler') gameUpscalerDialog(g);
   if (choice === 'hdr') gameHdrDialog(g);
   if (choice === 'art') go('artpicker', { id: g.id });
@@ -422,11 +427,13 @@ async function gamePerfDialog(g) {
       { label: t('Mode de performance : {a}', { a: mode ? MODES.find(m => m[0] === mode)[1] : t('Mode en cours') }), value: 'mode', icon: 'i-cpu' },
       // La limite du pilote graphique vaut pour les jeux de cette machine, pas pour un jeu streamé
       ...(!g.streamHost ? [{ label: t('Limite d’images : {a}', { a: fpsLabel(fps) }), value: 'fps', icon: 'i-clock' }] : []),
+      ...(!g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Manette du jeu : {a}…', { a: padModeLabel(g) }), value: 'pad', icon: 'i-gamepad' }] : []),
       ...(!g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Mise à l’échelle (OptiScaler FSR / FG)…'), value: 'upscaler', icon: 'i-bolt' }] : []),
       { label: t('Fermer'), value: null },
     ],
   });
   if (!choice) return;
+  if (choice === 'pad') return gamePadDialog(g);
   if (choice === 'upscaler') return gameUpscalerDialog(g);
   const body = { id: g.id };
   if (choice === 'mode') {
@@ -466,6 +473,36 @@ async function gamePerfDialog(g) {
     catch (e) { toast(e.message, { error: true }); return; }
   }
   return gamePerfDialog(g);
+}
+
+function padModeLabel(g) {
+  const mode = g.padMode || 'auto';
+  if (mode === 'direct') return t('Manettes directes');
+  if (mode === 'xbox') return t('Manette Xbox virtuelle');
+  return g.autoDirectPads ? t('Automatique (manettes directes)') : t('Automatique');
+}
+
+async function gamePadDialog(g) {
+  const cur = g.padMode || 'auto';
+  const mark = on => (on ? ' ✓' : '');
+  const autoDesc = g.autoDirectPads ? t('Automatique (manettes directes · anti-triche détecté)') : t('Automatique (selon vos réglages généraux)');
+  const pick = await dialog({
+    title: t('Manette du jeu'),
+    text: t('Le mode « Manettes directes » coupe la manette Xbox virtuelle et lève HidHide pendant {name}, en remettant votre vraie manette en Joueur 1 (recommandé pour les jeux à anti-triche comme Infinity Nikki).', { name: esc(g.name) }),
+    buttons: [
+      { label: autoDesc + mark(cur === 'auto'), value: 'auto', icon: 'i-gamepad' },
+      { label: t('Manettes directes (sans pilote virtuel)') + mark(cur === 'direct'), value: 'direct', icon: 'i-gamepad' },
+      { label: t('Manette Xbox virtuelle (ViGEm + HidHide)') + mark(cur === 'xbox'), value: 'xbox', icon: 'i-gamepad' },
+      { label: t('Fermer'), value: null },
+    ],
+  });
+  if (!pick) return;
+  try {
+    await api.post('/api/override', { id: g.id, padMode: pick });
+    await lib.load();
+    refresh();
+    toast(t('Réglage enregistré pour {name}', { name: g.name }));
+  } catch (e) { toast(e.message, { error: true }); }
 }
 
 /** Section « Succès » de la fiche : les 6 derniers débloqués et les 6 prochains, puis tout sur demande. */

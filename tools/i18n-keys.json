@@ -1155,6 +1155,7 @@
  "Automatique": [
   "ui/js/pages/add.js",
   "ui/js/pages/emulation.js",
+  "ui/js/pages/game.js",
   "ui/js/pages/settings.js"
  ],
  "Automatique : langue de Windows": [
@@ -1175,7 +1176,16 @@
  "Automatique (langue de Windows)": [
   "ui/js/pages/settings.js"
  ],
+ "Automatique (manettes directes · anti-triche détecté)": [
+  "ui/js/pages/game.js"
+ ],
+ "Automatique (manettes directes)": [
+  "ui/js/pages/game.js"
+ ],
  "Automatique (réglage général)": [
+  "ui/js/pages/game.js"
+ ],
+ "Automatique (selon vos réglages généraux)": [
   "ui/js/pages/game.js"
  ],
  "Automatique par écran": [
@@ -3128,6 +3138,9 @@
  "le logiciel du constructeur": [
   "ui/js/pages/settings.js"
  ],
+ "Le mode « Manettes directes » coupe la manette Xbox virtuelle et lève HidHide pendant {name}, en remettant votre vraie manette en Joueur 1 (recommandé pour les jeux à anti-triche comme Infinity Nikki).": [
+  "ui/js/pages/game.js"
+ ],
  "Le mode souris reste actif dans les autres fenêtres, les boutiques, les jeux et le streaming, jusqu’au prochain appui long sur Start/Options. Certaines fenêtres administrateur et les écrans sécurisés de Windows peuvent refuser les entrées.": [
   "ui/js/pages/settings.js"
  ],
@@ -3365,6 +3378,12 @@
  "Manette connectée : {a}": [
   "ui/js/main.js"
  ],
+ "Manette du jeu": [
+  "ui/js/pages/game.js"
+ ],
+ "Manette du jeu : {a}…": [
+  "ui/js/pages/game.js"
+ ],
  "Manette intégrée": [
   "ui/js/pages/settings.js",
   "ui/js/widget.js"
@@ -3384,8 +3403,23 @@
  "Manette Xbox pour les jeux": [
   "ui/js/pages/settings.js"
  ],
+ "Manette Xbox virtuelle": [
+  "ui/js/pages/game.js"
+ ],
+ "Manette Xbox virtuelle (ViGEm + HidHide)": [
+  "ui/js/pages/game.js"
+ ],
  "Manette XInput": [
   "ui/js/pages/settings.js"
+ ],
+ "Manettes directes": [
+  "ui/js/pages/game.js"
+ ],
+ "Manettes directes (sans pilote virtuel)": [
+  "ui/js/pages/game.js"
+ ],
+ "Manettes directes activées (anti-triche) : la manette Xbox virtuelle est coupée le temps de la partie.": [
+  "ui/js/pages/game.js"
  ],
  "Manettes reconnectées": [
   "ui/js/main.js"
@@ -3441,6 +3475,9 @@
  "Mettre à jour le complément": [
   "ui/js/pages/settings.js"
  ],
+ "Mettre à jour le service Joueur 1…": [
+  "ui/js/pages/settings.js"
+ ],
  "Mettre à jour Magpie": [
   "ui/js/pages/settings.js"
  ],
@@ -3480,6 +3517,9 @@
  ],
  "Mise à jour pas encore téléchargée": [
   "host/server.js"
+ ],
+ "Mise à jour requise (bouton ci-dessous) : prend en charge le Joueur 1 sur ROG Ally (X) et manettes Xbox Bluetooth": [
+  "ui/js/pages/settings.js"
  ],
  "Mise à l’échelle : Lossless Scaling": [
   "ui/js/widget.js"

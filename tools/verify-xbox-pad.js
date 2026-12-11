@@ -11,8 +11,9 @@ const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8')
 test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamais lue par KaneMode', () => {
   const vx = read('native', 'KaneMode.App', 'VirtualXbox.cs');
   assert.match(vx, /CreateXbox360Controller\(\)/);
-  // Émulation et streaming : vraies manettes, pas de manette virtuelle
-  assert.match(vx, /_enabled && use != Use\.RealPads && devices\.Count > 0 && VigemPresent\(\) && HidHideControl\.Installed\(\)/);
+  // Émulation, streaming et jeux en manettes directes : vraies manettes, pas de manette virtuelle
+  assert.match(vx, /bool realPads = use is Use\.RealPads or Use\.DirectPads;/);
+  assert.match(vx, /_enabled && !realPads && \(devices\.Count > 0 \|\| keepDuringReorder\) && VigemPresent\(\) && HidHideControl\.Installed\(\)/);
   // Interrupteur « Manette intégrée » : désactivée, masquée aux jeux et jamais recopiée ; réactivée, remise en marche
   assert.match(vx, /bool builtinOff = !_builtinOn;/);
   assert.match(vx, /if \(on\) Task\.Run\(RepairBuiltin\);/);
@@ -59,5 +60,23 @@ test('Joueur 1 : les vraies manettes XInput sont coupées le temps de brancher l
   assert.match(order, /finally \{[\s\S]*Enable-PnpDevice/);
   assert.match(order, /ConfigManagerErrorCode -eq 22/, 'manette restée coupée : réactivée');
   assert.match(order, /-notmatch '\^ROOT/, 'jamais la manette virtuelle');
+  assert.match(order, /xinputhid/, 'manette intégrée ROG Ally / Ally X (xinputhid.sys)');
+  assert.match(order, /&IG_0\[0-3\]\\\\/, 'interfaces HID XInput IG_00..03');
+  assert.match(order, /FriendlyName -match 'XINPUT'/, 'manettes Xbox Bluetooth LE');
+  assert.match(vx, /ResolveXInputSlot\(pad, before\)/, 'détection réelle du slot XInput via xinput1_4.dll');
+  assert.match(vx, /_reorderGraceUntil/, 'la manette virtuelle garde le slot 0 pendant les 4 s de coupure');
   assert.match(read('setup', 'manette-xbox', 'Installer.ps1'), /Register-ScheduledTask -TaskPath '\\KaneMode\\' -TaskName 'OrdreManettes'[\s\S]*-Force/);
+});
+
+test('Manettes directes par jeu : exclusion automatique anti-triche (Infinity Nikki / ACE) et choix utilisateur', () => {
+  const srv = read('host', 'server.js');
+  assert.match(srv, /DIRECT_PAD_STEAM_IDS = new Set\(\[3164330\]\)/);
+  assert.match(srv, /AntiCheatExpert/);
+  assert.match(srv, /padMode === 'direct' \|\| \(padMode === 'auto' && autoDirect\)/);
+  const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
+  assert.match(mw, /return VirtualXbox\.Use\.DirectPads;/);
+  const vx = read('native', 'KaneMode.App', 'VirtualXbox.cs');
+  assert.match(vx, /RestorePhysicalPlayerOne\(\)/);
+  const gameJs = read('ui', 'js', 'pages', 'game.js');
+  assert.match(gameJs, /function gamePadDialog\(g\)/);
 });

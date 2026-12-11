@@ -23,6 +23,38 @@ Check(dsb.Length == 78 && dsb[0] == 0x31 && dsb[1] == 0x02 && dsb[2] == 0x00, "D
 // Manettes intégrées connues
 Check(HidGamepads.IsBuiltin(0x0b05, 0x1b4c) && HidGamepads.IsBuiltin(0x0b05, 0x1abe) && !HidGamepads.IsBuiltin(0x045e, 0x0b12), "Manette de la ROG Ally (X) reconnue, pas une manette Xbox");
 
+// Détection réelle de l'emplacement XInput (contre le faux positif ViGEm UserIndex == 0 sur ROG Ally X / BLE)
+Check(VirtualXbox.PickVirtualSlot(
+    new[] { true, false, false, false },
+    new[] { true, true, false, false },
+    new (ushort, ushort)?[] { (0x0B05, 0x1B4C), (0x045E, 0x028E), null, null },
+    vigemLedIndex: 0) == 1,
+    "ROG Ally X en slot 0 (xinputhid) + ViGEm LED=0 → détecté en XInput 1 (déclenche OrdreManettes)");
+Check(VirtualXbox.PickVirtualSlot(
+    new[] { false, false, false, false },
+    new[] { true, false, false, false },
+    new (ushort, ushort)?[] { (0x045E, 0x028E), null, null, null },
+    vigemLedIndex: 0) == 0,
+    "Après coupure OrdreManettes : ViGEm prend bien XInput 0 (Joueur 1)");
+Check(VirtualXbox.PickVirtualSlot(
+    new[] { true, false, false, false },
+    new[] { true, true, false, false },
+    new (ushort, ushort)?[] { (0x045E, 0x0B13), (0x045E, 0x028E), null, null },
+    vigemLedIndex: 0) == 1,
+    "Manette Xbox Series Bluetooth LE en slot 0 + ViGEm LED=0 → détecté en XInput 1");
+Check(VirtualXbox.PickVirtualSlot(
+    new[] { true, false, false, false },
+    new[] { true, true, false, false },
+    new (ushort, ushort)?[] { (0x045E, 0x028E), (0x045E, 0x028E), null, null },
+    vigemLedIndex: 1) == 1,
+    "Vraie manette Xbox 360 déjà en slot 0 → nouvelle manette virtuelle détectée en XInput 1");
+Check(VirtualXbox.PickVirtualSlot(
+    new[] { true, true, false, false },
+    new[] { true, true, false, false },
+    new (ushort, ushort)?[] { (0x0B05, 0x1B4C), (0x045E, 0x028E), null, null },
+    vigemLedIndex: 0) == 1,
+    "État initial déjà peuplé : slot 0 0B05:1B4C rejeté au profit du slot 1 ViGEm 045E:028E");
+
 // HidHide : listes de chaînes
 Check(HidHideControl.JoinMulti(new[] { "A", "B" }) == "A\0B\0\0" && HidHideControl.JoinMulti(Array.Empty<string>()) == "\0", "HidHide : listes terminées par deux zéros");
 Check(HidHideControl.SplitMulti("A\0B\0\0").SequenceEqual(new[] { "A", "B" }), "HidHide : lecture d'une liste");

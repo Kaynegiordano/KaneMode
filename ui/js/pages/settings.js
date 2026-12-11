@@ -133,6 +133,7 @@ function showXboxState() {
   const small = row.querySelector('small');
   const text = !s ? t('État inconnu (KaneMode hors de son application)')
     : !s.vigem || !s.hidhide ? t('Pilotes à installer : {list}', { list: [!s.vigem && 'ViGEmBus', !s.hidhide && 'HidHide'].filter(Boolean).join(', ') })
+    : s.orderOutdated ? t('Mise à jour requise (bouton ci-dessous) : prend en charge le Joueur 1 sur ROG Ally (X) et manettes Xbox Bluetooth')
     : !s.order ? t('Installation à compléter (bouton ci-dessous) : sans elle, la manette Xbox n’est pas le joueur 1 et les jeux ne la voient pas')
     : !s.enabled ? t('Désactivée : les jeux voient vos manettes telles quelles')
     : s.connected ? t('Active : les jeux voient une manette Xbox (joueur {n})', { n: s.player || '?' })
@@ -956,7 +957,7 @@ const BUILDERS = {
     page.builtinRow = switchRow({ title: t('Manette intégrée'), desc: t('Désactivée, les jeux l’ignorent (pratique sur la télé avec une autre manette). KaneMode l’écoute toujours, pour la réactiver ici ou dans le widget Game Bar.'), on: !xboxState || xboxState.builtin !== false, key: 'builtin-pad', onToggle: on => native.send('builtin-pad', { on }) });
     s.append(page.builtinRow);
     page.xboxStatus = infoRow(s, t('État'), '…');
-    if (!xboxState || !xboxState.vigem || !xboxState.hidhide || !xboxState.order) actionRow(s, 'i-download2', t('Installer les pilotes de manette…'), t('ViGEmBus et HidHide, gratuits, depuis leur page officielle · une autorisation de Windows à accepter, une seule fois'), async () => {
+    if (!xboxState || !xboxState.vigem || !xboxState.hidhide || !xboxState.order) actionRow(s, 'i-download2', xboxState && xboxState.orderOutdated ? t('Mettre à jour le service Joueur 1…') : t('Installer les pilotes de manette…'), t('ViGEmBus et HidHide, gratuits, depuis leur page officielle · une autorisation de Windows à accepter, une seule fois'), async () => {
       busy(t('Installation des pilotes de manette…'));
       try {
         const r = await api.post('/api/pads/xbox-drivers');

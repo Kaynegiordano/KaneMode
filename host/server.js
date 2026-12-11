@@ -292,12 +292,46 @@ function trackDir(g) {
 function fileRevision(file) {
   try { const st = fs.statSync(file); return Math.floor(st.mtimeMs).toString(36) + '-' + st.size.toString(36); } catch { return '0'; }
 }
+// Jeux à anti-triche noyau (AntiCheatExpert / ACE-BASE.sys, ex. Infinity Nikki) : ils tournent en
+// administrateur et entrent en conflit avec les contrôleurs virtuels ViGEmBus / HidHide. Par défaut,
+// KaneMode débranche la manette virtuelle et lève HidHide pendant l'exécution du jeu (modifiable par jeu).
+const DIRECT_PAD_STEAM_IDS = new Set([3164330]); // Infinity Nikki
+const directPadDirCache = new Map();
+function hasKernelAntiCheatDir(dir) {
+  const d = str(dir);
+  if (!d) return false;
+  if (directPadDirCache.has(d)) return directPadDirCache.get(d);
+  let found = false;
+  try {
+    found = [
+      path.join(d, 'AntiCheatExpert'),
+      path.join(d, 'X6Game', 'Binaries', 'Win64', 'AntiCheatExpert'),
+      path.join(d, 'Client', 'Binaries', 'Win64', 'AntiCheatExpert'),
+      path.join(d, 'Engine', 'Extras', 'AntiCheatExpert'),
+      path.join(d, 'InfinityNikki.exe'),
+    ].some(p => fs.existsSync(p));
+  } catch { found = false; }
+  directPadDirCache.set(d, found);
+  return found;
+}
+function autoDirectPads(g, steamId) {
+  if (!g || g.demo || g.source === 'rom' || g.source === 'kaneplay' || g.streamHost) return false;
+  if (steamId && DIRECT_PAD_STEAM_IDS.has(Number(steamId))) return true;
+  if (/\binfinity\s+nikki\b/i.test(g.name || '')) return true;
+  const target = g.launch && str(g.launch.target);
+  if (target && /InfinityNikki|X6Game-Win64-Shipping/i.test(target)) return true;
+  return hasKernelAntiCheatDir(g.installDir) || hasKernelAntiCheatDir(trackDir(g));
+}
+
 function publicEntry(g, st, cfg) {
   const m = meta[g.id] || {};
   const ov = st.overrides[g.id] || {};
   const played = st.played[g.id] || {};
   const artOv = st.artOverrides[g.id] || {};
   const steamId = g.steamAppId || m.steamId;
+  const padMode = ov.padMode === 'xbox' || ov.padMode === 'direct' ? ov.padMode : 'auto';
+  const autoDirect = autoDirectPads(g, steamId);
+  const directPads = padMode === 'direct' || (padMode === 'auto' && autoDirect);
   const sgdbOn = !!cfg.sgdbAuto;
   const art = {};
   for (const k of ART_KINDS) {
@@ -314,6 +348,7 @@ function publicEntry(g, st, cfg) {
     lastPlayed: Math.max(g.lastPlayed || 0, played.last || 0), playCount: played.count || 0,
     playtime: (g.playtime || 0) + Math.round(played.minutes || 0),
     sizeOnDisk: g.sizeOnDisk || 0, installDir: str(g.installDir), steamAppId: g.steamAppId || null, trackDir: trackDir(g),
+    padMode, autoDirectPads: autoDirect, directPads,
     streamHost: g.streamHost || null, resumeOnly: !!g.resumeOnly, system: g.system || null, systemName: g.systemName || null, region: g.region || null,
     emulator: g.emulator || null, emulatorId: g.emulatorId || null, core: g.core || null, romPath: g.romPath || null, installEmu: g.installEmu || null, native: !!g.native, archive: g.archive || null, added: g.added || 0,
     launch: g.launch && str(g.launch.target) ? { kind: g.launch.kind, target: g.launch.target, args: str(g.launch.args) || '' } : null,
@@ -1923,6 +1958,10 @@ const routes = {
     const o = st.overrides[b.id] = { ...(st.overrides[b.id] || {}) };
     if ('type' in b) o.type = b.type === 'app' ? 'app' : b.type === 'game' ? 'game' : undefined;
     if ('hidden' in b) o.hidden = !!b.hidden;
+    if ('padMode' in b) {
+      if (b.padMode === 'xbox' || b.padMode === 'direct') o.padMode = b.padMode;
+      else delete o.padMode;
+    }
     writeJson(FILES.state, st);
     json(res, 200, { ok: true });
   },

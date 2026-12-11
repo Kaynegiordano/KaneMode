@@ -41,11 +41,12 @@ public partial class MainWindow : Window
     private bool _preventIdleLock = true, _idleSuspended, _sessionLocked;
     private IntPtr _displayPowerNotification;
     private readonly ForegroundHandoff _externalOpen = new();
-    private (string Id, HashSet<IntPtr> Before)? _preparedLaunch;
-    private void BeginExternalOpen(string? id)
+    private (string Id, HashSet<IntPtr> Before, bool DirectPads, string PadMode)? _preparedLaunch;
+    private void BeginExternalOpen(string? id, bool directPads = false, string padMode = "auto")
     {
-        _preparedLaunch = !string.IsNullOrEmpty(id) && !id.StartsWith("launcher:") ? (id, new HashSet<IntPtr>(Native.VisibleWindows())) : null;
+        _preparedLaunch = !string.IsNullOrEmpty(id) && !id.StartsWith("launcher:") ? (id, new HashSet<IntPtr>(Native.VisibleWindows()), directPads, padMode) : null;
         _externalOpen.Begin();
+        if (directPads) _xbox.Wake();
         // Le mode souris est global : une boutique ou une fenêtre de connexion ne le coupe pas.
         _returnTo = IntPtr.Zero;
         StopForegroundWatch();
@@ -300,6 +301,7 @@ public partial class MainWindow : Window
         if (t - _kanePlayCheckedAt > 1000) { _kanePlayCheckedAt = t; _kanePlayRunning = Native.ProcessRunning("KanePlay"); _pads.SuppressPadCombos = _kanePlayRunning; }
         var g = _game;
         if (_kanePlayRunning || (g != null && g.Id.StartsWith("rom:", StringComparison.Ordinal))) return VirtualXbox.Use.RealPads;
+        if ((g != null && g.DirectPads) || (_externalOpen.Active && _preparedLaunch is { DirectPads: true })) return VirtualXbox.Use.DirectPads;
         if (_pads.MouseMode) return VirtualXbox.Use.Idle;
         return PadFocus() is XInputPads.Focus.Ours or XInputPads.Focus.Orphan ? VirtualXbox.Use.Idle : VirtualXbox.Use.Live;
     }
@@ -823,7 +825,7 @@ public partial class MainWindow : Window
                     break;
                 case "foreground":
                     string? title = root.TryGetProperty("window", out var w) ? w.GetString() : null;
-                    if (string.IsNullOrEmpty(title)) { BeginExternalOpen(Text(root, "id")); break; }
+                    if (string.IsNullOrEmpty(title)) { BeginExternalOpen(Text(root, "id"), Flag(root, "directPads"), Text(root, "padMode") ?? "auto"); break; }
                     _externalOpen.End();
                     if (title == KanePlayTitle)
                     {
@@ -841,13 +843,13 @@ public partial class MainWindow : Window
                     // Jeu lancé : écran de lancement par-dessus tout, puis retour ici à sa fermeture.
                     // Le mode souris peut aussi servir dans le jeu ; il reste un choix explicite.
                     _externalOpen.End();
-                    StartGameWatch(Text(root, "id") ?? "", SteamApp(root), Text(root, "dir"), Flag(root, "cover"), name: Text(root, "name"));
+                    StartGameWatch(Text(root, "id") ?? "", SteamApp(root), Text(root, "dir"), Flag(root, "cover"), name: Text(root, "name"), directPads: Flag(root, "directPads"), padMode: Text(root, "padMode") ?? "auto");
                     break;
                 case "launch-cancel":
                     DropLaunchCover();
                     break;
                 case "game-query":
-                    QueryGame(Text(root, "id") ?? "", SteamApp(root), Text(root, "dir"));
+                    QueryGame(Text(root, "id") ?? "", SteamApp(root), Text(root, "dir"), Flag(root, "directPads"), Text(root, "padMode") ?? "auto");
                     break;
                 case "game-front":
                     // « Reprendre » : le jeu en cours repasse devant
@@ -860,6 +862,7 @@ public partial class MainWindow : Window
                 case "external-cancel":
                     _preparedLaunch = null;
                     _externalOpen.End();
+                    _xbox.Wake();
                     break;
                 case "idle-protection":
                     _preventIdleLock = Flag(root, "enabled");
