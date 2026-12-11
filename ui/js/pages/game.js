@@ -422,7 +422,7 @@ async function gamePerfDialog(g) {
   const seen = stats.modes && stats.modes.length ? '<br>' + t('Mesuré sur cette console : {list}.', { list: esc(measured(stats.modes)) }) : '';
   const choice = await dialog({
     title: t('Performance du jeu'),
-    text: t('Appliqué à chaque lancement de {name}. À sa fermeture, les réglages d’avant reviennent.', { name: esc(g.name) }) + seen,
+    text: t('Appliqué à chaque lancement de {name}. Les éventuels réglages doublons en jeu et dans le pilote sont désactivés automatiquement ; à la fermeture, vos réglages reviennent.', { name: esc(g.name) }) + seen,
     buttons: [
       { label: t('Mode de performance : {a}', { a: mode ? MODES.find(m => m[0] === mode)[1] : t('Mode en cours') }), value: 'mode', icon: 'i-cpu' },
       // La limite du pilote graphique vaut pour les jeux de cette machine, pas pour un jeu streamé
@@ -469,10 +469,40 @@ async function gamePerfDialog(g) {
     }
   }
   if (Object.keys(body).length > 1) {
-    try { await api.post('/api/game-mode', body); toast(t('Réglage enregistré pour {name}', { name: g.name })); }
+    try {
+      const r = await api.post('/api/game-mode', body);
+      paintPerfButton($('#page-game [data-key="game-perf"]'), g);
+      toast(r && Array.isArray(r.cleaned) && r.cleaned.length
+        ? t('Réglage enregistré pour {name} (doublons en jeu désactivés)', { name: g.name })
+        : t('Réglage enregistré pour {name}', { name: g.name }));
+    }
     catch (e) { toast(e.message, { error: true }); return; }
   }
   return gamePerfDialog(g);
+}
+
+async function paintPerfButton(btn, g) {
+  if (!btn || !g) return;
+  try {
+    const [modes, limits, opti] = await Promise.all([
+      api.get('/api/game-mode').catch(() => ({})),
+      api.get('/api/game-fps').catch(() => ({})),
+      !g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay'
+        ? api.get(`/api/upscalers/game?id=${encodeURIComponent(g.id)}`).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    if (!btn.isConnected) return;
+    const mode = modes[g.id] || null;
+    const fps = Number.isFinite(limits[g.id]) ? limits[g.id] : null;
+    const optiOn = !!(opti && opti.enabled);
+    const parts = [];
+    if (mode && PERF_NAMES[mode]) parts.push(PERF_NAMES[mode]);
+    if (fps != null) parts.push(fps === 0 ? t('Sans limite') : t('{n} i/s', { n: fps }));
+    if (optiOn) parts.push('OptiScaler');
+    const val = btn.querySelector('.btn-perf-txt b');
+    if (val) val.textContent = parts.length ? parts.join(' · ') : t('Mode en cours');
+    btn.classList.toggle('on', parts.length > 0);
+  } catch { /* hôte indisponible */ }
 }
 
 function padModeLabel(g) {
@@ -614,11 +644,24 @@ async function gameUpscalerDialog(g) {
   try {
     if (pick === 'off') {
       await api.post('/api/upscalers/game', { id: g.id, action: 'disable' });
+      paintPerfButton($('#page-game [data-key="game-perf"]'), g);
       toast(t('OptiScaler retiré de {name}', { name: g.name }));
     } else {
+      if (g.autoDirectPads && !st.enabled) {
+        const proceed = await confirmDialog(
+          t('Anti-triche détecté sur {name}', { name: g.name }),
+          t('Ce jeu embarque un anti-triche noyau (AntiCheatExpert) susceptible de bloquer l’injection de DLL OptiScaler. Voulez-vous quand même continuer ?'),
+          t('Continuer'),
+          true,
+        );
+        if (!proceed) return;
+      }
       const [preset, fgMode] = pick.split(':');
       const r = await api.post('/api/upscalers/game', { id: g.id, action: 'enable', preset, fg: fgMode === 'fg' });
-      toast(t('OptiScaler activé ({proxy}) · menu : Inser', { proxy: r.proxy || 'DLL' }));
+      paintPerfButton($('#page-game [data-key="game-perf"]'), g);
+      toast(r && Array.isArray(r.cleaned) && r.cleaned.length
+        ? t('OptiScaler activé ({proxy}) · doublons en jeu désactivés', { proxy: r.proxy || 'DLL' })
+        : t('OptiScaler activé ({proxy}) · menu : Inser', { proxy: r.proxy || 'DLL' }));
     }
   } catch (e) { toast(e.message, { error: true }); }
 }
@@ -701,15 +744,18 @@ definePage('game', {
     const fav = el('div', 'btn-icon' + (favs.has(g.id) ? ' on' : ''), icon('i-star'));
     fav.title = t('Favori');
     nav(fav, () => toggleFav(g), 'fav');
-    // Accès direct à la performance du jeu (comme le bouton Profil sur SteamOS)
-    const perfBtn = !g.demo && g.type === 'game' ? el('div', 'btn-icon', icon('i-bolt')) : null;
-    if (perfBtn) {
-      perfBtn.title = t('Performance du jeu');
-      nav(perfBtn, () => gamePerfDialog(g), 'game-perf');
-    }
     const more = el('div', 'btn-icon', icon('i-gear'));
     more.title = t('Propriétés');
     nav(more, () => options(g), 'more');
+    // Mode de performance par jeu placé directement sur la fiche, juste après l'engrenage des paramètres
+    const perfBtn = !g.demo && g.type === 'game'
+      ? el('div', 'btn-perf', `${icon('i-bolt')}<span class="btn-perf-txt"><small>${esc(t('Mode performance'))}</small><b>${esc(t('Mode en cours'))}</b></span>`)
+      : null;
+    if (perfBtn) {
+      perfBtn.title = t('Performance du jeu');
+      nav(perfBtn, () => gamePerfDialog(g), 'game-perf');
+      paintPerfButton(perfBtn, g);
+    }
     const stat = (label, value) => `<div class="stat"><small>${label}</small><b>${value}</b></div>`;
     const padStat = m.controller ? stat(t('Manette'), `<span class="pill pad ${m.controller === 'full' ? 'full' : 'part'}">${icon('i-gamepad')}${esc(m.controller === 'full' ? t('Compatible manette') : t('Compatibilité partielle'))}</span>`) : '';
     const stats = el('div', 'stats',
@@ -722,7 +768,7 @@ definePage('game', {
       (g.source === 'rom' ? stat(t('Émulateur'), g.emulator ? esc(g.emulator + (g.core ? ` (${g.core})` : '')) : t('<span style="color:#ff9a9d">Non trouvé</span>')) : '') +
       padStat +
       stat(t('Boutique'), `<span class="pill src" style="--src:${src.color}">${esc(src.label)}${g.shortcut ? t(' · non-Steam') : ''}</span>`));
-    bar.append(...[play, stop, fav, perfBtn, more, stats].filter(Boolean));
+    bar.append(...[play, stop, fav, more, perfBtn, stats].filter(Boolean));
     if (isRunning) stats.insertAdjacentHTML('afterbegin', stat(t('État'), t('<span class="now-playing">En cours</span>')));
 
     // Barre d'onglets façon SteamOS (LB / RB) : Aperçu affiche tout par défaut ; les onglets filtrent

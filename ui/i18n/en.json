@@ -287,7 +287,7 @@
   "Applications": "Apps",
   "Applications <small>{length}</small>": "Apps <small>{length}</small>",
   "Applications installées": "Installed apps",
-  "Appliqué à chaque lancement de {name}. À sa fermeture, les réglages d’avant reviennent.": "Applied every time {name} starts. The previous settings come back when it closes.",
+  "Appliqué à chaque lancement de {name}. Les éventuels réglages doublons en jeu et dans le pilote sont désactivés automatiquement ; à la fermeture, vos réglages reviennent.": "Applied every time {name} starts. Any duplicate in-game or driver settings are disabled automatically; your previous settings are restored when it closes.",
   "Appliqué tout seul au lancement du jeu.": "Applied automatically when the game starts.",
   "Appliquer": "Apply",
   "Appliquer maintenant": "Apply now",
@@ -1818,5 +1818,11 @@
   "Manettes directes (sans pilote virtuel)": "Direct controllers (no virtual driver)",
   "Manettes directes activées (anti-triche) : la manette Xbox virtuelle est coupée le temps de la partie.": "Direct controllers enabled (anti-cheat): virtual Xbox controller is disconnected during gameplay.",
   "Mettre à jour le service Joueur 1…": "Update Player 1 service…",
-  "Mise à jour requise (bouton ci-dessous) : prend en charge le Joueur 1 sur ROG Ally (X) et manettes Xbox Bluetooth": "Update required (button below): enables Player 1 ordering on ROG Ally (X) and Bluetooth Xbox controllers"
+  "Mise à jour requise (bouton ci-dessous) : prend en charge le Joueur 1 sur ROG Ally (X) et manettes Xbox Bluetooth": "Update required (button below): enables Player 1 ordering on ROG Ally (X) and Bluetooth Xbox controllers",
+  "Anti-triche détecté sur {name}": "Anti-cheat detected on {name}",
+  "Ce jeu embarque un anti-triche noyau (AntiCheatExpert) susceptible de bloquer l’injection de DLL OptiScaler. Voulez-vous quand même continuer ?": "This game uses a kernel anti-cheat (AntiCheatExpert) that may block OptiScaler DLL injection. Do you still want to continue?",
+  "Dernier jeu ajouté": "Latest added game",
+  "Mode performance": "Performance mode",
+  "OptiScaler activé ({proxy}) · doublons en jeu désactivés": "OptiScaler enabled ({proxy}) · duplicate in-game settings disabled",
+  "Réglage enregistré pour {name} (doublons en jeu désactivés)": "Setting saved for {name} (duplicate in-game settings disabled)"
 }

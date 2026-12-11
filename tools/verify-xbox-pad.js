@@ -79,4 +79,11 @@ test('Manettes directes par jeu : exclusion automatique anti-triche (Infinity Ni
   assert.match(vx, /RestorePhysicalPlayerOne\(\)/);
   const gameJs = read('ui', 'js', 'pages', 'game.js');
   assert.match(gameJs, /function gamePadDialog\(g\)/);
+  // Résilience anti-perte de manettes : verrou global, déduplication parent/enfant PnP, HidHide d'urgence et WM_DEVICECHANGE
+  const order = read('setup', 'manette-xbox', 'OrdreManettes.ps1');
+  assert.match(order, /Global\\KaneMode-OrdreManettes/);
+  assert.match(order, /\$matchedIds\.Contains\(\$p\)/);
+  assert.match(read('native', 'KaneMode.App', 'App.xaml.cs'), /HidHideControl\.EmergencyRestore\(\)/);
+  assert.match(mw, /0x0219 \/\* WM_DEVICECHANGE \*\//);
+  assert.match(gameJs, /\[play, stop, fav, more, perfBtn, stats\]/);
 });

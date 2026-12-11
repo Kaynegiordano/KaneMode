@@ -875,6 +875,9 @@
   "ui/js/monitor.js",
   "ui/js/widget.js"
  ],
+ "Anti-triche détecté sur {name}": [
+  "ui/js/pages/game.js"
+ ],
  "Aperçu": [
   "ui/js/pages/artpicker.js",
   "ui/js/pages/game.js"
@@ -916,7 +919,7 @@
  "Applications installées": [
   "ui/js/pages/add.js"
  ],
- "Appliqué à chaque lancement de {name}. À sa fermeture, les réglages d’avant reviennent.": [
+ "Appliqué à chaque lancement de {name}. Les éventuels réglages doublons en jeu et dans le pilote sont désactivés automatiquement ; à la fermeture, vos réglages reviennent.": [
   "ui/js/pages/game.js"
  ],
  "Appliqué tout seul au lancement du jeu.": [
@@ -1415,6 +1418,9 @@
  ],
  "Ce format spatial est indisponible sur cette sortie": [
   "host/lib/dolby.js"
+ ],
+ "Ce jeu embarque un anti-triche noyau (AntiCheatExpert) susceptible de bloquer l’injection de DLL OptiScaler. Voulez-vous quand même continuer ?": [
+  "ui/js/pages/game.js"
  ],
  "Ce jeu n’a pas besoin d’être décompressé": [
   "host/server.js"
@@ -1920,6 +1926,9 @@
  ],
  "Déposez chaque jeu dans le dossier de sa console": [
   "ui/js/pages/emulation.js"
+ ],
+ "Dernier jeu ajouté": [
+  "ui/js/pages/home.js"
  ],
  "Dernière importation": [
   "ui/js/accounts-settings.js"
@@ -3624,6 +3633,9 @@
  "Mode nuit": [
   "ui/js/qam.js"
  ],
+ "Mode performance": [
+  "ui/js/pages/game.js"
+ ],
  "Mode souris": [
   "ui/js/pages/settings.js",
   "ui/js/widget.js"
@@ -3855,6 +3867,9 @@
   "ui/js/pages/settings.js"
  ],
  "OptiScaler · {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "OptiScaler activé ({proxy}) · doublons en jeu désactivés": [
   "ui/js/pages/game.js"
  ],
  "OptiScaler activé ({proxy}) · menu : Inser": [
@@ -4582,6 +4597,9 @@
   "ui/js/qam.js"
  ],
  "Réglage enregistré pour {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Réglage enregistré pour {name} (doublons en jeu désactivés)": [
   "ui/js/pages/game.js"
  ],
  "Réglages": [

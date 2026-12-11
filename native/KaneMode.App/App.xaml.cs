@@ -20,12 +20,18 @@ public partial class App : Application
             return;
         }
 
-        // Exception sur un autre thread : l'application s'arrête, mais la cause reste dans le journal
-        AppDomain.CurrentDomain.UnhandledException += (_, args) => Log.Write("Erreur fatale : " + args.ExceptionObject);
+        // Exception sur un autre thread ou sortie forcée : restaure toujours HidHide pour ne jamais laisser les manettes masquées
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => HidHideControl.EmergencyRestore();
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            HidHideControl.EmergencyRestore();
+            Log.Write("Erreur fatale : " + args.ExceptionObject);
+        };
         DispatcherUnhandledException += (_, args) =>
         {
             Log.Write("Erreur non gérée : " + args.Exception);
             args.Handled = true;
+            try { (Current?.MainWindow as MainWindow)?.RecoverPadFocus(); } catch { }
         };
 
         base.OnStartup(e);

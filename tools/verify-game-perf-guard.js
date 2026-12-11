@@ -1,0 +1,93 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const perfGuardLib = require('../host/lib/game-perf-guard');
+
+test('Anti-doublons en jeu : neutralise FrameRateLimit, VSync, DynamicRes, FG et HDR puis restaure fidèlement', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'km-perf-guard-'));
+  try {
+    const installDir = path.join(tmp, 'DemoGame');
+    const binDir = path.join(installDir, 'MyProj', 'Binaries', 'Win64');
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.writeFileSync(path.join(binDir, 'MyProj-Win64-Shipping.exe'), '');
+
+    const localAppData = path.join(tmp, 'LocalAppData');
+    const cfgDir = path.join(localAppData, 'MyProj', 'Saved', 'Config', 'Windows');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    const ini = path.join(cfgDir, 'GameUserSettings.ini');
+    const initial = [
+      '[/Script/Engine.GameUserSettings]',
+      'bUseVSync=True',
+      'bUseDynamicResolution=True',
+      'FrameRateLimit=60.000000',
+      'bEnableDLSSG=True',
+      'bUseHDRDisplayOutput=True',
+      '',
+    ].join('\r\n');
+    fs.writeFileSync(ini, initial, 'utf8');
+
+    const game = { id: 'steam:12345', name: 'DemoGame', installDir };
+    const found = perfGuardLib.findGameUserSettingsInis(game, localAppData);
+    assert.deepEqual(found, [ini]);
+
+    // 1. Activation du mode performance KaneMode (40 i/s sur 120 Hz + OptiScaler FG + SDR)
+    const r1 = perfGuardLib.syncGameConfigs(game, {
+      mode: 'performance',
+      fps: 40,
+      refresh: 120,
+      opti: { enabled: true, fg: true },
+      hdr: 'off',
+    }, localAppData);
+    assert.equal(r1.files, 1);
+    assert.ok(r1.modified.includes('FrameRateLimit'));
+    assert.ok(r1.modified.includes('bUseVSync'));
+    assert.ok(r1.modified.includes('bUseDynamicResolution'));
+    assert.ok(r1.modified.includes('bEnableDLSSG'));
+    assert.ok(r1.modified.includes('bUseHDRDisplayOutput'));
+
+    const patched = fs.readFileSync(ini, 'utf8');
+    assert.match(patched, /FrameRateLimit=0\.000000/);
+    assert.match(patched, /bUseVSync=False/);
+    assert.match(patched, /bUseDynamicResolution=False/);
+    assert.match(patched, /bEnableDLSSG=False/);
+    assert.match(patched, /bUseHDRDisplayOutput=False/);
+
+    // 2. Retrait du mode par jeu : retour exact à la configuration initiale
+    const r2 = perfGuardLib.syncGameConfigs(game, { mode: null, fps: null, opti: { enabled: false } }, localAppData);
+    assert.equal(r2.restored.length, 5);
+    assert.equal(fs.readFileSync(ini, 'utf8'), initial);
+    assert.equal(fs.existsSync(ini + '.kanemode-perf.json'), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Anti-doublons pilote : coupe AFMF/Smooth Motion et suspend RSR/NIS pendant OptiScaler puis restaure', async () => {
+  const calls = [];
+  const driverState = {
+    available: true,
+    afmf: { supported: true, on: true },
+    rsr: { supported: true, on: true },
+  };
+  const mockGfx = {
+    async state() { return driverState; },
+    async set(feature, value) {
+      calls.push([feature, value]);
+      if (driverState[feature]) driverState[feature].on = !!value;
+    },
+  };
+  const guard = perfGuardLib.create({ gfx: mockGfx, localAppData: '' });
+  const game = { id: 'steam:999', name: 'TestOpti' };
+  const res = await guard.beforeLaunch(game, { mode: 'performance', fps: 60, opti: { enabled: true, fg: true } });
+  assert.deepEqual(res.driverCleaned, ['afmf', 'rsr']);
+  assert.equal(driverState.afmf.on, false);
+  assert.equal(driverState.rsr.on, false);
+
+  // Fermeture du jeu : RSR revient, AFMF global reste coupé
+  await guard.afterGame('steam:999');
+  assert.equal(driverState.rsr.on, true);
+  assert.equal(driverState.afmf.on, false);
+});

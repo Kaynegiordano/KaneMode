@@ -1,7 +1,7 @@
 // Démarrage : pages, menus latéraux, accès rapide, barre d'état, synchronisation avec l'hôte.
 import { t, locale, translateDom } from './i18n.js';
 import { $, $$, el, esc, icon, api, lib, settings, saveSettings, applyTheme, toast, on, fmt, native, store } from './core.js';
-import { state, go, refresh, openLayer, closeLayer, topLayer, currentPage, actions, hooks, focusIn, nav, resetHistory, input, setNativePads } from './nav.js';
+import { state, go, refresh, openLayer, closeLayer, topLayer, currentPage, actions, hooks, focusIn, nav, resetHistory, input, setNativePads, resumeNavigation } from './nav.js';
 import { swapArt } from './cards.js';
 import { confirmDialog } from './widgets.js';
 import { playBoot } from './boot.js';
@@ -22,6 +22,9 @@ import './pages/emulation.js';
 applyTheme();
 // Résolution ou mise à l'échelle changée (widget Game Bar, Paramètres de Windows) : taille de
 // l'interface recalculée et page redessinée pour la nouvelle taille d'écran
+// Une erreur JavaScript imprévue ne doit jamais laisser la navigation à la manette suspendue
+window.addEventListener('error', () => { if (!document.hidden) resumeNavigation(); });
+window.addEventListener('unhandledrejection', () => { if (!document.hidden) resumeNavigation(); });
 // Manettes XInput lues par l'app native (voir setNativePads)
 native.on(m => { if (m.type === 'xpad') setNativePads(m.pads); });
 // Limite d'images du pilote (AMD, NVIDIA, Intel) : jeux seulement, levée tant que KaneMode est au premier plan

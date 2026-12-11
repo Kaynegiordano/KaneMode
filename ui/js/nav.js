@@ -6,8 +6,8 @@ import { prioritizeArt } from './cards.js';
 import { createInputGate } from './input-gate.js';
 import { createMouseFreshness } from './mouse-relay.js';
 const inputGate = createInputGate();
-let handoffTimer;
-const canNavigate = () => inputGate.allows(!document.hidden, document.hasFocus());
+let handoffTimer, xpads = [];
+const canNavigate = () => inputGate.allows(!document.hidden, document.hasFocus() || xpads.length > 0);
 export function suspendNavigation() {
   inputGate.suspend(); swallow = true;
   for (const k in startAt) delete startAt[k];
@@ -540,7 +540,6 @@ const isSony = id => /054c|playstation|dualsense|dualshock|wireless controller/i
 // une manette vue par une seule marche quand même. En 1.8.0, les manettes de l'app remplaçaient
 // celles de WebView2 : sur la ROG Ally X, une manette XInput inactive privait ainsi l'interface de
 // la vraie manette.
-let xpads = [];
 // Boutons XInput → disposition standard de l'API Gamepad (A, B, X, Y, LB, RB, LT, RT, View, Menu, L3, R3, croix)
 const XBITS = [0x1000, 0x2000, 0x4000, 0x8000, 0x100, 0x200, -1, -2, 0x20, 0x10, 0x40, 0x80, 0x1, 0x2, 0x4, 0x8, 0x400];
 export function setNativePads(list) {
@@ -657,6 +656,7 @@ function readPads() {
         if (k === 'start') { startAt[id] = { t: now, mode: mouseMode.on, chord: down.size > 1 }; continue; }
         if (now - (lastPress[k] || -1e9) < SAME_PRESS_MS) continue;
         lastPress[k] = now;
+        if (p.native && !document.hasFocus()) native.send('refocus');
         logSource(p);
         setInput('pad', isSony(p.id) ? 'ps' : 'xbox');
         press(padAction(k));

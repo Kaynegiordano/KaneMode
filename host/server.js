@@ -41,6 +41,7 @@ const logs = require('./lib/logs');
 const framePacing = require('./lib/frame-pacing');
 const steamAchievements = require('./lib/steam-achievements');
 const upscalersLib = require('./lib/upscalers');
+const gamePerfGuardLib = require('./lib/game-perf-guard');
 
 const PORT = +process.env.PORT || 5173;
 const ROOT = path.join(__dirname, '..');
@@ -437,6 +438,7 @@ const upscalers = upscalersLib.create({
     return 'amd';
   },
 });
+const perfGuard = gamePerfGuardLib.create({ gfx });
 const hudLive = { t: 0, p: null }; // mesures des widgets Game Bar (GET /api/hud/live)
 /** Processeur, batterie et GPU en une fois, partagés par les widgets et la surimpression (0,7 s). */
 function hudSample() {
@@ -2016,6 +2018,15 @@ const routes = {
       }
     }
     console.log(emuOnly ? `Lancement : ${e.emulator || 'émulateur'} seul (depuis ${e.name})` : `Lancement : ${e.name} (${id})`);
+    const cfgBefore = config();
+    const gm = (cfgBefore.gameModes || {})[id];
+    const gfps = Number.isFinite((cfgBefore.gameFps || {})[id]) ? cfgBefore.gameFps[id] : cfgBefore.fpsLimit;
+    const ghz = (cfgBefore.gameRefresh || {})[id];
+    const ghdr = (cfgBefore.gameHdr || {})[id] || null;
+    // Neutralise AVANT l'ouverture de l'exécutable les réglages doublons en jeu (GameUserSettings.ini) et dans le pilote
+    if (!b.dry && e.installed !== false && !emuOnly && e.source !== 'kaneplay' && !e.streamHost) {
+      await perfGuard.beforeLaunch(e, { mode: gm, fps: gfps, refresh: ghz, opti: upscalers.gameStatus(e), hdr: ghdr }).catch(() => {});
+    }
     // Jeu Steam et Steam fermé : il démarre d'abord sans sa fenêtre (en mode Xbox, elle passait devant le jeu)
     if (!b.dry && /^steam:\/\/rungameid\//i.test(str(e.launch && e.launch.target))) await startSteamSilently();
     // Jeu d'un PC hôte : le lancement ne dure qu'un instant (la commande passe à l'écran de streaming)
@@ -2025,11 +2036,7 @@ const routes = {
       : await run(e.launch, { dry: !!b.dry, onExit: m => !emuOnly && e.source !== 'kaneplay' && e.source !== 'stream' && m > 0.2 && addMinutes(id, m) });
     if (r.ok && !b.dry && e.installed !== false) { if (!emuOnly) recordPlay(id); if (!id.startsWith('launcher:')) recentLaunch.set(emuOnly ? id + ':emu' : id, Date.now()); }
     if (r.ok && !b.dry && e.installed !== false) Promise.resolve(autoHdr.started({ ...e, type: hdrType(e) })).catch(err => console.error('HDR automatique :', err.message));
-    // Mode de performance propre au jeu (menu du jeu) : appliqué au lancement, il devient le mode en cours
-    const gm = (config().gameModes || {})[id];
     if (r.ok && !b.dry && e.installed !== false) fpsScope.game = id;
-    // Fréquence de l'écran choisie avec la limite d'images du jeu (40 i/s → 120 Hz)
-    const ghz = (config().gameRefresh || {})[id];
     // (pas pour un jeu streamé : il tourne sur le PC, l'écran de la console n'a pas à changer)
     if (r.ok && !b.dry && e.installed !== false && ghz && e.source !== 'kaneplay' && !e.streamHost) {
       try {
@@ -2050,8 +2057,10 @@ const routes = {
         keeperQuiet();
       } catch (err) { console.error('Mode du jeu :', err.message); }
     }
-    // Armoury Crate SE applique ses profils par jeu au lancement : le mode choisi est remis ensuite
-    if (r.ok && !b.dry) for (const t of [8000, 25000]) setTimeout(() => keepPerf('jeu lancé'), t);
+    // Armoury Crate SE applique ses profils par jeu au lancement : le mode choisi et la limite d'images sont remis ensuite
+    if (r.ok && !b.dry) {
+      for (const t of [3500, 8000, 22000]) setTimeout(() => { keepPerf('jeu lancé'); applyFpsScope().catch(() => {}); }, t);
+    }
     json(res, 200, r);
   },
   // Widget Game Bar : version de KaneMode et Lossless Scaling (installé par Steam, lancé ou non)
@@ -2135,6 +2144,7 @@ const routes = {
     if (played && played.archive === 'mount') emuMount.unmount(played.romPath);
     Promise.resolve(autoHdr.ended(id)).catch(err => console.error('HDR automatique :', err.message));
     if (fpsScope.game === id) fpsScope.game = null;
+    Promise.resolve(perfGuard.afterGame(id)).catch(() => {});
     // Fréquence de l'écran du jeu : celle d'avant revient, sauf si elle a été changée entre-temps
     if (gameScreen.id === id) {
       const { prev, hz } = gameScreen;
@@ -2351,7 +2361,15 @@ const routes = {
     }
     writeJson(FILES.config, c);
     if (hasFps && fpsScope.game === b.id && !fpsScope.front) applyFpsScope().catch(() => {});
-    json(res, 200, { id: b.id, mode: (c.gameModes || {})[b.id] ?? null, fps: (c.gameFps || {})[b.id] ?? null, refresh: (c.gameRefresh || {})[b.id] ?? null });
+    const entry = allEntries(false).byId.get(b.id);
+    const sync = entry ? perfGuard.syncConfig(entry, {
+      mode: (c.gameModes || {})[b.id] ?? null,
+      fps: Number.isFinite((c.gameFps || {})[b.id]) ? c.gameFps[b.id] : null,
+      refresh: (c.gameRefresh || {})[b.id] ?? null,
+      opti: upscalers.gameStatus(entry),
+      hdr: (c.gameHdr || {})[b.id] || null,
+    }) : { modified: [], restored: [] };
+    json(res, 200, { id: b.id, mode: (c.gameModes || {})[b.id] ?? null, fps: (c.gameFps || {})[b.id] ?? null, refresh: (c.gameRefresh || {})[b.id] ?? null, cleaned: sync.modified, restored: sync.restored });
   },
   'GET /api/game-fps': (req, res) => json(res, 200, config().gameFps || {}),
   // Images/s mesurées sur cette console pour un jeu, par mode de performance
@@ -2511,7 +2529,15 @@ const routes = {
       const st = b.action === 'disable'
         ? upscalers.disableForGame(g)
         : await upscalers.enableForGame(g, { preset: String(b.preset || 'performance'), fg: b.fg !== false });
-      json(res, 200, st);
+      const c = config();
+      const sync = perfGuard.syncConfig(g, {
+        mode: (c.gameModes || {})[g.id] ?? null,
+        fps: Number.isFinite((c.gameFps || {})[g.id]) ? c.gameFps[g.id] : null,
+        refresh: (c.gameRefresh || {})[g.id] ?? null,
+        opti: st,
+        hdr: (c.gameHdr || {})[g.id] || null,
+      });
+      json(res, 200, { ...st, cleaned: sync.modified, restored: sync.restored });
     } catch (e) { json(res, 400, { error: e.message }); }
   },
   'GET /api/power/profiles': (req, res) => json(res, 200, powerProfiles()),

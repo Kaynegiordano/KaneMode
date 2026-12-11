@@ -151,6 +151,25 @@ public sealed class VirtualXbox : IDisposable
     {
         _hidHide.Restore(); // ce qui serait resté masqué après un arrêt brutal
         new Thread(Loop) { IsBackground = true, Name = "Manette Xbox virtuelle", Priority = ThreadPriority.AboveNormal }.Start();
+        if (_builtinOn) Task.Run(StartupCheckDisabledPads);
+    }
+
+    /// <summary>Si une manette était restée désactivée (code 22) après un bug ou une extinction brutale, la rallume au démarrage.</summary>
+    private void StartupCheckDisabledPads()
+    {
+        Thread.Sleep(2500);
+        if (_hid.Devices().Count > 0 || !OrderInstalled()) return;
+        if (!OrderScriptCurrent()) return;
+        Log.Write("Aucune manette détectée au démarrage : vérification des manettes désactivées");
+        Schtasks("/run /tn \"" + OrderTask + "\"");
+        ScheduleRescans();
+    }
+
+    private void ScheduleRescans()
+    {
+        long now = Environment.TickCount64;
+        _rescanAt = now + 5000;
+        _rescanFollowupAt = now + 8000;
     }
 
     // ---------------------------------------------------------------- Plan (toutes les secondes)
@@ -308,7 +327,7 @@ public sealed class VirtualXbox : IDisposable
     private static readonly string InstalledOrderScript = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "KaneMode", "OrdreManettes.ps1");
     private static readonly string BundledOrderScript = Path.Combine(AppContext.BaseDirectory, "setup", "manette-xbox", "OrdreManettes.ps1");
     private static readonly string BundledInstallerScript = Path.Combine(AppContext.BaseDirectory, "setup", "manette-xbox", "Installer.ps1");
-    private long _orderChecked = -100000, _reorderAt = -1000000, _rescanAt;
+    private long _orderChecked = -100000, _reorderAt = -1000000, _rescanAt, _rescanFollowupAt;
     private bool _orderTask, _orderScriptTried;
     private int _reorders;
 
@@ -322,10 +341,10 @@ public sealed class VirtualXbox : IDisposable
         return _orderTask;
     }
 
-    /// <summary>Vérifie que C:\ProgramData\KaneMode\OrdreManettes.ps1 contient la prise en charge xinputhid / Bluetooth LE.</summary>
+    /// <summary>Vérifie que C:\ProgramData\KaneMode\OrdreManettes.ps1 est à la version v3 (verrou global + anti-erreur 22 + xinputhid).</summary>
     internal static bool OrderScriptCurrent()
     {
-        try { return File.Exists(InstalledOrderScript) && File.ReadAllText(InstalledOrderScript).Contains("xinputhid", StringComparison.Ordinal); }
+        try { return File.Exists(InstalledOrderScript) && File.ReadAllText(InstalledOrderScript).Contains("OrdreManettes v3", StringComparison.Ordinal); }
         catch { return false; }
     }
 
@@ -403,7 +422,7 @@ public sealed class VirtualXbox : IDisposable
         if (Schtasks("/run /tn \"" + OrderTask + "\"") == 0)
         {
             Log.Write("Ordre des manettes : remise de la vraie manette en joueur 1 pour ce jeu");
-            _rescanAt = Environment.TickCount64 + 6500;
+            ScheduleRescans();
         }
     }
 
@@ -425,7 +444,7 @@ public sealed class VirtualXbox : IDisposable
         _reorderGraceUntil = Environment.TickCount64 + 10000;
         Connect(false);
         Log.Write(gone ? $"Ordre des manettes : manette virtuelle joueur {UserIndex + 1}" : "Ordre des manettes : les vraies manettes sont restées branchées");
-        _rescanAt = Environment.TickCount64 + 6000; // KaneMode rouvre les manettes revenues
+        ScheduleRescans(); // KaneMode rouvre les manettes revenues en deux passes
     }
 
     private void Connect(bool allowReorder = true)
@@ -486,7 +505,8 @@ public sealed class VirtualXbox : IDisposable
             try
             {
                 if (t >= _nextPlan) lock (_lock) Plan(t);
-                if (_rescanAt != 0 && t >= _rescanAt) { _rescanAt = 0; _reorderGraceUntil = 0; _hid.Reconnect(); _nextPlan = 0; }
+                if (_rescanAt != 0 && t >= _rescanAt) { _rescanAt = 0; _reorderGraceUntil = 0; _hid.WakeScan(); _nextPlan = 0; }
+                if (_rescanFollowupAt != 0 && t >= _rescanFollowupAt) { _rescanFollowupAt = 0; _hid.WakeScan(); _nextPlan = 0; }
                 var pad = _pad;
                 // Qui a la main : revu 20 fois par seconde, pas à chaque recopie
                 if (t - useAt >= 50) { useAt = t; use = pad == null ? Use.RealPads : _use(); }

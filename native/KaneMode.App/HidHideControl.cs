@@ -104,6 +104,13 @@ internal sealed class HidHideControl
         if (Apply(Array.Empty<string>(), force: true)) Log.Write("HidHide : manettes de nouveau visibles par tous les programmes");
     }
 
+    /// <summary>Secours d'urgence en cas de plantage ou d'arrêt forcé du processus : ne laisse jamais HidHide bloquer les manettes.</summary>
+    public static void EmergencyRestore()
+    {
+        try { if (Installed()) new HidHideControl().Apply(Array.Empty<string>(), force: true); }
+        catch { }
+    }
+
     private void Save()
     {
         try { File.WriteAllText(_stateFile, System.Text.Json.JsonSerializer.Serialize(_saved)); }

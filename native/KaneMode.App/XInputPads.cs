@@ -161,6 +161,13 @@ public sealed class XInputPads : IDisposable
         _hid.Reconnect();
     }
 
+    /// <summary>Arrivée ou réactivation PnP d'une manette (WM_DEVICECHANGE) : réinterroge XInput et HID immédiatement.</summary>
+    public void NotifyDeviceChange()
+    {
+        for (int i = 0; i < 4; i++) _nextScan[i] = 0;
+        _hid.WakeScan();
+    }
+
     /// <summary>Manette vue par l'interface (API Gamepad de WebView2), relayée pendant le mode souris.</summary>
     public void SetUiPad(ushort buttons, double lx, double ly, double rx, double ry, string source = "", bool connected = true)
     {

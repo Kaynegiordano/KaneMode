@@ -35,9 +35,9 @@ const ROWS = {
     root.append(el('h2', 'row-title', t('Jeux récents')));
     const row = el('div', 'row recent-row' + (bigArt ? ' big-art-shelf' : ''));
     games.slice(0, 12).forEach((g, i) => {
-      const card = gameCard(g, !bigArt && i === 0 ? 'hero-card' : 'capsule', openGame);
+      const card = gameCard(g, i === 0 ? 'hero-card' : 'capsule', openGame);
       if (running.has(g.id)) card.append(el('span', 'running-pill', '<i class="live-dot"></i>' + esc(t('En cours'))));
-      if (!bigArt && i === 0) {
+      if (i === 0) {
         const sub = [fmt.played(g.lastPlayed), g.playtime ? fmt.playtime(g.playtime) : ''].filter(Boolean).join(' · ');
         card.append(el('span', 'hero-card-meta', `<b>${esc(g.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`));
       }
@@ -111,11 +111,15 @@ definePage('home', {
     const bigArt = settings.bigArtMode !== false;
     document.body.classList.toggle('big-art', bigArt);
     root.classList.toggle('big-art-stage', bigArt);
-    const game = settings.homeResume && resumeEntry(lib.resumable(), running);
+    const resumed = resumeEntry(lib.resumable(), running);
+    const latestAdded = !resumed ? vis.filter(g => g.type === 'game' && g.installed && g.source !== 'kaneplay')
+      .sort((a, b) => (b.added || 0) - (a.added || 0) || b.lastPlayed - a.lastPlayed)[0] || null : null;
+    const game = settings.homeResume && (resumed || latestAdded);
     root.classList.toggle('has-resume', !!game);
     if (game) {
       queryGame(game);
       const inProgress = running.has(game.id);
+      const bannerKind = inProgress ? t('Partie en cours') : resumed ? t('Dernière partie') : t('Dernier jeu ajouté');
       const rs = sourceOf(game.source);
       const rm = game.meta || {};
       const rmeta = [
@@ -124,7 +128,7 @@ definePage('home', {
         rm.controller ? `<span class="pill pad ${rm.controller === 'full' ? 'full' : 'part'}">${icon('i-gamepad')}${esc(rm.controller === 'full' ? t('Compatible manette') : t('Compatibilité partielle'))}</span>` : '',
       ].filter(Boolean).join('');
       const tile = el('div', 'card resume-tile' + (inProgress ? ' is-running' : ''),
-        `<span class="resume-art"></span><span class="resume-copy"><small>${inProgress ? '<i class="live-dot"></i>' : ''}${esc(inProgress ? t('Partie en cours') : t('Dernière partie'))}</small><h1>${esc(game.name)}</h1><span class="resume-meta">${rmeta}</span><b>${icon('i-play')}${esc(inProgress ? t('Reprendre') : t('Jouer'))}</b></span>`);
+        `<span class="resume-art"></span><span class="resume-copy"><small>${inProgress ? '<i class="live-dot"></i>' : ''}${esc(bannerKind)}</small><h1>${esc(game.name)}</h1><span class="resume-meta">${rmeta}</span><b>${icon('i-play')}${esc(inProgress ? t('Reprendre') : t('Jouer'))}</b></span>`);
       tile.dataset.id = game.id;
       tile.setAttribute('aria-label', (inProgress ? t('Reprendre') : t('Jouer')) + ' · ' + game.name);
       const image = heroUrl(game); if (image) tile.querySelector('.resume-art').style.backgroundImage = 'url(' + JSON.stringify(image) + ')';

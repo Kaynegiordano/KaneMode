@@ -1,14 +1,9 @@
-﻿# KaneMode OrdreManettes v2 : fait de la manette voulue le joueur 1 (XInput 0).
-# Lancé par la tâche planifiée « KaneMode\OrdreManettes » (droits élevés). Les vraies manettes XInput
-# (Xbox USB/sans fil, manette intégrée ROG Ally / Ally X sous xinputhid, interfaces IG_00..03 et manettes
-# Xbox Bluetooth LE) sont coupées 4 secondes : si KaneMode rebranche sa manette virtuelle pendant ce temps,
-# elle prend le slot XInput 0 et les vraies reviennent derrière elle ; si KaneMode l'a débranchée pour un
-# jeu en manettes directes, la vraie manette reprend le slot XInput 0. Elles sont toujours réactivées.
+﻿# KaneMode OrdreManettes v3 : fait de la manette voulue le joueur 1 (XInput 0), sans jamais laisser
+# une manette désactivée (verrou global, déduplication parent/enfant PnP et balayage final anti-erreur 22).
 $ErrorActionPreference = 'SilentlyContinue'
 
 function Test-PhysicalXInputPad($d) {
     if (-not $d -or -not $d.InstanceId) { return $false }
-    # Remonte les ancêtres pour exclure à coup sûr toute manette virtuelle ViGEmBus (sous ROOT\, y compris ses enfants HID\...&IG_00)
     $cur = $d.InstanceId
     for ($depth = 0; $depth -lt 6 -and $cur; $depth++) {
         $svcNode = (Get-PnpDeviceProperty -InstanceId $cur -KeyName 'DEVPKEY_Device_Service').Data
@@ -18,10 +13,7 @@ function Test-PhysicalXInputPad($d) {
         elseif ($parent) { return $false }
         else { break }
     }
-    # 1. Manettes Xbox filaires / adaptateur sans fil classique (xusb22 / xboxgip)
     if ($d.Class -in @('XnaComposite', 'XboxComposite')) { return $true }
-    # 2. Manettes XInput HID (ROG Ally / Ally X xinputhid, interfaces IG_00..03, Xbox Bluetooth LE)
-    # Ne cible jamais le parent composite USB\VID_0B05&PID_1B4C (classe USB) pour préserver les boutons ASUS et le clavier/souris.
     if ($d.Class -eq 'HIDClass') {
         $svc = (Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName 'DEVPKEY_Device_Service').Data
         if ($svc -eq 'xinputhid' -or $d.InstanceId -match '&IG_0[0-3]\\' -or $d.FriendlyName -match 'XINPUT') {
@@ -31,30 +23,71 @@ function Test-PhysicalXInputPad($d) {
     return $false
 }
 
-$candidates = @(Get-PnpDevice -Class 'XnaComposite', 'XboxComposite', 'HIDClass' -PresentOnly)
-
-# Remise en marche d'abord : une manette restée coupée (code 22 : désactivée) est toujours réactivée
-$disabled = @($candidates | Where-Object { $_.ConfigManagerErrorCode -eq 22 -and (Test-PhysicalXInputPad $_) } |
-    Sort-Object { if ($_.InstanceId -match '^HID\\') { 1 } else { 0 } })
-foreach ($d in $disabled) {
-    Enable-PnpDevice -InstanceId $d.InstanceId -Confirm:$false
-}
-
-$pads = @($candidates | Where-Object { $_.Status -eq 'OK' -and (Test-PhysicalXInputPad $_) })
-if ($pads.Count -eq 0) { exit 0 }
-
-$enableOrder = @($pads | Sort-Object { if ($_.InstanceId -match '^HID\\') { 1 } else { 0 } })
-try {
-    foreach ($p in $pads) { Disable-PnpDevice -InstanceId $p.InstanceId -Confirm:$false }
-    Start-Sleep -Seconds 4
-}
-finally {
-    foreach ($p in $enableOrder) {
-        for ($i = 0; $i -lt 5; $i++) {
-            Enable-PnpDevice -InstanceId $p.InstanceId -Confirm:$false
-            if ((Get-PnpDevice -InstanceId $p.InstanceId).Status -eq 'OK') { break }
-            Start-Sleep -Milliseconds 800
+function Repair-DisabledPads {
+    $all = @(Get-PnpDevice -Class 'XnaComposite', 'XboxComposite', 'HIDClass' -PresentOnly |
+        Where-Object { $_.ConfigManagerErrorCode -eq 22 -and (Test-PhysicalXInputPad $_) } |
+        Sort-Object { if ($_.InstanceId -match '^HID\\') { 1 } else { 0 } })
+    foreach ($d in $all) {
+        for ($i = 0; $i -lt 4; $i++) {
+            Enable-PnpDevice -InstanceId $d.InstanceId -Confirm:$false
+            if ((Get-PnpDevice -InstanceId $d.InstanceId).Status -eq 'OK') { break }
+            Start-Sleep -Milliseconds 400
         }
     }
+}
+
+# Mode réparation seule (-RepairOnly) : rallume toute manette restée coupée sans couper celles qui marchent
+if ($args -contains '-RepairOnly') {
+    Repair-DisabledPads
+    exit 0
+}
+
+# Empêche deux exécutions simultanées de se chevaucher pendant la coupure de 4 s
+$mutex = New-Object System.Threading.Mutex($false, 'Global\KaneMode-OrdreManettes')
+$locked = $false
+try {
+    try { $locked = $mutex.WaitOne(15000) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
+    if (-not $locked) { exit 0 }
+
+    Repair-DisabledPads
+
+    $matched = @(Get-PnpDevice -Class 'XnaComposite', 'XboxComposite', 'HIDClass' -PresentOnly |
+        Where-Object { $_.Status -eq 'OK' -and (Test-PhysicalXInputPad $_) })
+    if ($matched.Count -eq 0) { exit 0 }
+
+    # Ne jamais couper à la fois un parent (ex. USB\...&MI_05 xinputhid) ET son enfant (HID\...&MI_05&IG_00),
+    # sinon l'enfant garde un drapeau Désactivé (code 22) pendant sa réénumération.
+    $matchedIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($m in $matched) { [void]$matchedIds.Add($m.InstanceId) }
+
+    $pads = @($matched | Where-Object {
+        $p = (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_Parent').Data
+        while ($p) {
+            if ($matchedIds.Contains($p)) { return $false }
+            $p = (Get-PnpDeviceProperty -InstanceId $p -KeyName 'DEVPKEY_Device_Parent').Data
+        }
+        return $true
+    })
+    if ($pads.Count -eq 0) { exit 0 }
+
+    try {
+        foreach ($p in $pads) { Disable-PnpDevice -InstanceId $p.InstanceId -Confirm:$false }
+        Start-Sleep -Seconds 4
+    }
+    finally {
+        foreach ($p in $pads) {
+            for ($i = 0; $i -lt 6; $i++) {
+                Enable-PnpDevice -InstanceId $p.InstanceId -Confirm:$false
+                if ((Get-PnpDevice -InstanceId $p.InstanceId).Status -eq 'OK') { break }
+                Start-Sleep -Milliseconds 600
+            }
+        }
+        Start-Sleep -Milliseconds 700
+        Repair-DisabledPads
+    }
+}
+finally {
+    if ($locked) { try { $mutex.ReleaseMutex() } catch {} }
+    $mutex.Dispose()
 }
 exit 0

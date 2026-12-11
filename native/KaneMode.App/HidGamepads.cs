@@ -135,6 +135,7 @@ public sealed class HidGamepads : IDisposable
     }
 
     private readonly CancellationTokenSource _stop = new();
+    private readonly AutoResetEvent _wake = new(false);
     private readonly object _lock = new();
     private readonly Dictionary<string, (int Slot, SafeFileHandle Handle)> _open = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _ignored = new(StringComparer.OrdinalIgnoreCase);
@@ -143,18 +144,22 @@ public sealed class HidGamepads : IDisposable
     {
         var t = new Thread(() =>
         {
+            var handles = new WaitHandle[] { _stop.Token.WaitHandle, _wake };
             while (!_stop.IsCancellationRequested)
             {
                 try { Scan(); } catch (Exception ex) { Log.Write("Manettes HID : " + ex.Message); }
-                // Nouvelles manettes, manettes revenues : toutes les 3 s tant qu'aucune n'est ouverte,
-                // toutes les 20 s ensuite (la recherche parcourt tous les périphériques HID)
+                // Nouvelles manettes, manettes revenues : toutes les 1,5 s tant qu'aucune n'est ouverte,
+                // toutes les 5 s ensuite, et réveil immédiat sur WM_DEVICECHANGE (WakeScan)
                 bool any;
                 lock (_lock) any = _open.Count > 0;
-                _stop.Token.WaitHandle.WaitOne(any ? 20000 : 3000);
+                WaitHandle.WaitAny(handles, any ? 5000 : 1500);
             }
         }) { IsBackground = true, Name = "Manettes HID (recherche)" };
         t.Start();
     }
+
+    /// <summary>Réveille immédiatement la recherche de manettes HID sans fermer celles déjà ouvertes (WM_DEVICECHANGE).</summary>
+    public void WakeScan() => _wake.Set();
 
     /// <summary>Déconnexion puis reconnexion de toutes les manettes (retour de KanePlay).</summary>
     public void Reconnect()
@@ -164,10 +169,12 @@ public sealed class HidGamepads : IDisposable
             // Lectures en cours interrompues, puis manettes fermées
             foreach (var (_, h) in _open.Values) { try { CancelIoEx(h, IntPtr.Zero); h.Dispose(); } catch (IOException) { } }
             _open.Clear();
+            _ignored.Clear();
             for (int i = 0; i < Max; i++) { Connected[i] = false; States[i] = default; }
         }
         Log.Write("Manettes HID : déconnexion et reconnexion");
         try { Scan(); } catch (Exception ex) { Log.Write("Manettes HID : " + ex.Message); }
+        _wake.Set();
     }
 
     private void Scan()
@@ -354,6 +361,7 @@ public sealed class HidGamepads : IDisposable
     public void Dispose()
     {
         _stop.Cancel();
+        _wake.Set();
         lock (_lock) { foreach (var (_, h) in _open.Values) { try { h.Dispose(); } catch (IOException) { } } _open.Clear(); }
     }
 

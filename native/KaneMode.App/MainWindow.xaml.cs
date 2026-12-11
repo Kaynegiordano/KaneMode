@@ -328,7 +328,17 @@ public partial class MainWindow : Window
         if (f == me) return XInputPads.Focus.Ours;
         // Autre fenêtre de KaneMode (curseur du mode souris) : c'est toujours nous
         if (f != IntPtr.Zero && Native.WindowProcessId(f) == (uint)Environment.ProcessId) return XInputPads.Focus.Ours;
-        if (_externalOpen.Active) return XInputPads.Focus.Hidden;
+        if (_externalOpen.Active)
+        {
+            // Une invite externe / UAC refermée ou un lancement annulé sans réactiver la fenêtre ne doit pas bloquer les manettes
+            if (_externalOpen.ElapsedMs > 3500 && Native.IsOrphanForeground(f) && !Native.IsMinimized(me)
+                && Native.VisibleWindows().FirstOrDefault(Native.IsAppWindow) == me)
+            {
+                _externalOpen.End();
+                return XInputPads.Focus.Orphan;
+            }
+            return XInputPads.Focus.Hidden;
+        }
         // Jeu suivi ou KanePlay qu'on met devant : c'est à eux, KaneMode n'y touche pas
         if (_game != null || _watch != null) return XInputPads.Focus.Hidden;
         // Le reste énumère les fenêtres : refait seulement quand le premier plan change, ou après 1 s
@@ -398,12 +408,39 @@ public partial class MainWindow : Window
         Post(new { type = "resume" });
     }
 
+    /// <summary>Récupération immédiate après une erreur ou une perte de focus interne de WebView2.</summary>
+    internal void RecoverPadFocus()
+    {
+        if (!_ready) return;
+        IntPtr f = Native.GetForegroundWindow();
+        if (f == Hwnd || Native.IsOrphanForeground(f))
+        {
+            _externalOpen.End();
+            if (f != Hwnd) Native.ForceForeground(Hwnd);
+            Web.Focus();
+            Post(new { type = "resume" });
+        }
+    }
+
+    private long _lastDeviceWake;
+
     /// <summary>
     /// Messages des autres programmes de KaneMode. KanePlay envoie « open	qam » ou « open	menu »
     /// (WM_COPYDATA, wParam = sa fenêtre) quand on appuie sur Start ou Select.
     /// </summary>
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        // Arrivée, réveil Bluetooth ou réactivation PnP d'une manette : détection immédiate sans attendre 20 s
+        if (msg == 0x0219 /* WM_DEVICECHANGE */ && ((int)wParam is 0x0007 /* DBT_DEVNODES_CHANGED */ or 0x8000 /* DBT_DEVICEARRIVAL */ or 0x8004 /* DBT_DEVICEREMOVECOMPLETE */))
+        {
+            long now = Environment.TickCount64;
+            if (now - _lastDeviceWake > 250)
+            {
+                _lastDeviceWake = now;
+                _pads.NotifyDeviceChange();
+                _xbox.Wake();
+            }
+        }
         // Extinction volontaire de l’écran / veille moderne : aucune impulsion ne doit le rallumer.
         if (msg == 0x0218 /* WM_POWERBROADCAST */ && wParam == (IntPtr)0x8013 /* PBT_POWERSETTINGCHANGE */)
         {
@@ -891,6 +928,10 @@ public partial class MainWindow : Window
                 }
                 case "stay":
                     _returnTo = IntPtr.Zero; // l'utilisateur est allé ailleurs dans KaneMode
+                    break;
+                case "refocus":
+                    // WebView2 a perdu le focus interne de Chromium alors que l'app envoie des entrées manette
+                    if (Native.GetForegroundWindow() == Hwnd) Web.Focus();
                     break;
                 case "log":
                     // Diagnostic de l'interface (ex. source de la manette), dans kanemode.log
