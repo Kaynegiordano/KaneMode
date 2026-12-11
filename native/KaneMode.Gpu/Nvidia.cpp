@@ -71,6 +71,8 @@ namespace
 
     // Limite d'images : 20 à 1000 i/s dans le panneau NVIDIA
     constexpr int FPS_MIN = 20, FPS_MAX = 1000;
+    // NVIDIA Smooth Motion (génération d'images pilote, RTX 40/50 · pilote 571.86+)
+    constexpr NvU32 SMOOTH_MOTION_ID = 0xB0D384C0u;
 
     // ------------------------------------------------------------------ mesures (NVML)
     typedef int nvmlReturn;
@@ -137,6 +139,11 @@ std::string tool::State()
     NvU32 vs = d.Get(VSYNCMODE_ID, VSYNCMODE_PASSIVE);
     int v = vs == VSYNCMODE_PASSIVE ? 0 : vs == VSYNCMODE_FORCEON ? 1 : vs == VSYNCMODE_FORCEOFF ? 2 : 3;
     o << ",\"vsync\":{\"value\":" << v << "}";
+    // NVIDIA Smooth Motion (équivalent pilote d'AFMF sur RTX 40/50) et mise à l'échelle qualité (NIS)
+    NvU32 sm = d.Get(SMOOTH_MOTION_ID, 0);
+    NvU32 nis = d.Get(NV_QUALITY_UPSCALING_ID, 0);
+    o << ",\"smooth\":{\"on\":" << Bool(sm == 1) << "}";
+    o << ",\"nis\":{\"on\":" << Bool(nis == 1) << "}";
     o << ",\"rsr\":null,\"afmf\":null,\"ris\":null}";
     return o.str();
 }
@@ -175,6 +182,12 @@ void tool::Set(std::string const& what, int value)
         if (value == 1) d.Put(VSYNCMODE_ID, VSYNCMODE_FORCEON, "synchronisation verticale");
         else if (value == 2) d.Put(VSYNCMODE_ID, VSYNCMODE_FORCEOFF, "synchronisation verticale");
         else d.Reset(VSYNCMODE_ID, "synchronisation verticale");
+    } else if (what == "smooth") {
+        if (value) d.Put(SMOOTH_MOTION_ID, 1, "Smooth Motion");
+        else d.Reset(SMOOTH_MOTION_ID, "Smooth Motion");
+    } else if (what == "nis") {
+        if (value) d.Put(NV_QUALITY_UPSCALING_ID, 1, "mise à l'échelle NVIDIA");
+        else d.Reset(NV_QUALITY_UPSCALING_ID, "mise à l'échelle NVIDIA");
     } else {
         throw std::runtime_error("Fonction NVIDIA inconnue : " + what);
     }

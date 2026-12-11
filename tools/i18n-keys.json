@@ -669,6 +669,9 @@
  "Acheter ou activer Atmos": [
   "ui/js/dolby-settings.js"
  ],
+ "Actif dans ce jeu via {proxy} · touche Inser en jeu pour ouvrir le menu OptiScaler.": [
+  "ui/js/pages/game.js"
+ ],
  "Action": [
   "ui/js/pages/search.js"
  ],
@@ -681,7 +684,13 @@
  "Action Dolby inconnue": [
   "host/lib/dolby.js"
  ],
+ "Activable jeu par jeu depuis la fiche du jeu → Performance du jeu (AMD & NVIDIA) · A pour mettre à jour": [
+  "ui/js/pages/settings.js"
+ ],
  "Activation automatique du mode Xbox": [
+  "ui/js/pages/settings.js"
+ ],
+ "Activation du Boost IPS Pilote…": [
   "ui/js/pages/settings.js"
  ],
  "activé": [
@@ -692,6 +701,9 @@
   "ui/js/widget.js"
  ],
  "Active : les jeux voient une manette Xbox (joueur {n})": [
+  "ui/js/pages/settings.js"
+ ],
+ "Active la génération d’images pilote NVIDIA Smooth Motion, la faible latence et la mise à l’échelle": [
   "ui/js/pages/settings.js"
  ],
  "Activer les sons": [
@@ -1033,6 +1045,9 @@
  "Aucun mod reconnu : il faut un dossier exefs, romfs ou cheats": [
   "host/lib/emu-mods.js"
  ],
+ "Aucun paquet Windows compatible trouvé pour {a} ({b})": [
+  "host/lib/upscalers.js"
+ ],
  "Aucun programme (.exe, .lnk, .bat, .url) dans ce dossier.": [
   "ui/js/pages/add.js"
  ],
@@ -1272,6 +1287,23 @@
  "Boost court (quelques secondes)": [
   "ui/js/qam.js"
  ],
+ "Boost IPS Pilote": [
+  "ui/js/qam.js",
+  "ui/js/widget.js"
+ ],
+ "Boost IPS Pilote ({gpu})": [
+  "ui/js/pages/settings.js"
+ ],
+ "Boost IPS Pilote activé": [
+  "ui/js/pages/settings.js",
+  "ui/js/qam.js",
+  "ui/js/widget.js"
+ ],
+ "Boost IPS Pilote désactivé": [
+  "ui/js/pages/settings.js",
+  "ui/js/qam.js",
+  "ui/js/widget.js"
+ ],
  "Boutique": [
   "ui/js/pages/game.js"
  ],
@@ -1464,6 +1496,9 @@
  ],
  "Choisissez un mode : il règle Windows, le processeur et le profil de la console": [
   "ui/js/qam.js"
+ ],
+ "Choisissez un profil pour maximiser les IPS avec moins de vraies images (AMD ROG Ally X & NVIDIA). Réversible en un clic.": [
+  "ui/js/pages/game.js"
  ],
  "Choisissez une archive .zip, .7z ou .rar": [
   "host/lib/emu-store.js"
@@ -1807,6 +1842,9 @@
  "Délai dépassé": [
   "host/lib/emu-store.js"
  ],
+ "Délai réseau dépassé": [
+  "host/lib/upscalers.js"
+ ],
  "Démarrage": [
   "ui/js/pages/settings.js"
  ],
@@ -1875,6 +1913,9 @@
  "Derrière les menus": [
   "ui/js/pages/settings.js"
  ],
+ "Désactivation du Boost IPS Pilote…": [
+  "ui/js/pages/settings.js"
+ ],
  "désactivé": [
   "ui/js/widget.js"
  ],
@@ -1894,6 +1935,9 @@
  ],
  "Désactivées : les nouveaux jeux, ajouts et mises à jour ne sont plus notés ici": [
   "ui/js/statusbar.js"
+ ],
+ "Désactiver et nettoyer les fichiers": [
+  "ui/js/pages/game.js"
  ],
  "Désinstaller (via Steam)": [
   "ui/js/pages/game.js"
@@ -1943,6 +1987,12 @@
  ],
  "Dossier des mods ouvert sur le bureau": [
   "ui/js/pages/emulation.js"
+ ],
+ "Dossier du jeu introuvable (jeu non installé ou jeu streamé).": [
+  "host/lib/upscalers.js"
+ ],
+ "Dossier exécutable introuvable pour ce jeu": [
+  "ui/js/pages/game.js"
  ],
  "Dossier inaccessible": [
   "host/server.js",
@@ -2071,6 +2121,9 @@
  "Empreinte SHA-256 incorrecte : fichier rejeté": [
   "host/lib/update.js"
  ],
+ "Empreinte SHA-256 invalide pour {a} : archive rejetée.": [
+  "host/lib/upscalers.js"
+ ],
  "Émulateur": [
   "ui/js/pages/emulation.js",
   "ui/js/pages/game.js"
@@ -2183,6 +2236,9 @@
   "ui/js/qam.js",
   "ui/js/statusbar.js"
  ],
+ "Équilibré + Frame Gen (59 %)": [
+  "ui/js/pages/game.js"
+ ],
  "Erreur : {a}": [
   "ui/js/pages/settings.js"
  ],
@@ -2231,6 +2287,12 @@
  ],
  "expérimental": [
   "ui/js/pages/emulation.js"
+ ],
+ "Extraction 7-Zip échouée : {a}": [
+  "host/lib/upscalers.js"
+ ],
+ "Extraction impossible ({a}). Installez 7-Zip ou utilisez Windows 11.": [
+  "host/lib/upscalers.js"
  ],
  "Faible latence": [
   "ui/js/monitor.js",
@@ -2380,6 +2442,9 @@
  "Game Bar": [
   "ui/js/pages/settings.js"
  ],
+ "Génération d’images NVIDIA": [
+  "ui/js/widget.js"
+ ],
  "Genre": [
   "ui/js/pages/emulation.js"
  ],
@@ -2421,6 +2486,9 @@
  ],
  "Gratuit bientôt": [
   "ui/js/deals.js"
+ ],
+ "Gratuit et open-source (GitHub officiel) : injecte FSR 3.1 / XeSS + Frame Gen dans vos jeux PC": [
+  "ui/js/pages/settings.js"
  ],
  "Guide": [
   "ui/js/pages/settings.js"
@@ -2479,6 +2547,9 @@
  ],
  "Icône": [
   "ui/js/pages/artpicker.js"
+ ],
+ "Idéal sur ROG Ally X : met à l’échelle en plein écran et double les IPS sans surcharge IA lourde": [
+  "ui/js/pages/settings.js"
  ],
  "Identifiant d’application Windows invalide": [
   "host/lib/launch.js"
@@ -2569,6 +2640,9 @@
  ],
  "Impossible de lancer cette boutique": [
   "ui/js/pages/game.js"
+ ],
+ "Impossible de lire l’état graphique pour le moment.": [
+  "ui/js/pages/settings.js"
  ],
  "Inchangé": [
   "ui/js/pages/settings.js"
@@ -2668,6 +2742,7 @@
   "ui/js/pages/emulation.js"
  ],
  "Installer": [
+  "ui/js/pages/game.js",
   "ui/js/pages/settings.js"
  ],
  "INSTALLER": [
@@ -2700,8 +2775,20 @@
  "Installer les pilotes de manette…": [
   "ui/js/pages/settings.js"
  ],
+ "Installer Magpie (remplaçant libre de Lossless Scaling)": [
+  "ui/js/pages/settings.js"
+ ],
  "Installer maintenant": [
   "ui/js/pages/emulation.js"
+ ],
+ "Installer OptiScaler ?": [
+  "ui/js/pages/game.js"
+ ],
+ "Installer OptiScaler (FSR 3.1 & Frame Gen par jeu)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Installer Veyra-NRVideo (pack {pack} officiel)": [
+  "ui/js/pages/settings.js"
  ],
  "Installés": [
   "ui/js/pages/library.js"
@@ -2770,6 +2857,9 @@
   "ui/js/widget.js"
  ],
  "Jeu inconnu": [
+  "host/server.js"
+ ],
+ "Jeu introuvable": [
   "host/server.js"
  ],
  "Jeu introuvable sur ce PC": [
@@ -2947,6 +3037,9 @@
  ],
  "Lancement des jeux": [
   "ui/js/pages/settings.js"
+ ],
+ "Lancement non pris en charge pour {a}": [
+  "host/lib/upscalers.js"
  ],
  "Lancements": [
   "ui/js/pages/game.js"
@@ -3195,6 +3288,18 @@
  "luminosité volume wifi bluetooth mode nuit performance batterie": [
   "ui/js/pages/search.js"
  ],
+ "Magpie (Upscaling)": [
+  "ui/js/widget.js"
+ ],
+ "Magpie installé et disponible dans le widget Game Bar": [
+  "ui/js/pages/settings.js"
+ ],
+ "Magpie n’est pas encore installé.": [
+  "host/lib/upscalers.js"
+ ],
+ "Magpie prêt · Win + Maj + A sur le jeu": [
+  "ui/js/widget.js"
+ ],
  "Maintenez Start/Options 1 s. Dans KaneMode : stick gauche et boutons pour naviguer, stick droit pour le curseur. Dans les autres fenêtres : sticks pour le curseur, A/Croix pour cliquer, Y/Triangle pour le clic droit, B/Rond pour revenir en arrière, X/Carré maintenu avec le stick pour défiler, LB/L1 pour le clic du milieu, RB/R1 pour avancer, croix pour défiler par crans.": [
   "ui/js/pages/settings.js"
  ],
@@ -3294,6 +3399,12 @@
  "Mettre à jour le complément": [
   "ui/js/pages/settings.js"
  ],
+ "Mettre à jour Magpie": [
+  "ui/js/pages/settings.js"
+ ],
+ "Mettre à jour Veyra-NRVideo ({pack})": [
+  "ui/js/pages/settings.js"
+ ],
  "Mettre à l’échelle": [
   "ui/js/widget.js"
  ],
@@ -3329,6 +3440,18 @@
   "host/server.js"
  ],
  "Mise à l’échelle : Lossless Scaling": [
+  "ui/js/widget.js"
+ ],
+ "Mise à l’échelle (OptiScaler FSR / FG)…": [
+  "ui/js/pages/game.js"
+ ],
+ "Mise à l’échelle (OptiScaler)…": [
+  "ui/js/pages/game.js"
+ ],
+ "Mise à l’échelle & Boost IPS": [
+  "ui/js/pages/settings.js"
+ ],
+ "Mise à l’échelle NVIDIA": [
   "ui/js/widget.js"
  ],
  "Mise en veille dans {secondsLeft} s · appuyez sur un bouton pour l’annuler": [
@@ -3646,6 +3769,30 @@
  "Options d’alimentation de Windows": [
   "ui/js/pages/settings.js"
  ],
+ "OptiScaler · {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "OptiScaler activé ({proxy}) · menu : Inser": [
+  "ui/js/pages/game.js"
+ ],
+ "OptiScaler est gratuit et open-source (GitHub officiel). Il permet d’injecter FSR 3.1 et la génération d’images jeu par jeu sur AMD et NVIDIA.": [
+  "ui/js/pages/game.js"
+ ],
+ "OptiScaler installé": [
+  "ui/js/pages/game.js"
+ ],
+ "OptiScaler installé · activez-le depuis la fiche de chaque jeu": [
+  "ui/js/pages/settings.js"
+ ],
+ "OptiScaler installé ({v})": [
+  "ui/js/pages/settings.js"
+ ],
+ "OptiScaler n’est pas encore installé. Installez-le dans Paramètres → Son et image.": [
+  "host/lib/upscalers.js"
+ ],
+ "OptiScaler retiré de {name}": [
+  "ui/js/pages/game.js"
+ ],
  "Orage": [
   "ui/js/statusbar.js"
  ],
@@ -3661,6 +3808,12 @@
  "Outil {a} absent de cette version": [
   "host/lib/gpuctl.js"
  ],
+ "Outil inconnu : {a}": [
+  "host/lib/upscalers.js"
+ ],
+ "Outils indisponibles": [
+  "ui/js/pages/settings.js"
+ ],
  "Outils ou matériel non détecté sur cette console : voir le site officiel": [
   "ui/js/pages/settings.js"
  ],
@@ -3668,7 +3821,8 @@
   "ui/js/widgets.js"
  ],
  "Ouvert": [
-  "ui/js/statusbar.js"
+  "ui/js/statusbar.js",
+  "ui/js/widget.js"
  ],
  "Ouverture dans {label}…": [
   "ui/js/deals.js"
@@ -3691,8 +3845,14 @@
  "Ouverture de Lossless Scaling…": [
   "ui/js/widget.js"
  ],
+ "Ouverture de Magpie…": [
+  "ui/js/pages/settings.js"
+ ],
  "Ouverture de Steam…": [
   "ui/js/pages/game.js"
+ ],
+ "Ouverture de Veyra-NRVideo…": [
+  "ui/js/pages/settings.js"
  ],
  "Ouverture des Paramètres Windows…": [
   "ui/js/pages/settings.js",
@@ -3757,6 +3917,12 @@
   "ui/js/pages/settings.js"
  ],
  "Ouvrir les réglages du mode Xbox": [
+  "ui/js/pages/settings.js"
+ ],
+ "Ouvrir Magpie ({v})": [
+  "ui/js/pages/settings.js"
+ ],
+ "Ouvrir Veyra-NRVideo ({v} · {pack})": [
   "ui/js/pages/settings.js"
  ],
  "Ouvrir Windows Update": [
@@ -3899,6 +4065,9 @@
   "ui/js/qam.js",
   "ui/js/statusbar.js",
   "ui/js/widget.js"
+ ],
+ "Performance + Frame Gen (recommandé portable · 50 %)": [
+  "ui/js/pages/game.js"
  ],
  "Performance du jeu": [
   "ui/js/pages/game.js"
@@ -4165,6 +4334,9 @@
  "Qualité de l’image": [
   "ui/js/pages/emulation.js"
  ],
+ "Qualité sans Frame Gen (67 %)": [
+  "ui/js/pages/game.js"
+ ],
  "Quand l’animation de démarrage est désactivée": [
   "ui/js/pages/settings.js"
  ],
@@ -4222,6 +4394,9 @@
  ],
  "Récents": [
   "ui/js/pages/emulation.js"
+ ],
+ "Récepteur streaming PC (Moonlight/Sunshine), PS5, Xbox et vidéos avec Super Resolution & VFG temps réel": [
+  "ui/js/pages/settings.js"
  ],
  "Recharge KaneMode sans quitter": [
   "ui/js/pages/settings.js"
@@ -4384,6 +4559,12 @@
  ],
  "Relire les sorties audio et l’installation de Dolby Access": [
   "ui/js/dolby-settings.js"
+ ],
+ "Remplaçant libre de Lossless Scaling": [
+  "ui/js/widget.js"
+ ],
+ "Remplaçant libre de Lossless Scaling (FSR 1, NIS, SGSR) · Win + Maj + A sur une fenêtre de jeu": [
+  "ui/js/pages/settings.js"
  ],
  "Remplacer par une autre archive…": [
   "ui/js/pages/emulation.js"
@@ -4650,6 +4831,9 @@
  "Seule l’app native peut devenir l’application d’accueil : native\\build.ps1 -Register": [
   "ui/js/pages/settings.js"
  ],
+ "SHA256SUMS.txt introuvable sur la release officielle Veyra : installation annulée par sécurité.": [
+  "host/lib/upscalers.js"
+ ],
  "Silencieux": [
   "ui/js/pages/settings.js",
   "ui/js/qam.js"
@@ -4662,6 +4846,9 @@
  ],
  "site du fabricant injoignable": [
   "ui/js/pages/settings.js"
+ ],
+ "Smooth Motion": [
+  "ui/js/widget.js"
  ],
  "Sobre": [
   "ui/js/personalization-settings.js"
@@ -4908,23 +5095,39 @@
  "Taille des jaquettes": [
   "ui/js/pages/settings.js"
  ],
+ "Téléchargement d’OptiScaler depuis GitHub…": [
+  "ui/js/pages/settings.js"
+ ],
+ "Téléchargement d’OptiScaler…": [
+  "ui/js/pages/game.js"
+ ],
  "Téléchargement de {name}… {p} %": [
   "ui/js/pages/emulation.js"
  ],
  "Téléchargement de la version {a}… {pct} %": [
   "ui/js/pages/settings.js"
  ],
+ "Téléchargement de Magpie depuis GitHub…": [
+  "ui/js/pages/settings.js"
+ ],
  "Téléchargement déjà en cours": [
   "host/lib/update.js"
  ],
+ "Téléchargement depuis GitHub officiel Likely7/Veyra-NRVideo avec vérification SHA-256 stricte · idéal pour le streaming et la vidéo IA": [
+  "ui/js/pages/settings.js"
+ ],
  "Téléchargement du visuel…": [
   "ui/js/pages/artpicker.js"
+ ],
+ "Téléchargement et vérification SHA-256 de Veyra ({pack})…": [
+  "ui/js/pages/settings.js"
  ],
  "Téléchargement impossible ({a}) : réessayez dans quelques minutes": [
   "host/lib/update.js"
  ],
  "Téléchargement refusé (HTTP {a})": [
-  "host/lib/emu-store.js"
+  "host/lib/emu-store.js",
+  "host/lib/upscalers.js"
  ],
  "Télécharger la version {a}": [
   "ui/js/pages/settings.js"
@@ -5019,6 +5222,9 @@
   "ui/js/pages/emulation.js",
   "ui/js/pages/library.js"
  ],
+ "Toutes les DLL proxy habituelles existent déjà dans ce jeu.": [
+  "host/lib/upscalers.js"
+ ],
  "Toutes les versions, notes de version et manuels": [
   "ui/js/pages/settings.js"
  ],
@@ -5067,6 +5273,9 @@
  "Ubisoft": [
   "ui/js/core.js"
  ],
+ "Ultra Performance + Frame Gen (max IPS · 33 %)": [
+  "ui/js/pages/game.js"
+ ],
  "Un .exe, un raccourci ou un script, n’importe où sur vos disques : jeux DRM-free, émulateurs, outils…": [
   "ui/js/pages/add.js"
  ],
@@ -5111,6 +5320,9 @@
   "ui/js/pages/emulation.js"
  ],
  "Uni": [
+  "ui/js/pages/settings.js"
+ ],
+ "Upscaling plein écran ultra-léger sur ROG Ally X et PC (AMD & NVIDIA) · GitHub officiel Blinue/Magpie": [
   "ui/js/pages/settings.js"
  ],
  "Utilisée ({a}) · passe par l’API officielle · A pour la remplacer": [
@@ -5198,6 +5410,15 @@
  ],
  "version du {day}": [
   "ui/js/pages/settings.js"
+ ],
+ "Veyra-NRVideo (Streaming & Super Resolution IA)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Veyra-NRVideo installé et vérifié": [
+  "ui/js/pages/settings.js"
+ ],
+ "Veyra-NRVideo n’est pas encore installé.": [
+  "host/lib/upscalers.js"
  ],
  "Vidéo de démarrage enregistrée": [
   "ui/js/pages/settings.js"
@@ -5303,6 +5524,9 @@
  ],
  "Wi-Fi désactivé": [
   "ui/js/statusbar.js"
+ ],
+ "Win + Maj + A sur la fenêtre du jeu": [
+  "ui/js/widget.js"
  ],
  "Windows : économie d’énergie": [
   "ui/js/qam.js"

@@ -31,7 +31,7 @@ export function qamOrder() {
 
 export const VENDOR_LABELS = { silent: t('Silencieux'), quiet: t('Silencieux'), balanced: t('Équilibré'), performance: t('Performance'), turbo: t('Turbo') };
 
-let sys = null;
+let sys = null, gfx = null;
 async function send(cmd, value, extra = {}) {
   try { return await api.post('/api/sys', { cmd, value, ...extra }); }
   catch (e) { toast(e.message, { error: true }); throw e; }
@@ -270,6 +270,15 @@ const BUILD = {
       }, 'overlay'),
       overlayNote);
     const details = el('div', 'toggles');
+    if (gfx && gfx.available && (gfx.vendor === 'amd' || gfx.vendor === 'nvidia')) {
+      const boostOn = gfx.vendor === 'amd' ? !!(gfx.rsr?.on || gfx.afmf?.on) : !!(gfx.smooth?.on || gfx.nis?.on);
+      details.append(toggle('i-bolt', t('Boost IPS Pilote'), boostOn, async on => {
+        try {
+          gfx = await api.post('/api/graphics/boost', { on });
+          toast(on ? t('Boost IPS Pilote activé') : t('Boost IPS Pilote désactivé'));
+        } catch (e) { toast(e.message, { error: true }); throw e; }
+      }, 'gfx-boost'));
+    }
     details.append(toggle('i-gear', t('Réglages détaillés'), settings.qamPerfDetails !== false, on => { settings.qamPerfDetails = on; saveSettings(); renderQam('perf-details', false); }, 'perf-details'));
     kids.push(details);
     if (settings.qamPerfDetails === false) return section('perf', t('Performance'), ...kids);
@@ -411,7 +420,10 @@ function buildRail(order) {
 }
 
 /** Lecture de l'état du système en avance : l'accès rapide s'ouvre directement complet, sans saut. */
-export const prefetchQam = () => api.get('/api/sys').then(v => { sys = v; }).catch(() => {});
+export const prefetchQam = () => Promise.all([
+  api.get('/api/sys').then(v => { sys = v; }).catch(() => {}),
+  api.get('/api/graphics').then(v => { gfx = v; }).catch(() => {}),
+]);
 
 /** Dessine l'accès rapide ; les réglages du système arrivent juste après (sans bloquer l'ouverture). */
 export async function renderQam(focusKey, reload = true) {
@@ -431,7 +443,10 @@ export async function renderQam(focusKey, reload = true) {
   draw(focusKey);
   if (!reload) return;
   try {
-    sys = await api.get('/api/sys');
+    [sys, gfx] = await Promise.all([
+      api.get('/api/sys'),
+      api.get('/api/graphics').catch(() => gfx),
+    ]);
     const f = $('#qam .focused');
     const keep = f ? f.dataset.key : focusKey;
     draw(keep);

@@ -14,7 +14,7 @@ const ROOT = path.join(__dirname, '..', '..');
 // Outil de chaque fabricant : app\tools dans le paquet ; en développement, la sortie des scripts de build
 const TOOLS = {
   nvidia: { pci: '10DE', label: 'NVIDIA', exe: 'kanemode-nvidia.exe', dev: ['native', 'KaneMode.Gpu', 'obj', 'gpu'],
-    features: ['fps', 'antilag', 'vsync'] },
+    features: ['fps', 'antilag', 'vsync', 'smooth', 'nis'] },
   amd: { pci: '1002', label: 'AMD', exe: 'kanemode-amd.exe', dev: ['native', 'KaneMode.Amd', 'obj', 'amd'],
     features: ['fps', 'rsr', 'rsrsharp', 'afmf', 'antilag', 'ris', 'rissharp'] },
   intel: { pci: '8086', label: 'Intel', exe: 'kanemode-intel.exe', dev: ['native', 'KaneMode.Gpu', 'obj', 'gpu'],
@@ -138,8 +138,32 @@ function create({ vendors = async () => null } = {}) {
     return t.call('live');
   }
 
+  /**
+   * Préréglage 1 clic « Boost IPS Pilote » :
+   *  - AMD (ROG Ally X, Radeon) : RSR + AFMF + Anti-Lag
+   *  - NVIDIA (RTX 40/50)       : Smooth Motion + Faible latence + Mise à l'échelle qualité
+   */
+  async function boost(enable) {
+    const on = !!enable;
+    const t = await pick();
+    if (!t) throw new Error(reason);
+    const plan = t.id === 'amd'
+      ? ['rsr', 'afmf', 'antilag']
+      : t.id === 'nvidia'
+        ? ['smooth', 'antilag', 'nis']
+        : ['antilag'];
+    const applied = [], errors = [];
+    for (const f of plan) {
+      if (!TOOLS[t.id].features.includes(f)) continue;
+      try { await set(f, on ? 1 : 0); applied.push(f); }
+      catch (e) { errors.push(`${f}: ${e.message}`); }
+    }
+    const st = await state(true);
+    return { ...st, boostOn: on, applied, errors };
+  }
+
   const stop = () => ORDER.forEach(id => tools[id].stop());
-  return { state, set, live, stop };
+  return { state, set, boost, live, stop };
 }
 
 module.exports = { create, TOOLS };

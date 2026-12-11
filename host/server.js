@@ -40,6 +40,7 @@ const sunshineGamesLib = require('./lib/sunshine-games');
 const logs = require('./lib/logs');
 const framePacing = require('./lib/frame-pacing');
 const steamAchievements = require('./lib/steam-achievements');
+const upscalersLib = require('./lib/upscalers');
 
 const PORT = +process.env.PORT || 5173;
 const ROOT = path.join(__dirname, '..');
@@ -388,6 +389,19 @@ const weather = weatherLib.create({ read: config, write: c => writeJson(FILES.co
 const deals = dealsLib.create(DATA, { lang: () => config().lang || 'fr' }); // bons plans des boutiques (GET /api/deals)
 // Réglages graphiques du pilote : outil du fabricant de la carte (voir lib/gpuctl.js)
 const gfx = gpuctl.create({ vendors: async () => { const d = await device.info(); return d && d.ok ? (d.gpus || []).map(g => String(g.vendor || '').toUpperCase()) : null; } });
+// OptiScaler par jeu (FSR 3.1 / FG), Magpie (remplaçant libre de Lossless Scaling) et Veyra (streaming IA)
+const upscalers = upscalersLib.create({
+  dataDir: DATA,
+  getVendor: async () => {
+    const st = await gfx.state().catch(() => null);
+    if (st && st.available && st.vendor) return st.vendor;
+    const d = await device.info().catch(() => null);
+    const gpus = (d && d.gpus) || [];
+    if (gpus.some(g => String(g.vendor || '').toUpperCase() === '10DE')) return 'nvidia';
+    if (gpus.some(g => String(g.vendor || '').toUpperCase() === '1002')) return 'amd';
+    return 'amd';
+  },
+});
 const hudLive = { t: 0, p: null }; // mesures des widgets Game Bar (GET /api/hud/live)
 /** Processeur, batterie et GPU en une fois, partagés par les widgets et la surimpression (0,7 s). */
 function hudSample() {
@@ -2009,7 +2023,14 @@ const routes = {
         (err, out) => resolve(!err && /LosslessScaling\.exe/i.test(out))));
     }
     const running = ls ? await losslessCheck.p : false;
-    json(res, 200, { version, accent: config().accent || null, lang: config().lang || null, lossless: ls || running ? { installed: !!ls, running, id: ls ? ls.id : null } : null });
+    const up = await upscalers.status().catch(() => null);
+    json(res, 200, {
+      version,
+      accent: config().accent || null,
+      lang: config().lang || null,
+      lossless: ls || running ? { installed: !!ls, running, id: ls ? ls.id : null } : null,
+      magpie: up && up.magpie && up.magpie.installed ? { installed: true, running: up.magpie.running, version: up.magpie.version } : null,
+    });
   },
   // Retour sur KaneMode (après un jeu, Steam, le bureau) : nouvelle analyse, au plus une par minute
   'POST /api/library/refresh': (req, res) => {
@@ -2400,6 +2421,45 @@ const routes = {
         return json(res, 200, withFps(await applyFpsScope()));
       }
       json(res, 200, withFps(await gfx.set(feature, b.value)));
+    } catch (e) { json(res, 400, { error: e.message }); }
+  },
+  // Boost IPS Pilote 1 clic : AMD (RSR + AFMF + Anti-Lag) ou NVIDIA (Smooth Motion + Faible latence + NIS)
+  'POST /api/graphics/boost': async (req, res) => {
+    const b = await readBody(req);
+    try { json(res, 200, withFps(await gfx.boost(!!b.on))); }
+    catch (e) { json(res, 400, { error: e.message }); }
+  },
+  // Mise à l'échelle & Streaming IA : OptiScaler (par jeu), Magpie (fenêtre plein écran), Veyra-NRVideo (streaming)
+  'GET /api/upscalers': async (req, res) => {
+    try {
+      const [up, st] = await Promise.all([upscalers.status(), gfx.state().catch(() => ({ available: false }))]);
+      json(res, 200, { ...up, graphics: withFps(st) });
+    } catch (e) { json(res, 500, { error: e.message }); }
+  },
+  'POST /api/upscalers/install': async (req, res) => {
+    const b = await readBody(req);
+    try { json(res, 200, await upscalers.install(String(b.tool || ''))); }
+    catch (e) { json(res, 400, { error: e.message }); }
+  },
+  'POST /api/upscalers/launch': async (req, res) => {
+    const b = await readBody(req);
+    try { json(res, 200, await upscalers.launch(String(b.tool || ''), { url: String(b.url || '') })); }
+    catch (e) { json(res, 400, { error: e.message }); }
+  },
+  'GET /api/upscalers/game': (req, res, q) => {
+    const g = allEntries(false).byId.get(q.get('id') || '');
+    if (!g) return json(res, 404, { error: 'Jeu introuvable' });
+    json(res, 200, upscalers.gameStatus(g));
+  },
+  'POST /api/upscalers/game': async (req, res) => {
+    const b = await readBody(req);
+    const g = allEntries(false).byId.get(String(b.id || ''));
+    if (!g) return json(res, 404, { error: 'Jeu introuvable' });
+    try {
+      const st = b.action === 'disable'
+        ? upscalers.disableForGame(g)
+        : await upscalers.enableForGame(g, { preset: String(b.preset || 'performance'), fg: b.fg !== false });
+      json(res, 200, st);
     } catch (e) { json(res, 400, { error: e.message }); }
   },
   'GET /api/power/profiles': (req, res) => json(res, 200, powerProfiles()),

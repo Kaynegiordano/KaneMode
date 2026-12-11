@@ -35,7 +35,7 @@ export const SECTIONS = [
   ['stream', 'i-stream', t('Streaming'), ['stream']],
   ['look', 'i-palette', t('Apparence'), ['look', 'ambience', 'profiles', 'immersive', 'boot']],
   ['home', 'i-home', t('Accueil'), ['homeperso', 'deals']],
-  ['media', 'i-volume', t('Son et image'), ['sounds', 'dolby', 'hdr']],
+  ['media', 'i-volume', t('Son et image'), ['sounds', 'dolby', 'hdr', 'upscaling']],
   ['pad', 'i-gamepad', t('Manette'), ['pad', 'qam']],
   ['energy', 'i-power', t('Énergie'), ['energy', 'power']],
   ['access', 'i-info', t('Accessibilité'), ['access']],
@@ -171,6 +171,31 @@ function restore(box, snap, focus, fallback = []) {
   const want = [focus, snap.key, ...fallback].find(k => k && box.querySelector(`[data-key="${CSS.escape(k)}"]`));
   if ((focus || snap.key) && want) focusIn(box, want);
   else if (focus || snap.key) focusIn(box);
+}
+
+async function veyraStreamBlock(s) {
+  h2(s, 'i-bolt', t('Veyra-NRVideo (Streaming & Super Resolution IA)'));
+  const st = await api.get('/api/upscalers').catch(() => null);
+  const v = st && st.veyra ? st.veyra : { installed: false, gpuPack: 'AMD' };
+  const pack = v.gpuPack || (st && st.vendor === 'nvidia' ? 'NVIDIA' : 'AMD');
+  if (v.installed) {
+    actionRow(s, 'i-play', t('Ouvrir Veyra-NRVideo ({v} · {pack})', { v: esc(v.version || 'installé'), pack: esc(pack) }),
+      t('Récepteur streaming PC (Moonlight/Sunshine), PS5, Xbox et vidéos avec Super Resolution & VFG temps réel'),
+      async () => {
+        try { await api.post('/api/upscalers/launch', { tool: 'veyra' }); toast(t('Ouverture de Veyra-NRVideo…')); }
+        catch (e) { toast(e.message, { error: true }); }
+      }, 'veyra-launch');
+  }
+  actionRow(s, 'i-download2',
+    v.installed ? t('Mettre à jour Veyra-NRVideo ({pack})', { pack: esc(pack) }) : t('Installer Veyra-NRVideo (pack {pack} officiel)', { pack: esc(pack) }),
+    t('Téléchargement depuis GitHub officiel Likely7/Veyra-NRVideo avec vérification SHA-256 stricte · idéal pour le streaming et la vidéo IA'),
+    async () => {
+      busy(t('Téléchargement et vérification SHA-256 de Veyra ({pack})…', { pack }));
+      try { await api.post('/api/upscalers/install', { tool: 'veyra' }); toast(t('Veyra-NRVideo installé et vérifié')); }
+      catch (e) { toast(e.message, { error: true }); }
+      busy(null);
+      rerender('veyra-install');
+    }, 'veyra-install');
 }
 
 // ---------- Console qui streame : jeux de ses PC à mettre dans la bibliothèque, avec leur jaquette
@@ -627,8 +652,71 @@ const BUILDERS = {
     s.append(el('div', 'notice', t('Les jeux de vos PC se choisissent dans le streaming, qui prend les couleurs de KaneMode (accent compris). Pendant un jeu, <b>Select + Start</b> maintenus 5 secondes quittent un jeu d’émulation, comme sur le PC ; <b>LB + RB + Select + Start</b> ouvre le menu du streaming ; <b>LB + RB + Select + Y</b> maintenus 5 secondes quittent la session et ferment le jeu sur le PC ; <b>Déconnecter</b>, dans le menu, le laisse ouvert pour le reprendre. Sur l’accueil du streaming, <b>B</b> revient à KaneMode.')));
     s.append(el('div', 'notice', t('<b>Bureau à distance</b> : dans le streaming, le profil <b>Bureau</b> donne un texte net, la souris du bureau et 60 i/s. <b>Réglages → Système → Mise à l’échelle du PC hôte</b> passe l’écran du PC à 150 % (par exemple) pendant la session, puis le remet comme avant. Il faut le <b>complément PC hôte</b> sur le PC qui diffuse : il s’installe ci-dessous quand KaneMode est aussi sur ce PC.')));
     await streamShortcutsBlock(s);
+    await veyraStreamBlock(s);
     sunshineGamesBlock(s);
     hostScaleBlock(s);
+  },
+  async upscaling(s) {
+    h2(s, 'i-bolt', t('Mise à l’échelle & Boost IPS'));
+    const st = await api.get('/api/upscalers').catch(() => null);
+    if (!st) { infoRow(s, t('Outils indisponibles'), t('Impossible de lire l’état graphique pour le moment.')); return; }
+    const g = st.graphics || {};
+    const isAmd = (g.vendor || st.vendor) === 'amd';
+    const isNv = (g.vendor || st.vendor) === 'nvidia';
+    if (g.available && (isAmd || isNv)) {
+      const boostOn = isAmd ? !!(g.rsr?.on || g.afmf?.on) : !!(g.smooth?.on || g.nis?.on);
+      s.append(switchRow({
+        key: 'driver-boost',
+        title: t('Boost IPS Pilote ({gpu})', { gpu: isAmd ? 'AMD : RSR + AFMF + Anti-Lag' : 'NVIDIA : Smooth Motion + Faible latence' }),
+        desc: isAmd
+          ? t('Idéal sur ROG Ally X : met à l’échelle en plein écran et double les IPS sans surcharge IA lourde')
+          : t('Active la génération d’images pilote NVIDIA Smooth Motion, la faible latence et la mise à l’échelle'),
+        on: boostOn,
+        onToggle: async on => {
+          busy(on ? t('Activation du Boost IPS Pilote…') : t('Désactivation du Boost IPS Pilote…'));
+          try {
+            const r = await api.post('/api/graphics/boost', { on });
+            if (r.errors && r.errors.length) toast(r.errors[0], { error: true });
+            else toast(on ? t('Boost IPS Pilote activé') : t('Boost IPS Pilote désactivé'));
+          } catch (e) { toast(e.message, { error: true }); }
+          busy(null);
+          rerender('driver-boost');
+        },
+      }));
+    }
+    const opt = st.optiscaler || {};
+    actionRow(s, 'i-bolt',
+      opt.installed ? t('OptiScaler installé ({v})', { v: esc(opt.version || 'local') }) : t('Installer OptiScaler (FSR 3.1 & Frame Gen par jeu)'),
+      opt.installed
+        ? t('Activable jeu par jeu depuis la fiche du jeu → Performance du jeu (AMD & NVIDIA) · A pour mettre à jour')
+        : t('Gratuit et open-source (GitHub officiel) : injecte FSR 3.1 / XeSS + Frame Gen dans vos jeux PC'),
+      async () => {
+        busy(t('Téléchargement d’OptiScaler depuis GitHub…'));
+        try { await api.post('/api/upscalers/install', { tool: 'optiscaler' }); toast(t('OptiScaler installé · activez-le depuis la fiche de chaque jeu')); }
+        catch (e) { toast(e.message, { error: true }); }
+        busy(null);
+        rerender('optiscaler-install');
+      }, 'optiscaler-install');
+
+    const mag = st.magpie || {};
+    if (mag.installed) {
+      actionRow(s, 'i-view', t('Ouvrir Magpie ({v})', { v: esc(mag.version || 'installé') }),
+        t('Remplaçant libre de Lossless Scaling (FSR 1, NIS, SGSR) · Win + Maj + A sur une fenêtre de jeu'),
+        async () => {
+          try { await api.post('/api/upscalers/launch', { tool: 'magpie' }); toast(t('Ouverture de Magpie…')); }
+          catch (e) { toast(e.message, { error: true }); }
+        }, 'magpie-launch');
+    }
+    actionRow(s, 'i-download2',
+      mag.installed ? t('Mettre à jour Magpie') : t('Installer Magpie (remplaçant libre de Lossless Scaling)'),
+      t('Upscaling plein écran ultra-léger sur ROG Ally X et PC (AMD & NVIDIA) · GitHub officiel Blinue/Magpie'),
+      async () => {
+        busy(t('Téléchargement de Magpie depuis GitHub…'));
+        try { await api.post('/api/upscalers/install', { tool: 'magpie' }); toast(t('Magpie installé et disponible dans le widget Game Bar')); }
+        catch (e) { toast(e.message, { error: true }); }
+        busy(null);
+        rerender('magpie-install');
+      }, 'magpie-install');
   },
   async look(s) {
     h2(s, 'i-palette', t('Apparence'));

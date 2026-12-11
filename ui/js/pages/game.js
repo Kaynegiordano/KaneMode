@@ -349,6 +349,7 @@ async function options(g) {
       { label: t('Collections…'), value: 'collections', icon: 'i-collection' },
       { label: (settings.homePins || []).some(p => p.type === 'game' && p.id === g.id) ? t('Retirer de l’accueil') : t('Épingler sur l’accueil'), value: 'pin', icon: 'i-home' },
       ...(!g.demo && g.type === 'game' ? [{ label: t('Performance du jeu…'), value: 'mode', icon: 'i-cpu' }] : []),
+      ...(!g.demo && g.type === 'game' && g.installed && !g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Mise à l’échelle (OptiScaler)…'), value: 'upscaler', icon: 'i-bolt' }] : []),
       ...(!g.demo && !g.streamHost && g.source !== 'kaneplay' ? [{ label: t('HDR du jeu…'), value: 'hdr', icon: 'i-hdr' }] : []),
       ...(!g.demo ? [{ label: t('Visuels (SteamGridDB, image perso)…'), value: 'art', icon: 'i-image' }] : []),
       ...(steamInstalled ? [{ label: t('Désinstaller (via Steam)'), value: 'uninstall', icon: 'i-trash' }] : []),
@@ -363,6 +364,7 @@ async function options(g) {
   if (choice === 'collections') collectionsDialog(g);
   if (choice === 'pin') pinItem('game', g.id);
   if (choice === 'mode') gamePerfDialog(g);
+  if (choice === 'upscaler') gameUpscalerDialog(g);
   if (choice === 'hdr') gameHdrDialog(g);
   if (choice === 'art') go('artpicker', { id: g.id });
   if (choice === 'uninstall' && (await confirmDialog(t('Désinstaller {name} ?', { name: g.name }), t('Steam va s’ouvrir pour confirmer la désinstallation.'), t('Continuer'), true))) {
@@ -414,10 +416,12 @@ async function gamePerfDialog(g) {
       { label: t('Mode de performance : {a}', { a: mode ? MODES.find(m => m[0] === mode)[1] : t('Mode en cours') }), value: 'mode', icon: 'i-cpu' },
       // La limite du pilote graphique vaut pour les jeux de cette machine, pas pour un jeu streamé
       ...(!g.streamHost ? [{ label: t('Limite d’images : {a}', { a: fpsLabel(fps) }), value: 'fps', icon: 'i-clock' }] : []),
+      ...(!g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Mise à l’échelle (OptiScaler FSR / FG)…'), value: 'upscaler', icon: 'i-bolt' }] : []),
       { label: t('Fermer'), value: null },
     ],
   });
   if (!choice) return;
+  if (choice === 'upscaler') return gameUpscalerDialog(g);
   const body = { id: g.id };
   if (choice === 'mode') {
     const pick = await dialog({
@@ -524,6 +528,56 @@ function saveStatesSection(g, list) {
   }
   box.append(row);
   return box;
+}
+
+// OptiScaler par jeu : FSR 3.1 / XeSS + Frame Generation avec les vrais vecteurs de mouvement (AMD & NVIDIA)
+async function gameUpscalerDialog(g) {
+  const st = await api.get(`/api/upscalers/game?id=${encodeURIComponent(g.id)}`).catch(() => null);
+  if (!st || !st.supported) {
+    toast(t('Dossier exécutable introuvable pour ce jeu'), { error: true });
+    return;
+  }
+  if (!st.optiReady) {
+    const goInstall = await confirmDialog(
+      t('Installer OptiScaler ?'),
+      t('OptiScaler est gratuit et open-source (GitHub officiel). Il permet d’injecter FSR 3.1 et la génération d’images jeu par jeu sur AMD et NVIDIA.'),
+      t('Installer'),
+    );
+    if (!goInstall) return;
+    try {
+      toast(t('Téléchargement d’OptiScaler…'));
+      await api.post('/api/upscalers/install', { tool: 'optiscaler' });
+      toast(t('OptiScaler installé'));
+    } catch (e) { toast(e.message, { error: true }); return; }
+    return gameUpscalerDialog(g);
+  }
+  const cur = st.enabled ? `${st.preset}:${st.fg ? 'fg' : 'nofg'}` : 'off';
+  const mark = k => (cur === k ? ' ✓' : '');
+  const pick = await dialog({
+    title: t('OptiScaler · {name}', { name: g.name }),
+    text: st.enabled
+      ? t('Actif dans ce jeu via {proxy} · touche Inser en jeu pour ouvrir le menu OptiScaler.', { proxy: esc(st.proxy) })
+      : t('Choisissez un profil pour maximiser les IPS avec moins de vraies images (AMD ROG Ally X & NVIDIA). Réversible en un clic.'),
+    buttons: [
+      { label: t('Performance + Frame Gen (recommandé portable · 50 %)') + mark('performance:fg'), value: 'performance:fg', primary: true },
+      { label: t('Ultra Performance + Frame Gen (max IPS · 33 %)') + mark('ultra:fg'), value: 'ultra:fg' },
+      { label: t('Équilibré + Frame Gen (59 %)') + mark('balanced:fg'), value: 'balanced:fg' },
+      { label: t('Qualité sans Frame Gen (67 %)') + mark('quality:nofg'), value: 'quality:nofg' },
+      ...(st.enabled ? [{ label: t('Désactiver et nettoyer les fichiers'), value: 'off', icon: 'i-trash', danger: true }] : []),
+      { label: t('Fermer'), value: null },
+    ],
+  });
+  if (!pick) return;
+  try {
+    if (pick === 'off') {
+      await api.post('/api/upscalers/game', { id: g.id, action: 'disable' });
+      toast(t('OptiScaler retiré de {name}', { name: g.name }));
+    } else {
+      const [preset, fgMode] = pick.split(':');
+      const r = await api.post('/api/upscalers/game', { id: g.id, action: 'enable', preset, fg: fgMode === 'fg' });
+      toast(t('OptiScaler activé ({proxy}) · menu : Inser', { proxy: r.proxy || 'DLL' }));
+    }
+  } catch (e) { toast(e.message, { error: true }); }
 }
 
 // HDR propre à un jeu : suit le réglage général (Paramètres → HDR automatique), toujours ou jamais

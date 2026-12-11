@@ -210,9 +210,22 @@ function tiles() {
       add({ key: 'fps', cat: 'graphics', icon: 'fps', title: t('Limite d’images'), value: limit ? `${limit} i/s` : t('Aucune'), lit: !!limit, sub: limit ? t('Jeux seulement') : '',
         choice: { options: [[0, t('Aucune')], ...presets.map(v => [v, `${v} i/s`, t('jeux seulement')])], get: () => gfx.fpsLimit || 0, set: v => sendGfx('fps', v) } });
     }
-    // Les images générées par AFMF ne passent pas par le jeu : le pilote ne les compte pas dans les
-    // images par seconde qu'il donne (ADLX)
+    // Les images générées par AFMF (AMD) ou Smooth Motion (NVIDIA) doublent la fluidité au niveau du pilote
     if (gfx.afmf) add({ key: 'afmf', cat: 'graphics', icon: 'afmf', title: 'AFMF', on: gfx.afmf.on, sub: gfx.afmf.on ? t('Images ajoutées non comptées') : '', act: () => sendGfx('afmf', !gfx.afmf.on) });
+    if (gfx.smooth) add({ key: 'smooth', cat: 'graphics', icon: 'afmf', title: t('Smooth Motion'), on: gfx.smooth.on, sub: gfx.smooth.on ? t('Génération d’images NVIDIA') : '', act: () => sendGfx('smooth', !gfx.smooth.on) });
+    if (gfx.nis) add({ key: 'nis', cat: 'graphics', icon: 'rsr', title: t('Mise à l’échelle NVIDIA'), on: gfx.nis.on, act: () => sendGfx('nis', !gfx.nis.on) });
+    if (gfx.vendor === 'amd' || gfx.vendor === 'nvidia') {
+      const boostOn = gfx.vendor === 'amd' ? !!(gfx.rsr?.on && gfx.afmf?.on) : !!(gfx.smooth?.on && gfx.antilag?.on);
+      add({ key: 'boost', cat: 'graphics', icon: 'boost', title: t('Boost IPS Pilote'), on: boostOn,
+        sub: gfx.vendor === 'amd' ? 'RSR + AFMF + Anti-Lag' : 'Smooth Motion + Latence',
+        act: async () => {
+          try {
+            gfx = await api.post('/api/graphics/boost', { on: !boostOn });
+            toast(!boostOn ? t('Boost IPS Pilote activé') : t('Boost IPS Pilote désactivé'));
+            render();
+          } catch (e) { toast(e.message, { error: true }); }
+        } });
+    }
     if (gfx.antilag) add({ key: 'antilag', cat: 'graphics', icon: 'antilag', title: V.antilag, on: gfx.antilag.on, sub: gfx.antilag.boost ? t('Avec Boost') : '', act: () => sendGfx('antilag', !gfx.antilag.on) });
     // Synchronisation verticale (NVIDIA) : au choix du jeu, forcée ou coupée pour tous les jeux
     if (gfx.vsync) {
@@ -230,6 +243,15 @@ function tiles() {
           set: v => { gfx[key].sharpness = v; soon(key, () => sendGfx(key + 'sharp', v)); },
           onOff: { label: full, get: () => gfx[key].on, set: on => sendGfx(key, on) } } });
     }
+  }
+  if (info && info.magpie && info.magpie.installed) {
+    const mp = info.magpie;
+    add({ key: 'magpie', cat: 'graphics', icon: 'lossless', title: t('Magpie (Upscaling)'), wide: true,
+      value: mp.running ? t('Ouvert') : t('Lancer'), sub: mp.running ? t('Win + Maj + A sur la fenêtre du jeu') : t('Remplaçant libre de Lossless Scaling'),
+      act: async () => {
+        try { await api.post('/api/upscalers/launch', { tool: 'magpie' }); toast(t('Magpie prêt · Win + Maj + A sur le jeu')); }
+        catch (e) { toast(e.message, { error: true }); }
+      } });
   }
   if (info && info.lossless) {
     const ls = info.lossless;
