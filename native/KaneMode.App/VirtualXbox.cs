@@ -89,6 +89,18 @@ public sealed class VirtualXbox : IDisposable
     /// <summary>Force une réévaluation immédiate (ex. ouverture de KanePlay : libérer HidHide sans délai de 1–2 s).</summary>
     public void Wake() => _nextPlan = 0;
 
+    private volatile bool _gameActive;
+    /// <summary>Indique qu'un jeu ordinaire est en train de démarrer ou tourne : active alors le masquage HidHide.</summary>
+    public void SetGameActive(bool active)
+    {
+        if (_gameActive == active) return;
+        _gameActive = active;
+        _nextPlan = 0;
+    }
+
+    /// <summary>Vrai si le mode Xbox Full Screen Experience est actif (évite toute invite UAC de fond au démarrage).</summary>
+    internal Func<bool> IsXboxExperience { get; set; } = () => false;
+
     public bool BuiltinOn => _builtinOn;
 
     /// <summary>
@@ -140,6 +152,7 @@ public sealed class VirtualXbox : IDisposable
                 orderOutdated = task && !current,
                 player = UserIndex + 1,
                 connected = _pad != null,
+                passthrough = _passthrough,
                 builtinHidden = _builtinHidden,
                 source = _sourceName,
                 pads = _hid.Devices().Count,
@@ -175,10 +188,22 @@ public sealed class VirtualXbox : IDisposable
     // ---------------------------------------------------------------- Plan (toutes les secondes)
     private long _nextPlan, _reorderGraceUntil;
     private bool _directRestored;
-    private volatile bool _builtinHidden;
+    private volatile bool _builtinHidden, _passthrough;
     private volatile string _sourceName = "";
     private HashSet<int> _skipXInput = new(); // manette de la console ignorée (interrupteur)
     private HashSet<int> _skipHid = new();
+
+    /// <summary>
+    /// Une seule manette XInput native active (ex. ROG Ally X tenue en main sans manette externe, ou PC avec
+    /// une seule manette Xbox) est déjà le Joueur 1 (XInput 0) : inutile de créer une manette virtuelle ou
+    /// d'activer HidHide, ce qui évite toute coupure PnP et laisse le mode Xbox de Windows la lire directement.
+    /// </summary>
+    internal static bool NeedsVirtualController(IReadOnlyList<HidGamepads.PadDevice> devices, bool builtinOff)
+    {
+        var usable = builtinOff ? devices.Where(d => !d.Builtin).ToList() : devices;
+        if (usable.Count == 0) return false;
+        return usable.Any(d => d.Kind != PadKind.XInput) || devices.Count > 1;
+    }
 
     private void Plan(long t)
     {
@@ -189,13 +214,18 @@ public sealed class VirtualXbox : IDisposable
         bool realPads = use is Use.RealPads or Use.DirectPads;
         // Pendant les 4 s où OrdreManettes coupe les vraies manettes, devices tombe à 0 : garder la manette virtuelle branchée en joueur 1
         bool keepDuringReorder = _pad != null && t < _reorderGraceUntil;
-        bool wantPad = _enabled && !realPads && (devices.Count > 0 || keepDuringReorder) && VigemPresent() && HidHideControl.Installed();
+        bool needsVirtual = NeedsVirtualController(devices, builtinOff);
+        _passthrough = _enabled && !realPads && !needsVirtual && !keepDuringReorder && devices.Count == 1 && (!builtinOff || !devices[0].Builtin);
+        bool wantPad = _enabled && !realPads && (needsVirtual || keepDuringReorder) && VigemPresent() && HidHideControl.Installed();
 
-        // Masqués aux jeux : toutes les vraies manettes avec la manette virtuelle ; sinon, manette intégrée
-        // désactivée, elle seule
+        // En mode Xbox Full Screen Experience, masquer les manettes pendant que KaneMode est lui-même à
+        // l'écran (aucun jeu ouvert) empêche le courtier GameInput de Windows de livrer la manette aux menus.
+        // On ne masque toutes les vraies manettes que lorsqu'un jeu démarre ou a le premier plan (Live / _gameActive) ;
+        // seule la manette intégrée explicitement coupée (builtinOff) reste masquée en permanence.
+        bool hideAllForGame = wantPad && (use == Use.Live || _gameActive);
         var hide = new List<string>();
         foreach (var d in devices)
-            if (wantPad || (builtinOff && d.Builtin)) hide.AddRange(Instances(d.Instance));
+            if (hideAllForGame || (builtinOff && d.Builtin)) hide.AddRange(Instances(d.Instance));
         if (!_hidHide.Apply(hide) && hide.Count > 0 && t - _hidHideWarned > 60000) { _hidHideWarned = t; Log.Write("Manettes : HidHide indisponible, rien n'est masqué"); }
         _builtinHidden = builtinOff && hide.Count > 0;
 
@@ -366,7 +396,9 @@ public sealed class VirtualXbox : IDisposable
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
-            if (_orderScriptTried || !File.Exists(BundledInstallerScript)) return false;
+            // En mode Xbox Full Screen Experience, ne jamais ouvrir une boîte UAC en arrière-plan au démarrage
+            // (elle volerait le focus des manettes) : la mise à jour reste proposée par le bouton de Paramètres → Manette.
+            if (_orderScriptTried || IsXboxExperience() || !File.Exists(BundledInstallerScript)) return false;
             _orderScriptTried = true;
             Log.Write("Ordre des manettes : mise à jour administrateur de OrdreManettes.ps1 demandée");
             try
@@ -433,6 +465,8 @@ public sealed class VirtualXbox : IDisposable
         if (!OrderInstalled() || _reorders >= 3 || t - _reorderAt < 120000) return;
         if (!EnsureOrderScript()) { Log.Write("Ordre des manettes : script obsolète, réordonnancement ignoré"); return; }
         _reorders++; _reorderAt = t;
+        // Lève HidHide avant la coupure/réactivation PnP pour que GameInputSvc (mode Xbox) réouvre la manette sans refus d'accès
+        _hidHide.Apply(Array.Empty<string>());
         try { _pad?.Disconnect(); } catch { }
         _pad = null; UserIndex = -1;
         Thread.Sleep(150);
@@ -486,7 +520,7 @@ public sealed class VirtualXbox : IDisposable
     private readonly long[] _xActive = new long[4];
     private readonly Pad[] _h = new Pad[HidGamepads.Max];
     private readonly long[] _hActive = new long[HidGamepads.Max];
-    private long _xChanged = -100000;
+    private long _xNonZeroAt = -100000;
     private int _source = -1; // 0-3 : XInput ; 4+ : HID
     private Pad _sent;
     private bool _idleSent;
@@ -560,20 +594,25 @@ public sealed class VirtualXbox : IDisposable
             if (!_xOk[i]) { _xNext[i] = t + 2000; continue; }
             if (s.Packet == _xPacket[i]) continue;
             _xPacket[i] = s.Packet;
-            _xChanged = t;
             var p = new Pad { Buttons = s.Buttons, LT = s.LT, RT = s.RT, LX = s.LX, LY = s.LY, RX = s.RX, RY = s.RY };
+            if (p.Buttons != 0 || p.LT > 12 || p.RT > 12 || Math.Abs((int)p.LX) > 4000 || Math.Abs((int)p.LY) > 4000 || Math.Abs((int)p.RX) > 4000 || Math.Abs((int)p.RY) > 4000)
+                _xNonZeroAt = t;
             if (Moved(_x[i], p)) _xActive[i] = t;
             _x[i] = p;
         }
         var skipH = _skipHid;
+        bool xinputLive = t - _xNonZeroAt <= 250;
         for (int k = 0; k < HidGamepads.Max; k++)
         {
             if (skipH.Contains(k) || !_hid.Snapshot(k, out var h)) { _hActive[k] = 0; continue; }
             var p = new Pad { Buttons = h.Buttons, LT = h.LT, RT = h.RT, LX = h.LX, LY = h.LY, RX = h.RX, RY = h.RY };
-            // Manette XInput lue en HID (gâchettes réunies) : seulement si XInput est muet (mode Xbox en arrière-plan)
+            // Manette XInput lue en HID / Raw Input : prend immédiatement le relais dès que XInput est muet (mode Xbox en arrière-plan)
             bool xinputKind = _hid.XInputSlot(k);
-            if (Moved(_h[k], p) && (!xinputKind || t - _xChanged > 150)) _hActive[k] = t;
-            _h[k] = p;
+            if (Moved(_h[k], p))
+            {
+                if (!xinputKind || !xinputLive) _hActive[k] = t;
+                _h[k] = p;
+            }
         }
         int best = -1; long bestAt = 0;
         for (int i = 0; i < 4; i++) if (_xOk[i] && _xActive[i] > bestAt) { best = i; bestAt = _xActive[i]; }

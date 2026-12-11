@@ -13,7 +13,10 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   assert.match(vx, /CreateXbox360Controller\(\)/);
   // Émulation, streaming et jeux en manettes directes : vraies manettes, pas de manette virtuelle
   assert.match(vx, /bool realPads = use is Use\.RealPads or Use\.DirectPads;/);
-  assert.match(vx, /_enabled && !realPads && \(devices\.Count > 0 \|\| keepDuringReorder\) && VigemPresent\(\) && HidHideControl\.Installed\(\)/);
+  assert.match(vx, /bool needsVirtual = NeedsVirtualController\(devices, builtinOff\);/);
+  assert.match(vx, /_enabled && !realPads && \(needsVirtual \|\| keepDuringReorder\) && VigemPresent\(\) && HidHideControl\.Installed\(\)/);
+  // HidHide n'est actif que pendant un jeu (jamais dans les menus KaneMode en mode Xbox Full Screen Experience)
+  assert.match(vx, /bool hideAllForGame = wantPad && \(use == Use\.Live \|\| _gameActive\);/);
   // Interrupteur « Manette intégrée » : désactivée, masquée aux jeux et jamais recopiée ; réactivée, remise en marche
   assert.match(vx, /bool builtinOff = !_builtinOn;/);
   assert.match(vx, /if \(on\) Task\.Run\(RepairBuiltin\);/);
@@ -31,7 +34,9 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
 test('HidHide : KaneMode garde les réglages de l’utilisateur et se met en liste blanche', () => {
   const hh = read('native', 'KaneMode.App', 'HidHideControl.cs');
   assert.match(hh, /black\.ExceptWith\(_saved\.Hidden\);/);
-  assert.match(hh, /FullImageName\(Environment\.ProcessPath\)/);
+  assert.match(hh, /WhitelistExecutables\(\)/);
+  assert.match(hh, /Environment\.ProcessPath/);
+  assert.match(hh, /msedgewebview2\.exe/);
   assert.match(hh, /_saved\.ActiveBefore \?\?= before;/);
 });
 
@@ -85,5 +90,7 @@ test('Manettes directes par jeu : exclusion automatique anti-triche (Infinity Ni
   assert.match(order, /\$matchedIds\.Contains\(\$p\)/);
   assert.match(read('native', 'KaneMode.App', 'App.xaml.cs'), /HidHideControl\.EmergencyRestore\(\)/);
   assert.match(mw, /0x0219 \/\* WM_DEVICECHANGE \*\//);
+  assert.match(mw, /Native\.RootWindow\(f\) == me/);
+  assert.match(mw, /SetBackgroundRaw\(Native\.FullScreenExperienceActive/);
   assert.match(gameJs, /\[play, stop, fav, more, perfBtn, stats\]/);
 });

@@ -703,6 +703,9 @@
  "Active : les jeux voient une manette Xbox (joueur {n})": [
   "ui/js/pages/settings.js"
  ],
+ "Active : manette Xbox en Joueur 1 direct (la manette virtuelle prend le relais dès qu’une manette PlayStation, Nintendo ou externe est connectée)": [
+  "ui/js/pages/settings.js"
+ ],
  "Active Anti-Lag (et RSR si exposé) sans activer la génération d’images globale AFMF par défaut": [
   "ui/js/pages/settings.js"
  ],

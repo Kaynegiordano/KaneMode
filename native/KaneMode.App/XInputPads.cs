@@ -100,7 +100,7 @@ public sealed class XInputPads : IDisposable
     private long _uiAt = -1000;
     private readonly MouseSources _mouseSources = new(SLOTS);
 
-    private volatile bool _mouse;
+    private volatile bool _mouse, _alwaysRaw;
     private readonly GamepadMouse _mouseInput = new((flags, dx, dy, data) => Native.Mouse(flags, dx, dy, data));
     private volatile bool _mousePaused;
     private bool _interactive = true;
@@ -130,9 +130,17 @@ public sealed class XInputPads : IDisposable
         if (on == _mouse) return;
         _mouseInput.SetActive(on);
         _mouse = on;
-        _raw?.Enable(on); // Raw Input n'écoute que pendant le mode souris
+        _raw?.Enable(_mouse || _alwaysRaw); // Raw Input actif en mode souris, en mode Xbox ou avec la manette virtuelle
         if (on) { _sourcesAt = 0; _sourcesLogged = 0; }
         Log.Write(on ? $"Mode souris activé ({why})" : $"Mode souris désactivé ({why})");
+    }
+
+    /// <summary>Maintient Raw Input actif hors du mode souris (indispensable en mode Xbox Full Screen Experience).</summary>
+    public void SetBackgroundRaw(bool on)
+    {
+        if (on == _alwaysRaw) return;
+        _alwaysRaw = on;
+        _raw?.Enable(_mouse || _alwaysRaw);
     }
 
     /// <summary>Règle les raccourcis système des manettes non-Xbox.</summary>
@@ -147,7 +155,11 @@ public sealed class XInputPads : IDisposable
         _hid.Start();
         // Doit être créé sur le fil de l'interface (pompe de messages) ; le système livre les rapports même
         // quand une autre fenêtre a le focus (inscrit uniquement pendant le mode souris)
-        try { _raw = new RawInputSink(_hid.Feed); }
+        try
+        {
+            _raw = new RawInputSink(_hid.Feed);
+            if (_mouse || _alwaysRaw) _raw.Enable(true);
+        }
         catch (Exception ex) { Log.Write("Raw Input indisponible : " + ex.Message); }
     }
 

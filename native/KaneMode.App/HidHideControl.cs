@@ -71,12 +71,17 @@ internal sealed class HidHideControl
             var mine = want.Where(d => !black.Contains(d)).ToList();
             black.UnionWith(want);
             SetList(h, SET_BLACKLIST, black);
-            // Liste blanche : KaneMode lit toujours les vraies manettes (retire aussi les anciennes versions MSIX)
+            // Liste blanche : KaneMode ET son moteur WebView2 (msedgewebview2.exe, qui détient le focus
+            // d'entrée en mode Xbox Full Screen Experience) lisent toujours les vraies manettes.
             var white = new HashSet<string>(GetList(h, GET_WHITELIST), StringComparer.OrdinalIgnoreCase);
             white.ExceptWith(_saved.Allowed);
             white.RemoveWhere(p => p.Contains(@"\WindowsApps\KaneMode_", StringComparison.OrdinalIgnoreCase));
             var allowed = new List<string>();
-            if (active && FullImageName(Environment.ProcessPath) is string self && white.Add(self)) allowed.Add(self);
+            if (active)
+            {
+                foreach (string exe in WhitelistExecutables())
+                    if (FullImageName(exe) is string devPath && white.Add(devPath)) allowed.Add(devPath);
+            }
             SetList(h, SET_WHITELIST, white);
             // Masquage en marche ; l'état d'avant revient quand KaneMode ne masque plus rien (et toujours coupé si la liste noire est vide)
             bool before = GetActive(h);
@@ -171,6 +176,34 @@ internal sealed class HidHideControl
         var sb = new StringBuilder();
         foreach (var i in items) if (!string.IsNullOrEmpty(i)) sb.Append(i).Append('\0');
         return sb.Append('\0').ToString();
+    }
+
+    /// <summary>Chemin supplémentaire à autoriser dans HidHide (ex. msedgewebview2.exe actif de WebView2).</summary>
+    public static string? ExtraAllowedExecutable { get; set; }
+
+    private static IEnumerable<string> WhitelistExecutables()
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrEmpty(Environment.ProcessPath)) paths.Add(Environment.ProcessPath);
+        if (!string.IsNullOrEmpty(ExtraAllowedExecutable) && File.Exists(ExtraAllowedExecutable)) paths.Add(ExtraAllowedExecutable);
+        // En mode Xbox Full Screen Experience, Windows ne livre la manette qu'au processus qui a le focus
+        // clavier/entrée (msedgewebview2.exe hébergé dans KaneMode) : il doit figurer en liste blanche.
+        try
+        {
+            foreach (string baseDir in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+            {
+                if (string.IsNullOrEmpty(baseDir)) continue;
+                string root = Path.Combine(baseDir, "Microsoft", "EdgeWebView", "Application");
+                if (!Directory.Exists(root)) continue;
+                foreach (string dir in Directory.GetDirectories(root))
+                {
+                    string cand = Path.Combine(dir, "msedgewebview2.exe");
+                    if (File.Exists(cand)) paths.Add(cand);
+                }
+            }
+        }
+        catch { }
+        return paths;
     }
 
     /// <summary>« C:\…\KaneMode.exe » → « \Device\HarddiskVolume3\…\KaneMode.exe » (forme attendue par HidHide).</summary>

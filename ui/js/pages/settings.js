@@ -136,6 +136,7 @@ function showXboxState() {
     : s.orderOutdated ? t('Mise à jour requise (bouton ci-dessous) : prend en charge le Joueur 1 sur ROG Ally (X) et manettes Xbox Bluetooth')
     : !s.order ? t('Installation à compléter (bouton ci-dessous) : sans elle, la manette Xbox n’est pas le joueur 1 et les jeux ne la voient pas')
     : !s.enabled ? t('Désactivée : les jeux voient vos manettes telles quelles')
+    : s.passthrough ? t('Active : manette Xbox en Joueur 1 direct (la manette virtuelle prend le relais dès qu’une manette PlayStation, Nintendo ou externe est connectée)')
     : s.connected ? t('Active : les jeux voient une manette Xbox (joueur {n})', { n: s.player || '?' })
     : t('En attente d’une manette (ou jeu d’émulation, streaming : vraies manettes)');
   if (small.textContent !== text) small.textContent = text;

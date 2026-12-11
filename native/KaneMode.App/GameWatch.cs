@@ -108,6 +108,7 @@ public partial class MainWindow
         }
         _game = s;
         _pads.QuitArmed = id.StartsWith("rom:", StringComparison.Ordinal);
+        _xbox.SetGameActive(!_pads.QuitArmed && !s.DirectPads);
         _xbox.Wake();
         if (cover) Topmost = true;
         Log.Write($"{(alreadyRunning ? "Jeu en cours suivi" : "Lancement suivi")} : {id}{(steamAppId != 0 ? $", Steam {steamAppId}" : "")}{(s.Dir != null ? $", dossier {s.Dir}" : ", sans dossier")}{(s.DirectPads ? ", manettes directes" : "")}{(cover ? " (écran de lancement par-dessus)" : "")}{(Native.FullScreenExperienceActive ? ", mode Xbox" : ", bureau")}");
@@ -119,13 +120,13 @@ public partial class MainWindow
 
     private void StopGameWatch()
     {
-        bool hadDirect = _game is { DirectPads: true };
         _gameTimer?.Stop();
         _gameTimer = null;
         _game = null;
         _pads.QuitArmed = false;
         Topmost = false;
-        if (hadDirect) _xbox.Wake();
+        _xbox.SetGameActive(false);
+        _xbox.Wake();
     }
 
     /// <summary>
@@ -299,6 +300,7 @@ public partial class MainWindow
         {
             s.DirectPads = true;
             Log.Write($"Anti-triche noyau détecté pour « {s.Process} » : passage en manettes directes");
+            _xbox.SetGameActive(false);
             _xbox.Wake();
         }
         // Assez souvent pour revenir sur KaneMode dès la fermeture du jeu
@@ -442,6 +444,7 @@ public partial class MainWindow
             {
                 _game.DirectPads = directPads;
                 _game.PadMode = padMode;
+                _xbox.SetGameActive(!_pads.QuitArmed && !_game.DirectPads);
                 _xbox.Wake();
             }
             running = _game.Seen || IsRunning(_game);

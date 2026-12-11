@@ -44,9 +44,11 @@ public partial class MainWindow : Window
     private (string Id, HashSet<IntPtr> Before, bool DirectPads, string PadMode)? _preparedLaunch;
     private void BeginExternalOpen(string? id, bool directPads = false, string padMode = "auto")
     {
+        bool isNormalGame = !string.IsNullOrEmpty(id) && !id.StartsWith("launcher:") && !id.StartsWith("rom:");
         _preparedLaunch = !string.IsNullOrEmpty(id) && !id.StartsWith("launcher:") ? (id, new HashSet<IntPtr>(Native.VisibleWindows()), directPads, padMode) : null;
         _externalOpen.Begin();
-        if (directPads) _xbox.Wake();
+        _xbox.SetGameActive(isNormalGame && !directPads);
+        _xbox.Wake();
         // Le mode souris est global : une boutique ou une fenêtre de connexion ne le coupe pas.
         _returnTo = IntPtr.Zero;
         StopForegroundWatch();
@@ -91,7 +93,7 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(this).Handle; HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc); _displayPowerNotification = Native.WatchDisplayPower(_hwnd); };
         // Manettes XInput lues par l'app tant que KaneMode a la main (voir XInputPads), et mode souris
         _pads = new XInputPads(PadFocus);
-        _xbox = new VirtualXbox(_pads.Hid, XboxUse);
+        _xbox = new VirtualXbox(_pads.Hid, XboxUse) { IsXboxExperience = () => Native.FullScreenExperienceActive };
         _perf = new PerfOverlay(() => _ready ? _host.Url : null, () => _game is { Seen: true, Cover: false } && Native.GetForegroundWindow() != _hwnd);
         _pads.Changed += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson("{\"type\":\"xpad\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
         _pads.MouseDiagnosticChanged += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson(json); } catch (InvalidOperationException) { } });
@@ -186,6 +188,7 @@ public partial class MainWindow : Window
                 _xbox.Start();
                 _buttons.Start();
                 _pads.Start();
+                _pads.SetBackgroundRaw(Native.FullScreenExperienceActive);
                 WatchKanePlay();
             }
         }
@@ -266,6 +269,7 @@ public partial class MainWindow : Window
         s.AreDevToolsEnabled = false;
         s.AreBrowserAcceleratorKeysEnabled = false; // pas de F5, Ctrl+P… comme dans une vraie console
 #endif
+        try { HidHideControl.ExtraAllowedExecutable = Native.ProcessPath(core.BrowserProcessId); } catch { }
         core.WebMessageReceived += OnWebMessage;
         core.NavigationCompleted += (_, e) =>
         {
@@ -274,7 +278,7 @@ public partial class MainWindow : Window
             _ready = true;
             Loading.Visibility = Visibility.Collapsed;
             Web.Visibility = Visibility.Visible;
-            Web.Focus();
+            ClaimStartupForegroundAsync();
         };
         // Les liens qui voudraient ouvrir une nouvelle fenêtre partent dans le navigateur par défaut.
         core.NewWindowRequested += (_, e) =>
@@ -295,10 +299,43 @@ public partial class MainWindow : Window
     /// Ce que la manette Xbox virtuelle doit faire : recopier (jeu devant), rester au repos (KaneMode devant,
     /// mode souris) ou laisser la place aux vraies manettes (jeu d'émulation, streaming).
     /// </summary>
+    /// <summary>
+    /// En mode Xbox Full Screen Experience, Windows ne livre la manette à WebView2 que si notre fenêtre
+    /// détient effectivement le premier plan Win32 (l'écran d'accueil Xbox de Windows peut le retenir au boot).
+    /// </summary>
+    private async void ClaimStartupForegroundAsync()
+    {
+        if (_game == null && !_externalOpen.Active && !_kanePlayRunning)
+        {
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg != Hwnd && Native.RootWindow(fg) != Hwnd) Native.ForceForeground(Hwnd);
+            Web.Focus();
+        }
+        if (!Native.FullScreenExperienceActive) return;
+        foreach (int delay in new[] { 650, 1600 })
+        {
+            await Task.Delay(delay);
+            if (_closing || _game != null || _externalOpen.Active || _kanePlayRunning) return;
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg != Hwnd && Native.RootWindow(fg) != Hwnd && !Native.IsMinimized(Hwnd))
+            {
+                Log.Write("Mode Xbox : reprise du focus Win32 pour la manette au démarrage");
+                Native.ForceForeground(Hwnd);
+            }
+            if (fg == Hwnd || Native.RootWindow(fg) == Hwnd || Native.GetForegroundWindow() == Hwnd) Web.Focus();
+        }
+    }
+
     private VirtualXbox.Use XboxUse()
     {
         long t = Environment.TickCount64;
-        if (t - _kanePlayCheckedAt > 1000) { _kanePlayCheckedAt = t; _kanePlayRunning = Native.ProcessRunning("KanePlay"); _pads.SuppressPadCombos = _kanePlayRunning; }
+        if (t - _kanePlayCheckedAt > 1000)
+        {
+            _kanePlayCheckedAt = t;
+            _kanePlayRunning = Native.ProcessRunning("KanePlay");
+            _pads.SuppressPadCombos = _kanePlayRunning;
+            _pads.SetBackgroundRaw(Native.FullScreenExperienceActive || _xbox.Connected);
+        }
         var g = _game;
         if (_kanePlayRunning || (g != null && g.Id.StartsWith("rom:", StringComparison.Ordinal))) return VirtualXbox.Use.RealPads;
         if ((g != null && g.DirectPads) || (_externalOpen.Active && _preparedLaunch is { DirectPads: true })) return VirtualXbox.Use.DirectPads;
@@ -325,7 +362,7 @@ public partial class MainWindow : Window
         IntPtr me = _hwnd;
         if (!_ready || me == IntPtr.Zero) return XInputPads.Focus.Hidden;
         IntPtr f = Native.GetForegroundWindow();
-        if (f == me) return XInputPads.Focus.Ours;
+        if (f == me || (f != IntPtr.Zero && Native.RootWindow(f) == me)) return XInputPads.Focus.Ours;
         // Autre fenêtre de KaneMode (curseur du mode souris) : c'est toujours nous
         if (f != IntPtr.Zero && Native.WindowProcessId(f) == (uint)Environment.ProcessId) return XInputPads.Focus.Ours;
         if (_externalOpen.Active)
@@ -899,6 +936,7 @@ public partial class MainWindow : Window
                 case "external-cancel":
                     _preparedLaunch = null;
                     _externalOpen.End();
+                    if (_game == null) _xbox.SetGameActive(false);
                     _xbox.Wake();
                     break;
                 case "idle-protection":

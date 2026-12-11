@@ -1824,5 +1824,6 @@
   "Dernier jeu ajouté": "Latest added game",
   "Mode performance": "Performance mode",
   "OptiScaler activé ({proxy}) · doublons en jeu désactivés": "OptiScaler enabled ({proxy}) · duplicate in-game settings disabled",
-  "Réglage enregistré pour {name} (doublons en jeu désactivés)": "Setting saved for {name} (duplicate in-game settings disabled)"
+  "Réglage enregistré pour {name} (doublons en jeu désactivés)": "Setting saved for {name} (duplicate in-game settings disabled)",
+  "Active : manette Xbox en Joueur 1 direct (la manette virtuelle prend le relais dès qu’une manette PlayStation, Nintendo ou externe est connectée)": "Active: Xbox controller directly as Player 1 (the virtual controller takes over automatically when a PlayStation, Nintendo or external controller connects)"
 }

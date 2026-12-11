@@ -55,6 +55,23 @@ Check(VirtualXbox.PickVirtualSlot(
     vigemLedIndex: 0) == 1,
     "État initial déjà peuplé : slot 0 0B05:1B4C rejeté au profit du slot 1 ViGEm 045E:028E");
 
+// Mode direct automatique avec une seule manette Xbox (ROG Ally X seule en mode portable)
+Check(!VirtualXbox.NeedsVirtualController(new[] { new HidGamepads.PadDevice(0, @"HID\VID_0B05&PID_1B4C&MI_05&IG_00\1", PadKind.XInput, Builtin: true, Bluetooth: false) }, builtinOff: false),
+    "ROG Ally X seule (manette intégrée XInput unique) : accès direct en Joueur 1 sans manette virtuelle ni HidHide");
+Check(VirtualXbox.NeedsVirtualController(new[] { new HidGamepads.PadDevice(0, @"HID\VID_054C&PID_0CE6\1", PadKind.DualSense, Builtin: false, Bluetooth: true) }, builtinOff: false),
+    "DualSense seule : manette Xbox virtuelle requise");
+Check(VirtualXbox.NeedsVirtualController(new[]
+{
+    new HidGamepads.PadDevice(0, @"HID\VID_0B05&PID_1B4C&MI_05&IG_00\1", PadKind.XInput, Builtin: true, Bluetooth: false),
+    new HidGamepads.PadDevice(1, @"HID\VID_045E&PID_0B13&IG_00\2", PadKind.XInput, Builtin: false, Bluetooth: true),
+}, builtinOff: false),
+    "ROG Ally X + manette Xbox Bluetooth externe : manette virtuelle requise pour unifier le Joueur 1");
+Check(!VirtualXbox.NeedsVirtualController(new[]
+{
+    new HidGamepads.PadDevice(0, @"HID\VID_0B05&PID_1B4C&MI_05&IG_00\1", PadKind.XInput, Builtin: true, Bluetooth: false),
+}, builtinOff: true),
+    "ROG Ally X seule avec manette intégrée désactivée : aucune manette virtuelle à créer");
+
 // HidHide : listes de chaînes
 Check(HidHideControl.JoinMulti(new[] { "A", "B" }) == "A\0B\0\0" && HidHideControl.JoinMulti(Array.Empty<string>()) == "\0", "HidHide : listes terminées par deux zéros");
 Check(HidHideControl.SplitMulti("A\0B\0\0").SequenceEqual(new[] { "A", "B" }), "HidHide : lecture d'une liste");

@@ -73,6 +73,10 @@ public static class Native
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
     [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    /// <summary>Fenêtre racine d'une sous-fenêtre (ex. Chrome_WidgetWin_0 de WebView2 hébergée dans MainWindow).</summary>
+    public static IntPtr RootWindow(IntPtr hwnd) => hwnd == IntPtr.Zero ? IntPtr.Zero : GetAncestor(hwnd, 2 /* GA_ROOT */);
+    [DllImport("user32.dll")]
     public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr param);
     [DllImport("user32.dll")]
