@@ -32,7 +32,15 @@ const ROWS = {
   recent(root, vis) {
     const games = vis.filter(g => g.type === 'game' && g.installed && g.source !== 'rom' && g.source !== 'kaneplay').sort(byRecent);
     root.append(el('h2', 'row-title', t('Jeux récents')));
-    const row = el('div', 'row'); games.slice(0, 12).forEach(g => row.append(gameCard(g, 'capsule', openGame)));
+    const row = el('div', 'row recent-row');
+    games.slice(0, 12).forEach((g, i) => {
+      const card = gameCard(g, i === 0 ? 'hero-card' : 'capsule', openGame);
+      if (i === 0) {
+        const sub = [fmt.played(g.lastPlayed), g.playtime ? fmt.playtime(g.playtime) : ''].filter(Boolean).join(' · ');
+        card.append(el('span', 'hero-card-meta', `<b>${esc(g.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`));
+      }
+      row.append(card);
+    });
     row.append(nav(el('div', 'card capsule more-card', t('{a}<div>Toute la bibliothèque</div><small>{length} éléments</small>', { a: icon('i-grid'), length: vis.length })), () => go('library'), 'more'));
     root.append(row);
   },
@@ -103,7 +111,15 @@ definePage('home', {
     if (game) {
       queryGame(game);
       const inProgress = running.has(game.id);
-      const tile = el('div', 'card resume-tile', '<span class="resume-art"></span><span class="resume-copy"><small>' + esc(inProgress ? t('Partie en cours') : t('Dernière partie')) + '</small><h1>' + esc(game.name) + '</h1><b>' + icon('i-play') + esc(inProgress ? t('Reprendre') : t('Jouer')) + '</b></span>');
+      const rs = sourceOf(game.source);
+      const rm = game.meta || {};
+      const rmeta = [
+        `<span class="pill src" style="--src:${rs.color}">${esc(game.systemName || rs.label)}</span>`,
+        game.playtime ? `<span class="resume-stat">${icon('i-clock')}${esc(fmt.playtime(game.playtime))}</span>` : '',
+        rm.controller ? `<span class="pill pad ${rm.controller === 'full' ? 'full' : 'part'}">${icon('i-gamepad')}${esc(rm.controller === 'full' ? t('Compatible manette') : t('Compatibilité partielle'))}</span>` : '',
+      ].filter(Boolean).join('');
+      const tile = el('div', 'card resume-tile' + (inProgress ? ' is-running' : ''),
+        `<span class="resume-art"></span><span class="resume-copy"><small>${inProgress ? '<i class="live-dot"></i>' : ''}${esc(inProgress ? t('Partie en cours') : t('Dernière partie'))}</small><h1>${esc(game.name)}</h1><span class="resume-meta">${rmeta}</span><b>${icon('i-play')}${esc(inProgress ? t('Reprendre') : t('Jouer'))}</b></span>`);
       tile.dataset.id = game.id;
       tile.setAttribute('aria-label', (inProgress ? t('Reprendre') : t('Jouer')) + ' · ' + game.name);
       const image = heroUrl(game); if (image) tile.querySelector('.resume-art').style.backgroundImage = 'url(' + JSON.stringify(image) + ')';
@@ -140,7 +156,8 @@ definePage('home', {
     setBackground(heroUrl(g));
     const s = sourceOf(g.source);
     const m = g.meta || {};
-    this.info.innerHTML = t('<h1>{a}</h1>\n      <p><span class="pill src" style="--src:{color}">{b}</span>\n      {c}\n      <span>Dernière session : <b>{played}</b></span>\n      {d}\n      {e}\n      {f}</p>', { a: esc(g.name), color: s.color, b: esc(g.systemName || (g.source === 'kaneplay' ? t("Streaming depuis vos PC") : s.label)), c: g.demo ? t("<span class=\"pill demo\">Démo</span>") : '', played: fmt.played(g.lastPlayed), d: g.playtime ? `<span>${icon('i-clock').replace('<svg', '<svg width="14" height="14" style="fill:currentColor;vertical-align:-2px;margin-right:4px"')}${fmt.playtime(g.playtime)}</span>` : '', e: g.sizeOnDisk ? `<span>${fmt.size(g.sizeOnDisk)}</span>` : '', f: m.genres && m.genres.length ? `<span>${esc(m.genres.slice(0, 3).join(' · '))}</span>` : '' });
+    const padBadge = m.controller ? `<span class="pill pad ${m.controller === 'full' ? 'full' : 'part'}">${icon('i-gamepad')}${esc(m.controller === 'full' ? t('Compatible manette') : t('Compatibilité partielle'))}</span>` : '';
+    this.info.innerHTML = t('<h1>{a}</h1>\n      <p><span class="pill src" style="--src:{color}">{b}</span>\n      {c}\n      <span>Dernière session : <b>{played}</b></span>\n      {d}\n      {e}\n      {f}</p>', { a: esc(g.name), color: s.color, b: esc(g.systemName || (g.source === 'kaneplay' ? t("Streaming depuis vos PC") : s.label)), c: (g.demo ? t("<span class=\"pill demo\">Démo</span>") : '') + padBadge, played: fmt.played(g.lastPlayed), d: g.playtime ? `<span>${icon('i-clock').replace('<svg', '<svg width="14" height="14" style="fill:currentColor;vertical-align:-2px;margin-right:4px"')}${fmt.playtime(g.playtime)}</span>` : '', e: g.sizeOnDisk ? `<span>${fmt.size(g.sizeOnDisk)}</span>` : '', f: m.genres && m.genres.length ? `<span>${esc(m.genres.slice(0, 3).join(' · '))}</span>` : '' });
     if (target.dataset.key === 'home-resume') this.info.querySelector('h1').hidden = true;
   },
   // B sur l'accueil (rien derrière) : le menu principal, comme Select

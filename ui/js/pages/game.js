@@ -1,8 +1,8 @@
 // Fiche d'un jeu + actions partagées : lancement, favoris, fond d'écran, lanceurs.
 import { pinItem } from '../personalization-settings.js';
 import { t, locale } from '../i18n.js';
-import { $, $$, el, esc, icon, api, lib, fmt, favs, saveFavs, sourceOf, toast, native, settings } from '../core.js';
-import { definePage, nav, go, back, openLayer, closeLayer, topLayer, currentPage, refresh, suspendNavigation, resumeNavigation } from '../nav.js';
+import { $, $$, el, esc, icon, api, lib, fmt, favs, saveFavs, sourceOf, toast, native, settings, emit, sfx } from '../core.js';
+import { definePage, nav, go, back, openLayer, closeLayer, topLayer, currentPage, refresh, suspendNavigation, resumeNavigation, glyph, focusIn, renderHints } from '../nav.js';
 import { art, badges } from '../cards.js';
 import { dialog, confirmDialog, openKeyboard } from '../widgets.js';
 import { installEmulator, extractGame } from './emulation.js';
@@ -63,6 +63,7 @@ const gameRef = g => ({ id: g.id, steamAppId: g.steamAppId || 0, dir: g.trackDir
 function setRunning(id, on) {
   if (running.has(id) === !!on) return;
   on ? running.add(id) : running.delete(id);
+  emit('running');
   const p = currentPage();
   if (p && ((p.id === 'game' && p.params.id === id) || p.id === 'home')) refresh();
 }
@@ -558,16 +559,22 @@ export async function deleteCustom(g) {
 }
 
 // ---------- Page ----------
+const gameShoulder = k => { const s = el('span', 'shoulder', glyph(k)); s.dataset.glyph = k; return s; };
+
 definePage('game', {
   libBound: true,
   render({ id }) {
     const root = this.el;
     const g = this.g = lib.byId(id);
+    this.tab = 'overview';
+    this.tabsList = ['overview', 'info'];
     if (!g) { root.innerHTML = t('<div class="empty" style="padding-top:120px">Cet élément n’existe plus.</div>'); return; }
     const src = sourceOf(g.source);
     const m = g.meta || {};
     if (g.installed && !g.streamHost) prepareWallpaper(g);
 
+    const sticky = el('div', 'game-sticky',
+      `<span class="gs-title">${esc(g.name)}</span><span class="pill src" style="--src:${src.color}">${esc(src.label)}</span>`);
     const hero = el('div', 'game-hero');
     hero.append(art(g, [g.art.hero, g.art.header], { showName: false }));
     const heroImg = hero.querySelector(':scope > img');
@@ -595,10 +602,19 @@ definePage('game', {
     const stop = isRunning ? nav(el('div', 'btn-icon stop', icon('i-power')), () => stopGame(g), 'stop') : null;
     if (stop) stop.title = t('Arrêter le jeu');
     const fav = el('div', 'btn-icon' + (favs.has(g.id) ? ' on' : ''), icon('i-star'));
+    fav.title = t('Favori');
     nav(fav, () => toggleFav(g), 'fav');
-    const more = el('div', 'btn-icon', icon('i-more'));
+    // Accès direct à la performance du jeu (comme le bouton Profil sur SteamOS)
+    const perfBtn = !g.demo && g.type === 'game' ? el('div', 'btn-icon', icon('i-bolt')) : null;
+    if (perfBtn) {
+      perfBtn.title = t('Performance du jeu');
+      nav(perfBtn, () => gamePerfDialog(g), 'game-perf');
+    }
+    const more = el('div', 'btn-icon', icon('i-gear'));
+    more.title = t('Propriétés');
     nav(more, () => options(g), 'more');
     const stat = (label, value) => `<div class="stat"><small>${label}</small><b>${value}</b></div>`;
+    const padStat = m.controller ? stat(t('Manette'), `<span class="pill pad ${m.controller === 'full' ? 'full' : 'part'}">${icon('i-gamepad')}${esc(m.controller === 'full' ? t('Compatible manette') : t('Compatibilité partielle'))}</span>`) : '';
     const stats = el('div', 'stats',
       stat(t('Dernière session'), fmt.played(g.lastPlayed)) +
       (g.playtime ? stat(t('Temps de jeu'), fmt.playtime(g.playtime)) : '') +
@@ -607,17 +623,71 @@ definePage('game', {
       (g.streamHost ? stat(t('Streaming'), t('Streaming · {host}', { host: esc(g.streamHost) })) : '') +
       (g.systemName ? stat(t('Console'), esc(g.systemName) + (g.region ? ` · ${esc(g.region)}` : '')) : '') +
       (g.source === 'rom' ? stat(t('Émulateur'), g.emulator ? esc(g.emulator + (g.core ? ` (${g.core})` : '')) : t('<span style="color:#ff9a9d">Non trouvé</span>')) : '') +
+      padStat +
       stat(t('Boutique'), `<span class="pill src" style="--src:${src.color}">${esc(src.label)}${g.shortcut ? t(' · non-Steam') : ''}</span>`));
-    bar.append(...[play, stop, fav, more, stats].filter(Boolean));
+    bar.append(...[play, stop, fav, perfBtn, more, stats].filter(Boolean));
     if (isRunning) stats.insertAdjacentHTML('afterbegin', stat(t('État'), t('<span class="now-playing">En cours</span>')));
 
-    root.replaceChildren(hero, bar);
+    // Barre d'onglets façon SteamOS (LB / RB) : Aperçu affiche tout par défaut ; les onglets filtrent
+    const tabsBar = el('div', 'game-tabs');
+    const tabsStrip = el('div', 'game-tabs-strip');
+    tabsBar.append(gameShoulder('lb'), tabsStrip, gameShoulder('rb'));
+    const slots = { states: el('div', 'game-slot'), ach: el('div', 'game-slot'), about: el('div', 'game-slot'), links: el('div', 'game-slot') };
+    slots.states.dataset.slot = 'states';
+    slots.ach.dataset.slot = 'ach';
+    slots.about.dataset.slot = 'info';
+    slots.links.dataset.slot = 'info';
+
+    const paintTabs = () => {
+      const defs = [
+        ['overview', 'i-home', t('Aperçu')],
+        ...(slots.states.childElementCount ? [['states', 'i-clock', t('Points de reprise')]] : []),
+        ...(slots.ach.childElementCount ? [['ach', 'i-trophy', t('Succès')]] : []),
+        ['info', 'i-info', t('Informations')],
+      ];
+      this.tabsList = defs.map(d => d[0]);
+      if (!this.tabsList.includes(this.tab)) this.tab = 'overview';
+      tabsStrip.replaceChildren(...defs.map(([tid, ic, lbl]) => {
+        const b = el('div', 'gtab' + (tid === this.tab ? ' active' : ''), `${icon(ic)}<span>${esc(lbl)}</span>`);
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', String(tid === this.tab));
+        return nav(b, () => this.setTab(tid, true), 'gtab:' + tid);
+      }));
+      this.applyTabVisibility();
+      renderHints();
+    };
+
+    this.applyTabVisibility = () => {
+      const cur = this.tab;
+      slots.states.hidden = !(cur === 'overview' || cur === 'states');
+      slots.ach.hidden = !(cur === 'overview' || cur === 'ach');
+      slots.about.hidden = !(cur === 'overview' || cur === 'info');
+      slots.links.hidden = !(cur === 'overview' || cur === 'info');
+    };
+
+    this.setTab = (tid, keepFocus = false) => {
+      if (tid === this.tab) return;
+      this.tab = tid;
+      tabsStrip.querySelectorAll('.gtab').forEach(b => {
+        const on = b.dataset.key === 'gtab:' + tid;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', String(on));
+      });
+      this.applyTabVisibility();
+      if (keepFocus) focusIn(tabsStrip, 'gtab:' + tid, { scroll: false });
+    };
+
+    root.replaceChildren(sticky, hero, bar, tabsBar, slots.states, slots.ach, slots.about, slots.links);
+    root.onscroll = () => { sticky.classList.toggle('show', root.scrollTop > Math.max(120, hero.offsetHeight - 40)); };
+
     // Succès Steam (cache de Steam sur ce PC) : progression, derniers débloqués, prochains à débloquer
-    if (g.steamAppId) api.get(`/api/achievements?id=${encodeURIComponent(g.id)}`).then(r => { if (r && r.total && this.g === g) bar.after(achievementsSection(g, r)); }).catch(() => {});
+    if (g.steamAppId) api.get(`/api/achievements?id=${encodeURIComponent(g.id)}`).then(r => {
+      if (r && r.total && this.g === g) { slots.ach.replaceChildren(achievementsSection(g, r)); paintTabs(); }
+    }).catch(() => {});
     // Points de reprise visuels (RetroArch) : captures et reprise directe à l'emplacement choisi
     if (g.source === 'rom' && g.emulatorId === 'retroarch' && !g.demo) {
       api.get(`/api/emu/states?id=${encodeURIComponent(g.id)}`).then(r => {
-        if (r && Array.isArray(r.states) && r.states.length && this.g === g) bar.after(saveStatesSection(g, r.states));
+        if (r && Array.isArray(r.states) && r.states.length && this.g === g) { slots.states.replaceChildren(saveStatesSection(g, r.states)); paintTabs(); }
       }).catch(() => {});
     }
     // Images/s mesurées sur cette console (pilote AMD), comme les moyennes des joueurs Steam Deck
@@ -627,7 +697,7 @@ definePage('game', {
     }).catch(() => {});
 
     if (m.description || (m.genres && m.genres.length) || g.demo) {
-      root.append(el('h2', 'row-title', t('À propos')));
+      slots.about.append(el('h2', 'row-title', t('À propos')));
       const about = el('div', 'about');
       const facts = [
         m.developers && m.developers.length && [t('Développeur'), m.developers.join(', ')],
@@ -641,7 +711,7 @@ definePage('game', {
           ${m.genres && m.genres.length ? `<div class="chips">${m.genres.map(x => `<span class="chip">${esc(x)}</span>`).join('')}</div>` : ''}
         </div>
         <dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${k === 'Metacritic' ? v : esc(v)}</dd>`).join('')}</dl>`;
-      root.append(about);
+      slots.about.append(about);
     }
 
     const links = el('div', 'link-row');
@@ -661,14 +731,28 @@ definePage('game', {
     }
     if (g.removed || (g.installed && !g.demo && !g.streamHost && g.source !== 'kaneplay')) link('i-trash', g.removed ? t('Restaurer dans la bibliothèque') : t('Supprimer de la bibliothèque'), t('Le jeu reste installé sur cette machine'), () => removeFromLibrary(g), 'remove-library', g.removed ? '' : 'danger');
     if (links.children.length) {
-      root.append(el('h2', 'row-title', t('Raccourcis')), links);
+      slots.links.append(el('h2', 'row-title', t('Raccourcis')), links);
     }
     if (g.launch && g.source === 'custom') {
-      root.append(el('div', 'empty', t('Cible : {a} {b}', { a: esc(g.launch.target), b: esc(g.launch.args || '') })));
+      slots.links.append(el('div', 'empty', t('Cible : {a} {b}', { a: esc(g.launch.target), b: esc(g.launch.args || '') })));
     }
-    if (g.romPath) root.append(el('div', 'empty', `ROM : ${esc(g.romPath)}`));
+    if (g.romPath) slots.links.append(el('div', 'empty', `ROM : ${esc(g.romPath)}`));
+    paintTabs();
     setBackground(heroUrl(g));
   },
-  hints: () => [['x', t('Favori')], ['a', t('Sélectionner')], ['b', t('Retour')]],
-  button(k) { if (k === 'x' && this.g) { toggleFav(this.g); return true; } return false; },
+  hints() {
+    const tabs = this.tabsList && this.tabsList.length > 1 ? [[['lb', 'rb'], t('<span class="label-long">Onglets</span>')]] : [];
+    return [...tabs, ['x', t('Favori')], ['a', t('Sélectionner')], ['b', t('Retour')]];
+  },
+  button(k) {
+    if (k === 'x' && this.g) { toggleFav(this.g); return true; }
+    if ((k === 'lb' || k === 'rb') && this.tabsList && this.tabsList.length > 1) {
+      const i = this.tabsList.indexOf(this.tab);
+      const next = this.tabsList[(Math.max(0, i) + (k === 'rb' ? 1 : -1) + this.tabsList.length) % this.tabsList.length];
+      sfx('move');
+      this.setTab(next, !!this.el.querySelector('.gtab.focused'));
+      return true;
+    }
+    return false;
+  },
 });

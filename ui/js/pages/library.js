@@ -1,6 +1,6 @@
 // Bibliothèque : onglets (installés, types, favoris, émulation, collections, boutiques), tri, grille.
 import { t } from '../i18n.js';
-import { el, esc, icon, lib, favs, settings, saveSettings, sourceOf, store, sfx } from '../core.js';
+import { el, esc, icon, lib, favs, fmt, settings, saveSettings, sourceOf, store, sfx } from '../core.js';
 import { definePage, nav, go, focusIn, glyph, renderHints } from '../nav.js';
 import { gameCard } from '../cards.js';
 import { openGame, setBackground, heroUrl } from './game.js';
@@ -119,7 +119,8 @@ definePage('library', {
     const grid = el('div', 'grid');
     items.forEach(g => {
       const card = gameCard(g, 'capsule', openGame);
-      card.append(el('span', 'card-caption', '<b>' + esc(g.name) + '</b>'));
+      const sub = g.playtime ? fmt.playtime(g.playtime) : (g.lastPlayed ? fmt.played(g.lastPlayed) : '');
+      card.append(el('span', 'card-caption', `<b>${esc(g.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`));
       grid.append(card);
     });
     root.append(grid);

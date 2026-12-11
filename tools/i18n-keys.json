@@ -557,10 +557,14 @@
   "ui/js/pages/emulation.js"
  ],
  "<span class=\"label-long\">Onglets</span>": [
+  "ui/js/pages/game.js",
   "ui/js/pages/library.js"
  ],
  "<span class=\"label-long\">Réglages</span>": [
   "ui/js/pages/emulation.js"
+ ],
+ "<span class=\"label-long\">Sections</span>": [
+  "ui/js/main.js"
  ],
  "<span class=\"now-playing\">En cours</span>": [
   "ui/js/pages/game.js"
@@ -860,7 +864,8 @@
   "ui/js/widget.js"
  ],
  "Aperçu": [
-  "ui/js/pages/artpicker.js"
+  "ui/js/pages/artpicker.js",
+  "ui/js/pages/game.js"
  ],
  "Aperçu des ambiances": [
   "ui/js/personalization-settings.js"
@@ -953,6 +958,7 @@
   "ui/js/pages/settings.js"
  ],
  "Arrêter": [
+  "ui/js/main.js",
   "ui/js/pages/game.js",
   "ui/js/widget.js"
  ],
@@ -1595,10 +1601,12 @@
   "ui/js/personalization-settings.js"
  ],
  "Compatibilité partielle": [
-  "ui/js/pages/game.js"
+  "ui/js/pages/game.js",
+  "ui/js/pages/home.js"
  ],
  "Compatible manette": [
-  "ui/js/pages/game.js"
+  "ui/js/pages/game.js",
+  "ui/js/pages/home.js"
  ],
  "Compatibles manette": [
   "ui/js/pages/library.js"
@@ -2565,6 +2573,9 @@
  "Indiquer un émulateur…": [
   "ui/js/pages/emulation.js"
  ],
+ "Informations": [
+  "ui/js/pages/game.js"
+ ],
  "Infos": [
   "ui/js/pages/emulation.js"
  ],
@@ -3375,6 +3386,9 @@
   "host/server.js",
   "host/syscontrol.ps1"
  ],
+ "Mode jeu": [
+  "ui/index.html"
+ ],
  "Mode mémorisé pour la batterie": [
   "ui/js/qam.js"
  ],
@@ -3765,6 +3779,7 @@
   "ui/js/pages/add.js"
  ],
  "Partie en cours": [
+  "ui/js/main.js",
   "ui/js/pages/home.js"
  ],
  "Partiellement nuageux": [
@@ -4077,6 +4092,9 @@
  "Proposer mes jeux aux consoles": [
   "ui/js/pages/settings.js"
  ],
+ "Propriétés": [
+  "ui/js/pages/game.js"
+ ],
  "Protocole non installe : {a}": [
   "host/launch.ps1"
  ],
@@ -4230,6 +4248,9 @@
  "Rechercher un jeu, un réglage, une action…": [
   "ui/js/pages/search.js"
  ],
+ "Rechercher…": [
+  "ui/index.html"
+ ],
  "Recommencer du début": [
   "ui/js/pages/emulation.js"
  ],
@@ -4347,6 +4368,7 @@
   "ui/js/pages/emulation.js"
  ],
  "Reprendre": [
+  "ui/js/main.js",
   "ui/js/pages/emulation.js",
   "ui/js/pages/home.js"
  ],
@@ -4565,6 +4587,9 @@
  ],
  "Secteur": [
   "ui/js/qam.js"
+ ],
+ "Sections de l’accès rapide": [
+  "ui/index.html"
  ],
  "Sécurisé": [
   "ui/js/statusbar.js"

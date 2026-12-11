@@ -2,8 +2,8 @@
 // mode d'alimentation, profil de la console, puissance, fréquence de l'écran, limite de charge),
 // en sections que l'utilisateur choisit et ordonne (Paramètres → Accès rapide).
 import { t, locale } from './i18n.js';
-import { $, el, esc, icon, api, settings, saveSettings, toast, sfx } from './core.js';
-import { nav, focusIn } from './nav.js';
+import { $, $$, el, esc, icon, api, settings, saveSettings, toast, sfx } from './core.js';
+import { nav, focusIn, scrollToPos } from './nav.js';
 
 /**
  * Raccourcis de l'accès rapide, fournis par la page qui l'affiche : l'interface de KaneMode
@@ -13,12 +13,14 @@ import { nav, focusIn } from './nav.js';
 export const qamShortcuts = { list: [], leave: () => {} };
 
 export const QAM_SECTIONS = [
-  { id: 'quick', label: t('Réglages rapides'), desc: t('Volume, luminosité, Wi-Fi, Bluetooth, mode nuit') },
-  { id: 'perf', label: t('Performance'), desc: t('Mode d’alimentation, profil de la console, puissance, fréquence de l’écran') },
-  { id: 'battery', label: t('Batterie'), desc: t('Niveau, source, limite de charge') },
-  { id: 'shortcuts', label: t('Raccourcis'), desc: t('Alimentation, streaming, Dolby Atmos') },
-  { id: 'monitor', label: t('Moniteur'), desc: t('Processeur et mémoire en direct') },
+  { id: 'quick', icon: 'i-sliders', label: t('Réglages rapides'), desc: t('Volume, luminosité, Wi-Fi, Bluetooth, mode nuit') },
+  { id: 'perf', icon: 'i-bolt', label: t('Performance'), desc: t('Mode d’alimentation, profil de la console, puissance, fréquence de l’écran') },
+  { id: 'battery', icon: 'i-battery', label: t('Batterie'), desc: t('Niveau, source, limite de charge') },
+  { id: 'shortcuts', icon: 'i-grid', label: t('Raccourcis'), desc: t('Alimentation, streaming, Dolby Atmos') },
+  { id: 'monitor', icon: 'i-cpu', label: t('Moniteur'), desc: t('Processeur et mémoire en direct') },
 ];
+
+let activeQamSection = 'quick';
 
 /** Sections affichées, dans l'ordre choisi. */
 export function qamOrder() {
@@ -212,8 +214,9 @@ function toggle(iconId, label, on, onToggle, key) {
   }, key);
 }
 
-const section = (title, ...children) => {
+const section = (id, title, ...children) => {
   const s = el('div', 'qam-section');
+  s.dataset.qamSection = id;
   s.append(el('h3', '', esc(title)), ...children.filter(Boolean));
   return s;
 };
@@ -234,12 +237,12 @@ const BUILD = {
     kids.push(toggles);
     if (sys && sys.volume != null) kids.push(slider('i-volume', sys.volume, { unit: ' %', onChange: v => send('volume', v).catch(() => {}), key: 'volume' }));
     if (sys && sys.brightness != null) kids.push(slider('i-sun', sys.brightness, { unit: ' %', onChange: v => send('brightness', v).catch(() => {}), key: 'brightness' }));
-    return section(t('Réglages rapides'), ...kids);
+    return section('quick', t('Réglages rapides'), ...kids);
   },
 
   perf() {
     const kids = [];
-    if (!sys) return section(t('Performance'), el('div', 'qam-note', t('Lecture des réglages du système…')));
+    if (!sys) return section('perf', t('Performance'), el('div', 'qam-note', t('Lecture des réglages du système…')));
     // Mode de performance : règle tout d'un coup (Windows, processeur, profil de la console)
     const modeSeg = segment(PERF_MODES, sys.mode, applyMode, 'mode');
     modeSeg.classList.add('perf-mode', 'big');
@@ -269,7 +272,7 @@ const BUILD = {
     const details = el('div', 'toggles');
     details.append(toggle('i-gear', t('Réglages détaillés'), settings.qamPerfDetails !== false, on => { settings.qamPerfDetails = on; saveSettings(); renderQam('perf-details', false); }, 'perf-details'));
     kids.push(details);
-    if (settings.qamPerfDetails === false) return section(t('Performance'), ...kids);
+    if (settings.qamPerfDetails === false) return section('perf', t('Performance'), ...kids);
     const vendor = sys.vendor;
     if (vendor && vendor.modes) {
       kids.push(label(t('Profil de la console')), segment(vendor.modes.map(m => [m, VENDOR_LABELS[m] || m]), vendor.mode, v => sendPerf('vendor', v).then(st => { if (st && st.modes) sys.vendor = st; settings.tdpActive = 0; saveSettings(); paintLive(true); }), 'vendor'));
@@ -307,7 +310,7 @@ const BUILD = {
       kids.push(label(t('Fréquence de l’écran')), segment(rates.map(hz => [hz, hz + t(' Hz')]), sys.refresh.current, v => send('refresh', +v), 'refresh'));
     }
     if (!kids.length) kids.push(el('div', 'qam-note', t('Aucun réglage de performance disponible sur ce PC.')));
-    return section(t('Performance'), ...kids);
+    return section('perf', t('Performance'), ...kids);
   },
 
   battery() {
@@ -325,7 +328,7 @@ const BUILD = {
       kids.push(label(t('Limite de charge (préserve la batterie)')),
         segment([[60, '60 %'], [80, '80 %'], [100, '100 %']], v.chargeLimit, p => send('chargelimit', +p), 'charge'));
     }
-    return section(t('Batterie'), ...kids);
+    return section('battery', t('Batterie'), ...kids);
   },
 
   shortcuts() {
@@ -334,15 +337,78 @@ const BUILD = {
     for (const [iconId, text, act, key] of qamShortcuts.list) {
       row.append(nav(el('div', 'chip-btn', `${icon(iconId)}${esc(text)}`), () => { qamShortcuts.leave(); act(); }, key));
     }
-    return section(t('Raccourcis'), row);
+    return section('shortcuts', t('Raccourcis'), row);
   },
 
   monitor() {
-    return section(t('Moniteur'),
+    return section('monitor', t('Moniteur'),
       el('div', 'meter', t('<span>Processeur</span><div class="bar"><i id="cpu-bar"></i></div><output id="cpu-val">—</output>')),
       el('div', 'meter', t('<span>Mémoire</span><div class="bar"><i id="mem-bar"></i></div><output id="mem-val">—</output>')));
   },
 };
+
+/** Met à jour l'icône active dans le rail latéral façon SteamOS et le titre d'en-tête. */
+export function syncQamRail(id) {
+  const order = qamOrder();
+  if (!order.length) return;
+  const pick = order.includes(id) ? id : order[0];
+  activeQamSection = pick;
+  const meta = QAM_SECTIONS.find(s => s.id === pick);
+  const title = $('#qam-title');
+  if (title && meta) title.textContent = meta.label;
+  $$('#qam-rail .qam-rail-btn').forEach(b => {
+    const on = b.dataset.section === pick;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+}
+
+/** Saute directement à une section de l'accès rapide (clic sur le rail ou LB / RB). */
+export function jumpQamSection(id) {
+  const sec = $(`#qam-body [data-qam-section="${id}"]`);
+  const scroller = $('#qam-main') || $('#qam');
+  if (!sec || !scroller) return false;
+  syncQamRail(id);
+  const head = $('#qam .qam-head');
+  const headH = head ? head.offsetHeight : 0;
+  scrollToPos(scroller, 'y', Math.max(0, sec.offsetTop - headH - 4), false);
+  const first = sec.querySelector('[data-nav]');
+  if (first) focusIn(sec, first.dataset.key, { scroll: false });
+  return true;
+}
+
+/** Change de section dans le rail latéral via LB / RB. */
+export function stepQamSection(dir) {
+  const order = qamOrder();
+  if (order.length < 2) return false;
+  const cur = order.indexOf(activeQamSection);
+  const next = order[(Math.max(0, cur) + dir + order.length) % order.length];
+  sfx('move');
+  return jumpQamSection(next);
+}
+
+/** Suit le focus à l'intérieur de l'accès rapide pour allumer la bonne icône du rail. */
+export function trackQamFocus(target) {
+  const sec = target && target.closest && target.closest('[data-qam-section]');
+  if (sec && sec.dataset.qamSection) syncQamRail(sec.dataset.qamSection);
+}
+
+function buildRail(order) {
+  const rail = $('#qam-rail');
+  if (!rail) return;
+  rail.replaceChildren(...order.map(id => {
+    const meta = QAM_SECTIONS.find(s => s.id === id);
+    const b = el('button', 'qam-rail-btn', icon(meta.icon));
+    b.type = 'button';
+    b.tabIndex = -1;
+    b.dataset.section = id;
+    b.title = meta.label;
+    b.setAttribute('aria-label', meta.label);
+    b.addEventListener('click', e => { e.stopPropagation(); sfx('select'); jumpQamSection(id); });
+    return b;
+  }));
+  syncQamRail(activeQamSection);
+}
 
 /** Lecture de l'état du système en avance : l'accès rapide s'ouvre directement complet, sans saut. */
 export const prefetchQam = () => api.get('/api/sys').then(v => { sys = v; }).catch(() => {});
@@ -350,11 +416,16 @@ export const prefetchQam = () => api.get('/api/sys').then(v => { sys = v; }).cat
 /** Dessine l'accès rapide ; les réglages du système arrivent juste après (sans bloquer l'ouverture). */
 export async function renderQam(focusKey, reload = true) {
   const body = $('#qam-body');
+  const scroller = $('#qam-main') || $('#qam');
   const draw = key => {
-    const top = $('#qam').scrollTop;
-    body.replaceChildren(...qamOrder().map(id => BUILD[id]()));
-    $('#qam').scrollTop = top;
+    const top = scroller.scrollTop;
+    const order = qamOrder();
+    body.replaceChildren(...order.map(id => BUILD[id]()));
+    buildRail(order);
+    scroller.scrollTop = top;
     if (key) focusIn($('#qam'), key, { scroll: false });
+    const focusedNow = $('#qam .focused');
+    if (focusedNow) trackQamFocus(focusedNow);
     paintLive();
   };
   draw(focusKey);

@@ -4,6 +4,16 @@ Ce fichier résume le projet pour reprendre le travail sans contexte. **Répondr
 français.** Tout le texte visible (interface, messages, notes de version) et les commentaires du code
 sont en français. Les messages de commit sont en anglais.
 
+## Version 4.42.0 : refonte visuelle et ergonomique façon SteamOS 3.6
+
+- **Langage visuel SteamOS 3.6** (`ui/app.css`) : palette bleu ardoise (`#0e141b` / `#171d25` / `#212b38`, vert Steam `#59bf40`), flous translucides (`backdrop-filter`, désactivés sous `lowfx` et `solid`), barre du haut avec pilule de recherche centrée (`Rechercher…`) et îlot d’état verre dépoli, notifications toast ancrées en bas à droite avec filet d’accent.
+- **Accueil cinéma** (`ui/js/pages/home.js`) : fond dynamique plus lumineux, carte de reprise enrichie (boutique, temps de jeu, compatibilité manette, CTA vert Steam), première carte de « Jeux récents » en format panoramique `.hero-card` alignée avec les jaquettes portrait, pastille compatibilité manette dans `.home-info`.
+- **Accès rapide à rail vertical** (`ui/index.html`, `ui/js/qam.js`, `ui/js/main.js`) : rail d’icônes vertical sur le bord droit (`Réglages rapides`, `Performance`, `Batterie`, `Raccourcis`, `Moniteur`) avec témoin lumineux bleu, saut direct par `LB`/`RB` ou clic, suivi automatique au focus/défilement ; tous les contrôles restent montés pour une navigation fluide.
+- **Menu principal et barre du haut** (`ui/index.html`, `ui/js/main.js`) : bandeau « Partie en cours » (Reprendre / Arrêter) en tête du menu et indicateur actif dans `#topbar` lorsqu’un jeu tourne, filet bleu sur la page active.
+- **Fiche de jeu à onglets** (`ui/js/pages/game.js`) : mini-bandeau collant au défilement (`.game-sticky`), bouton Performance direct (`i-bolt`), icône Propriétés (`i-gear`), badge compatibilité manette dans `.stats`, et barre d’onglets `LB`/`RB` (`Aperçu`, `Points de reprise`, `Succès`, `Informations`).
+- **Bibliothèque** (`ui/js/pages/library.js`, `ui/app.css`) : barre d’onglets soulignée façon SteamOS (36 collections sur une ligne préservées) et temps de jeu dans la légende au focus.
+- **Vérifications** : `check-code.js` (0 erreur), `i18n.js` (`en` : 0 manquant, 0 en trop), `verify-interface.cjs` (20/20 dont 120 mises en page FR/EN), 27/27 tests unitaires, captures visuelles vérifiées.
+
 ## Version 4.41.0 : points de reprise visuels de l’émulation et moteur KanePlay à jour
 
 - **Points de reprise visuels** : `host/lib/emu-states.js` (liste `.state.auto`/`.stateN` + miniatures `.png`, activation dans `.state.auto` avec `.bak`, suppression sécurisée), `savestate_thumbnail_enable: 'true'` dans `emu-setup.js`, routes `GET /api/emu/states`, `POST /api/emu/states/load`, `POST /api/emu/states/delete` dans `server.js`, frise visuelle dans `ui/js/pages/game.js` + `ui/app.css` + traductions `en.json` (`0` manquant, `0` en trop).

@@ -70,6 +70,9 @@
     <!-- Streaming : écran avec le triangle de lecture (logo des jeux d'un autre PC) -->
     <symbol id="i-stream" viewBox="0 0 24 24"><path d="M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v2H7v-2h3v-2H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v9h16V6H4zm6 1.5 5 3-5 3v-6z"/></symbol>
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z"/></symbol>
   </svg>
 
   <div id="boot" hidden></div>
@@ -84,25 +87,30 @@
   <div id="bg"><div class="bg-layer"></div><div class="bg-layer"></div><div class="bg-shade"></div></div>
 
   <header id="topbar">
-    <div id="page-title"></div>
+    <div class="top-left">
+      <div id="page-title"></div>
+      <button class="top-running clickable" id="top-running" hidden tabindex="-1"><i class="live-dot"></i><span></span></button>
+    </div>
+    <button class="top-search clickable" data-hint="y" aria-label="Rechercher" title="Rechercher" tabindex="-1"><svg><use href="#i-search"/></svg><span class="top-search-label">Rechercher…</span></button>
     <div class="status">
       <span id="mouse-pill" hidden><svg><use href="#i-mouse"/></svg><span>Souris</span></span>
       <span id="busy" hidden><i class="spinner"></i><span></span></span>
       <svg class="update-dot" id="update-dot" hidden><use href="#i-download2"/></svg>
-      <button class="clickable" data-hint="y" aria-label="Rechercher" title="Rechercher" tabindex="-1"><svg><use href="#i-search"/></svg></button>
       <!-- Icônes de la barre d'état : chacune ouvre son onglet du panneau d'état (js/statusbar.js) -->
-      <button class="clickable st-btn" id="bell-btn" data-status="notifs" aria-label="Notifications" title="Notifications" tabindex="-1"><svg><use href="#i-bell"/></svg><i class="st-dot" id="bell-dot" hidden></i></button>
-      <button class="clickable st-btn" data-status="net" aria-label="Réseau" title="Réseau" tabindex="-1"><svg id="net-icon"><use href="#i-wifi"/></svg></button>
-      <span id="battery" class="bat clickable st-btn" data-status="battery" role="button" data-state="normal" hidden>
-        <svg class="bat-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <rect class="bat-cap" x="10" y="1.8" width="4" height="2.4" rx="0.6"/>
-          <rect class="bat-body" x="7.2" y="4.2" width="9.6" height="17.6" rx="1.8"/>
-          <rect class="bat-fill" x="9" y="6" width="6" height="14" rx="0.8"/>
-          <path class="bat-glyph bat-bolt" d="M13.2 6.6 8.9 13.4h2.7l-.8 4.9 4.3-6.8h-2.7z"/>
-          <path class="bat-glyph bat-leaf" d="M15.4 7.4c-4.6 0-7 2.4-7 6.2 0 1 .3 1.9.8 2.6l-1 1.4 1 .7 1-1.4c.7.4 1.4.6 2.2.6 3.4 0 4.2-3.6 3-10.1zm-4.6 8.2 2.6-4.4-.9-.5-2.6 4.4z"/>
-          <path class="bat-glyph bat-turbo" d="M12 6.4c.3 2.2-1.2 3.1-2.2 4.4-.8 1-1.3 2.1-1.3 3.4 0 2.2 1.6 3.9 3.5 3.9s3.5-1.7 3.5-3.9c0-1.5-.6-2.4-1.2-3.1-.1 1-.6 1.6-1.2 1.8.6-2.3-.1-4.9-1.1-6.5z"/>
-        </svg><span></span></span>
-      <button class="clickable st-btn st-clock" data-status="clock" aria-label="Heure et météo" tabindex="-1"><span id="clock-weather" hidden></span><span id="clock"></span></button>
+      <div class="status-tray">
+        <button class="clickable st-btn" id="bell-btn" data-status="notifs" aria-label="Notifications" title="Notifications" tabindex="-1"><svg><use href="#i-bell"/></svg><i class="st-dot" id="bell-dot" hidden></i></button>
+        <button class="clickable st-btn" data-status="net" aria-label="Réseau" title="Réseau" tabindex="-1"><svg id="net-icon"><use href="#i-wifi"/></svg></button>
+        <span id="battery" class="bat clickable st-btn" data-status="battery" role="button" data-state="normal" hidden>
+          <svg class="bat-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect class="bat-cap" x="10" y="1.8" width="4" height="2.4" rx="0.6"/>
+            <rect class="bat-body" x="7.2" y="4.2" width="9.6" height="17.6" rx="1.8"/>
+            <rect class="bat-fill" x="9" y="6" width="6" height="14" rx="0.8"/>
+            <path class="bat-glyph bat-bolt" d="M13.2 6.6 8.9 13.4h2.7l-.8 4.9 4.3-6.8h-2.7z"/>
+            <path class="bat-glyph bat-leaf" d="M15.4 7.4c-4.6 0-7 2.4-7 6.2 0 1 .3 1.9.8 2.6l-1 1.4 1 .7 1-1.4c.7.4 1.4.6 2.2.6 3.4 0 4.2-3.6 3-10.1zm-4.6 8.2 2.6-4.4-.9-.5-2.6 4.4z"/>
+            <path class="bat-glyph bat-turbo" d="M12 6.4c.3 2.2-1.2 3.1-2.2 4.4-.8 1-1.3 2.1-1.3 3.4 0 2.2 1.6 3.9 3.5 3.9s3.5-1.7 3.5-3.9c0-1.5-.6-2.4-1.2-3.1-.1 1-.6 1.6-1.2 1.8.6-2.3-.1-4.9-1.1-6.5z"/>
+          </svg><span></span></span>
+        <button class="clickable st-btn st-clock" data-status="clock" aria-label="Heure et météo" tabindex="-1"><span id="clock-weather" hidden></span><span id="clock"></span></button>
+      </div>
     </div>
   </header>
 
@@ -123,7 +131,8 @@
   <div id="scrim"></div>
 
   <aside class="layer panel" id="menu" role="dialog" aria-modal="true" aria-label="Menu" aria-hidden="true" inert>
-    <div class="panel-head"><svg class="brand-mark"><use href="#i-brand"/></svg> KaneMode</div>
+    <div class="panel-head"><svg class="brand-mark"><use href="#i-brand"/></svg><div class="brand-title"><span>KaneMode</span><small>Mode jeu</small></div></div>
+    <div id="menu-running" class="menu-running" hidden></div>
     <div class="menu-item update-item" id="menu-update" data-nav data-key="update" data-action="update-open" hidden><svg><use href="#i-download2"/></svg><span>Mise à jour disponible</span></div>
     <!-- En haut du menu : à une pression de l'accueil, sans descendre toute la liste -->
     <div class="menu-item" data-nav data-key="power" data-action="power-open"><svg><use href="#i-power"/></svg>Alimentation</div>
@@ -145,8 +154,13 @@
   </aside>
 
   <aside class="layer panel" id="qam" role="dialog" aria-modal="true" aria-label="Accès rapide" aria-hidden="true" inert>
-    <div class="panel-head">Accès rapide</div>
-    <div id="qam-body"></div>
+    <div class="qam-shell">
+      <div class="qam-main" id="qam-main">
+        <div class="panel-head qam-head"><span id="qam-title">Accès rapide</span><span class="qam-shoulders"><span class="shoulder" data-glyph="lb"></span><span class="shoulder" data-glyph="rb"></span></span></div>
+        <div id="qam-body"></div>
+      </div>
+      <nav class="qam-rail" id="qam-rail" aria-label="Sections de l’accès rapide"></nav>
+    </div>
   </aside>
 
   <!-- Menu d'alimentation : au centre de l'écran, grandes tuiles (lisible sur une console portable) -->

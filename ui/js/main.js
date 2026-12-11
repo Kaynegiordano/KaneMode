@@ -1,15 +1,15 @@
 // Démarrage : pages, menus latéraux, accès rapide, barre d'état, synchronisation avec l'hôte.
 import { t, locale, translateDom } from './i18n.js';
-import { $, $$, api, lib, settings, saveSettings, applyTheme, toast, on, fmt, native, store } from './core.js';
-import { state, go, refresh, openLayer, closeLayer, topLayer, currentPage, actions, hooks, focusIn, resetHistory, input, setNativePads } from './nav.js';
+import { $, $$, el, esc, icon, api, lib, settings, saveSettings, applyTheme, toast, on, fmt, native, store } from './core.js';
+import { state, go, refresh, openLayer, closeLayer, topLayer, currentPage, actions, hooks, focusIn, nav, resetHistory, input, setNativePads } from './nav.js';
 import { swapArt } from './cards.js';
 import { confirmDialog } from './widgets.js';
 import { playBoot } from './boot.js';
 import { sleepNow } from './power.js';
-import { renderQam, prefetchQam, startLive, stopLive, qamShortcuts } from './qam.js';
+import { renderQam, prefetchQam, startLive, stopLive, qamShortcuts, stepQamSection, trackQamFocus } from './qam.js';
 import './statusbar.js';
 import './edges.js';
-import { exitToDesktop, openStreaming } from './pages/game.js';
+import { exitToDesktop, openStreaming, running, resumeGame, stopGame } from './pages/game.js';
 import './personalization-runtime.js';
 import './pages/home.js';
 import './pages/library.js';
@@ -86,10 +86,46 @@ actions.exit = () => { actions['overlay-leave'](); closeLayer(); exitToDesktop()
 actions['stream-open'] = () => { actions['overlay-leave'](); closeLayer(); openStreaming(); };
 
 // ---------- Menu principal ----------
-hooks.menu = () => openLayer({
-  el: $('#menu'), name: 'menu', scrim: true, focusKey: state.page, onClose: overlayClosed,
-  hints: () => [['a', t('Sélectionner')], ['b', t('Fermer')]],
+function runningGame() {
+  for (const id of running) {
+    const g = lib.byId(id);
+    if (g) return g;
+  }
+  return null;
+}
+function paintRunningChrome() {
+  const g = runningGame();
+  const pill = $('#top-running');
+  if (pill) {
+    pill.hidden = !g;
+    if (g) $('span', pill).textContent = g.name;
+  }
+  const box = $('#menu-running');
+  if (!box) return;
+  box.hidden = !g;
+  if (!g) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="mr-head"><i class="live-dot"></i><div><small>${esc(t('Partie en cours'))}</small><b>${esc(g.name)}</b></div></div><div class="mr-acts"></div>`;
+  const acts = $('.mr-acts', box);
+  acts.append(
+    nav(el('div', 'mr-btn primary', `${icon('i-play')}<span>${esc(t('Reprendre'))}</span>`), () => { actions['overlay-leave'](); closeLayer(); resumeGame(g); }, 'mr-resume'),
+    nav(el('div', 'mr-btn danger', `${icon('i-power')}<span>${esc(t('Arrêter'))}</span>`), () => { actions['overlay-leave'](); closeLayer(); stopGame(g); }, 'mr-stop'),
+  );
+}
+on('running', paintRunningChrome);
+$('#top-running')?.addEventListener('click', e => {
+  e.stopPropagation();
+  const g = runningGame();
+  if (g) go('game', { id: g.id });
 });
+
+hooks.menu = () => {
+  paintRunningChrome();
+  const g = runningGame();
+  return openLayer({
+    el: $('#menu'), name: 'menu', scrim: true, focusKey: g ? 'mr-resume' : state.page, onClose: overlayClosed,
+    hints: () => [['a', t('Sélectionner')], ['b', t('Fermer')]],
+  });
+};
 actions['menu-go'] = elm => {
   actions['overlay-leave']();
   closeLayer();
@@ -160,7 +196,9 @@ hooks.qam = () => openLayer({
   el: $('#qam'), name: 'qam', scrim: true,
   onOpen: () => { renderQam().then(pollSystem); sysTimer = setInterval(pollSystem, 1500); startLive(); },
   onClose: () => { clearInterval(sysTimer); stopLive(); overlayClosed(); },
-  hints: () => [['a', t('Sélectionner')], [['left', 'right'], t('Régler')], ['b', t('Fermer')]],
+  onFocus: target => trackQamFocus(target),
+  button: k => (k === 'lb' ? stepQamSection(-1) : k === 'rb' ? stepQamSection(1) : false),
+  hints: () => [[['lb', 'rb'], t('<span class="label-long">Sections</span>')], ['a', t('Sélectionner')], [['left', 'right'], t('Régler')], ['b', t('Fermer')]],
 });
 
 // ---------- Barre d'état ----------
