@@ -140,26 +140,34 @@ function create({ vendors = async () => null } = {}) {
 
   /**
    * Préréglage 1 clic « Boost IPS Pilote » :
-   *  - AMD (ROG Ally X, Radeon) : RSR + AFMF + Anti-Lag
-   *  - NVIDIA (RTX 40/50)       : Smooth Motion + Faible latence + Mise à l'échelle qualité
+   *  - AMD (ROG Ally X, Radeon) : RSR (si exposé) + AFMF + Anti-Lag
+   *  - NVIDIA (RTX 40/50)       : Smooth Motion (si exposé) + Faible latence + Mise à l'échelle qualité
+   * Ignore proprement les fonctions non exposées par le pilote (ex. RSR sur certains pilotes OEM ROG Ally X)
+   * afin de ne pas bloquer l'activation des autres fonctions disponibles.
    */
   async function boost(enable) {
     const on = !!enable;
     const t = await pick();
     if (!t) throw new Error(reason);
-    const plan = t.id === 'amd'
+    const cur = await state(true);
+    const candidates = t.id === 'amd'
       ? ['rsr', 'afmf', 'antilag']
       : t.id === 'nvidia'
         ? ['smooth', 'antilag', 'nis']
         : ['antilag'];
-    const applied = [], errors = [];
-    for (const f of plan) {
+    const applied = [], skipped = [], errors = [];
+    // Sur AMD, RSR et RIS (Radeon Image Sharpening) sont mutuellement exclusifs dans le pilote
+    if (t.id === 'amd' && on && cur.rsr && cur.ris && cur.ris.on) {
+      try { await set('ris', 0); } catch { /* ignoré si déjà inactif */ }
+    }
+    for (const f of candidates) {
       if (!TOOLS[t.id].features.includes(f)) continue;
+      if (!cur || !cur[f]) { skipped.push(f); continue; }
       try { await set(f, on ? 1 : 0); applied.push(f); }
       catch (e) { errors.push(`${f}: ${e.message}`); }
     }
     const st = await state(true);
-    return { ...st, boostOn: on, applied, errors };
+    return { ...st, boostOn: on, applied, skipped, errors };
   }
 
   const stop = () => ORDER.forEach(id => tools[id].stop());

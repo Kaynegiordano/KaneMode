@@ -663,26 +663,45 @@ const BUILDERS = {
     const g = st.graphics || {};
     const isAmd = (g.vendor || st.vendor) === 'amd';
     const isNv = (g.vendor || st.vendor) === 'nvidia';
+    const FEAT_LABEL = { rsr: 'RSR', afmf: 'AFMF', antilag: isAmd ? 'Anti-Lag' : t('Faible latence'), smooth: 'Smooth Motion', nis: 'NIS' };
     if (g.available && (isAmd || isNv)) {
-      const boostOn = isAmd ? !!(g.rsr?.on || g.afmf?.on) : !!(g.smooth?.on || g.nis?.on);
-      s.append(switchRow({
-        key: 'driver-boost',
-        title: t('Boost IPS Pilote ({gpu})', { gpu: isAmd ? 'AMD : RSR + AFMF + Anti-Lag' : 'NVIDIA : Smooth Motion + Faible latence' }),
-        desc: isAmd
-          ? t('Idéal sur ROG Ally X : met à l’échelle en plein écran et double les IPS sans surcharge IA lourde')
-          : t('Active la génération d’images pilote NVIDIA Smooth Motion, la faible latence et la mise à l’échelle'),
-        on: boostOn,
-        onToggle: async on => {
-          busy(on ? t('Activation du Boost IPS Pilote…') : t('Désactivation du Boost IPS Pilote…'));
-          try {
-            const r = await api.post('/api/graphics/boost', { on });
-            if (r.errors && r.errors.length) toast(r.errors[0], { error: true });
-            else toast(on ? t('Boost IPS Pilote activé') : t('Boost IPS Pilote désactivé'));
-          } catch (e) { toast(e.message, { error: true }); }
-          busy(null);
-          rerender('driver-boost');
-        },
-      }));
+      const plan = isAmd ? ['rsr', 'afmf', 'antilag'] : ['smooth', 'antilag', 'nis'];
+      const avail = plan.filter(f => g[f]);
+      const primary = (isAmd ? ['rsr', 'afmf'] : ['smooth', 'nis']).filter(f => g[f]);
+      const activePool = primary.length ? primary : avail;
+      const boostOn = activePool.some(f => g[f]?.on);
+      if (avail.length) {
+        const gpuSummary = `${isAmd ? 'AMD' : 'NVIDIA'} : ${avail.map(f => FEAT_LABEL[f]).join(' + ')}`;
+        s.append(switchRow({
+          key: 'driver-boost',
+          title: t('Boost IPS Pilote ({gpu})', { gpu: gpuSummary }),
+          desc: isAmd
+            ? t('Idéal sur ROG Ally X : active automatiquement les fonctions prises en charge par le pilote AMD sans surcharge IA lourde')
+            : t('Active la génération d’images pilote NVIDIA Smooth Motion, la faible latence et la mise à l’échelle'),
+          on: boostOn,
+          onToggle: async on => {
+            busy(on ? t('Activation du Boost IPS Pilote…') : t('Désactivation du Boost IPS Pilote…'));
+            try {
+              const r = await api.post('/api/graphics/boost', { on });
+              const done = (r.applied || []).map(f => FEAT_LABEL[f] || f);
+              if (done.length) {
+                toast(on
+                  ? t('Boost IPS Pilote activé ({list})', { list: done.join(' + ') })
+                  : t('Boost IPS Pilote désactivé ({list})', { list: done.join(' + ') }));
+              } else if (r.errors && r.errors.length) {
+                toast(r.errors[0], { error: true });
+              } else {
+                toast(t('Aucune fonction Boost exposée par ce pilote · utilisez OptiScaler ou Magpie ci-dessous'), { error: true });
+              }
+            } catch (e) { toast(e.message, { error: true }); }
+            busy(null);
+            rerender('driver-boost');
+          },
+        }));
+      }
+      if (isAmd && !g.rsr) {
+        s.append(el('div', 'notice', t('RSR n’est pas exposé par le pilote graphique actuel sur cet écran. <b>AFMF</b>, <b>OptiScaler (FSR 3.1 + Frame Gen par jeu)</b> et <b>Magpie</b> ci-dessous fonctionnent indépendamment de RSR.')));
+      }
     }
     const opt = st.optiscaler || {};
     actionRow(s, 'i-bolt',

@@ -215,16 +215,25 @@ function tiles() {
     if (gfx.smooth) add({ key: 'smooth', cat: 'graphics', icon: 'afmf', title: t('Smooth Motion'), on: gfx.smooth.on, sub: gfx.smooth.on ? t('Génération d’images NVIDIA') : '', act: () => sendGfx('smooth', !gfx.smooth.on) });
     if (gfx.nis) add({ key: 'nis', cat: 'graphics', icon: 'rsr', title: t('Mise à l’échelle NVIDIA'), on: gfx.nis.on, act: () => sendGfx('nis', !gfx.nis.on) });
     if (gfx.vendor === 'amd' || gfx.vendor === 'nvidia') {
-      const boostOn = gfx.vendor === 'amd' ? !!(gfx.rsr?.on && gfx.afmf?.on) : !!(gfx.smooth?.on && gfx.antilag?.on);
-      add({ key: 'boost', cat: 'graphics', icon: 'boost', title: t('Boost IPS Pilote'), on: boostOn,
-        sub: gfx.vendor === 'amd' ? 'RSR + AFMF + Anti-Lag' : 'Smooth Motion + Latence',
-        act: async () => {
-          try {
-            gfx = await api.post('/api/graphics/boost', { on: !boostOn });
-            toast(!boostOn ? t('Boost IPS Pilote activé') : t('Boost IPS Pilote désactivé'));
-            render();
-          } catch (e) { toast(e.message, { error: true }); }
-        } });
+      const isAmd = gfx.vendor === 'amd';
+      const names = { rsr: 'RSR', afmf: 'AFMF', antilag: isAmd ? 'Anti-Lag' : t('Latence'), smooth: 'Smooth Motion', nis: 'NIS' };
+      const avail = (isAmd ? ['rsr', 'afmf', 'antilag'] : ['smooth', 'antilag', 'nis']).filter(f => gfx[f]);
+      const primary = (isAmd ? ['rsr', 'afmf'] : ['smooth', 'nis']).filter(f => gfx[f]);
+      const activePool = primary.length ? primary : avail;
+      const boostOn = activePool.some(f => gfx[f]?.on);
+      if (avail.length) {
+        add({ key: 'gfx-boost', cat: 'graphics', icon: 'boost', title: t('Boost IPS Pilote'), on: boostOn,
+          sub: avail.map(f => names[f]).join(' + '),
+          act: async () => {
+            try {
+              gfx = await api.post('/api/graphics/boost', { on: !boostOn });
+              if (gfx.applied && gfx.applied.length) toast(!boostOn ? t('Boost IPS Pilote activé') : t('Boost IPS Pilote désactivé'));
+              else if (gfx.errors && gfx.errors.length) toast(gfx.errors[0], { error: true });
+              else toast(t('Aucune fonction Boost exposée par ce pilote'), { error: true });
+              render();
+            } catch (e) { toast(e.message, { error: true }); }
+          } });
+      }
     }
     if (gfx.antilag) add({ key: 'antilag', cat: 'graphics', icon: 'antilag', title: V.antilag, on: gfx.antilag.on, sub: gfx.antilag.boost ? t('Avec Boost') : '', act: () => sendGfx('antilag', !gfx.antilag.on) });
     // Synchronisation verticale (NVIDIA) : au choix du jeu, forcée ou coupée pour tous les jeux

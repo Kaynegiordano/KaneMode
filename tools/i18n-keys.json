@@ -1088,6 +1088,13 @@
  "Aucune erreur récente de KaneMode.": [
   "ui/js/pages/settings.js"
  ],
+ "Aucune fonction Boost exposée par ce pilote": [
+  "ui/js/qam.js",
+  "ui/js/widget.js"
+ ],
+ "Aucune fonction Boost exposée par ce pilote · utilisez OptiScaler ou Magpie ci-dessous": [
+  "ui/js/pages/settings.js"
+ ],
  "Aucune image (.png, .jpg, .webp) dans ce dossier.": [
   "ui/js/pages/add.js"
  ],
@@ -1295,14 +1302,18 @@
   "ui/js/pages/settings.js"
  ],
  "Boost IPS Pilote activé": [
-  "ui/js/pages/settings.js",
   "ui/js/qam.js",
   "ui/js/widget.js"
  ],
+ "Boost IPS Pilote activé ({list})": [
+  "ui/js/pages/settings.js"
+ ],
  "Boost IPS Pilote désactivé": [
-  "ui/js/pages/settings.js",
   "ui/js/qam.js",
   "ui/js/widget.js"
+ ],
+ "Boost IPS Pilote désactivé ({list})": [
+  "ui/js/pages/settings.js"
  ],
  "Boutique": [
   "ui/js/pages/game.js"
@@ -2296,6 +2307,7 @@
  ],
  "Faible latence": [
   "ui/js/monitor.js",
+  "ui/js/pages/settings.js",
   "ui/js/widget.js"
  ],
  "Favori": [
@@ -2548,7 +2560,7 @@
  "Icône": [
   "ui/js/pages/artpicker.js"
  ],
- "Idéal sur ROG Ally X : met à l’échelle en plein écran et double les IPS sans surcharge IA lourde": [
+ "Idéal sur ROG Ally X : active automatiquement les fonctions prises en charge par le pilote AMD sans surcharge IA lourde": [
   "ui/js/pages/settings.js"
  ],
  "Identifiant d’application Windows invalide": [
@@ -3061,6 +3073,9 @@
  ],
  "Langue de l’interface, des widgets Game Bar et du streaming": [
   "ui/js/pages/settings.js"
+ ],
+ "Latence": [
+  "ui/js/widget.js"
  ],
  "Le {date}": [
   "ui/js/core.js"
@@ -4759,6 +4774,9 @@
  ],
  "Route inconnue": [
   "host/server.js"
+ ],
+ "RSR n’est pas exposé par le pilote graphique actuel sur cet écran. <b>AFMF</b>, <b>OptiScaler (FSR 3.1 + Frame Gen par jeu)</b> et <b>Magpie</b> ci-dessous fonctionnent indépendamment de RSR.": [
+  "ui/js/pages/settings.js"
  ],
  "Sa description se dévoile une fois débloqué.": [
   "ui/js/pages/game.js"

@@ -271,13 +271,25 @@ const BUILD = {
       overlayNote);
     const details = el('div', 'toggles');
     if (gfx && gfx.available && (gfx.vendor === 'amd' || gfx.vendor === 'nvidia')) {
-      const boostOn = gfx.vendor === 'amd' ? !!(gfx.rsr?.on || gfx.afmf?.on) : !!(gfx.smooth?.on || gfx.nis?.on);
-      details.append(toggle('i-bolt', t('Boost IPS Pilote'), boostOn, async on => {
-        try {
-          gfx = await api.post('/api/graphics/boost', { on });
-          toast(on ? t('Boost IPS Pilote activé') : t('Boost IPS Pilote désactivé'));
-        } catch (e) { toast(e.message, { error: true }); throw e; }
-      }, 'gfx-boost'));
+      const isAmd = gfx.vendor === 'amd';
+      const avail = (isAmd ? ['rsr', 'afmf', 'antilag'] : ['smooth', 'antilag', 'nis']).filter(f => gfx[f]);
+      const primary = (isAmd ? ['rsr', 'afmf'] : ['smooth', 'nis']).filter(f => gfx[f]);
+      const activePool = primary.length ? primary : avail;
+      const boostOn = activePool.some(f => gfx[f]?.on);
+      if (avail.length) {
+        details.append(toggle('i-bolt', t('Boost IPS Pilote'), boostOn, async on => {
+          try {
+            gfx = await api.post('/api/graphics/boost', { on });
+            if (gfx.applied && gfx.applied.length) {
+              toast(on ? t('Boost IPS Pilote activé') : t('Boost IPS Pilote désactivé'));
+            } else if (gfx.errors && gfx.errors.length) {
+              toast(gfx.errors[0], { error: true });
+            } else {
+              toast(t('Aucune fonction Boost exposée par ce pilote'), { error: true });
+            }
+          } catch (e) { toast(e.message, { error: true }); throw e; }
+        }, 'gfx-boost'));
+      }
     }
     details.append(toggle('i-gear', t('Réglages détaillés'), settings.qamPerfDetails !== false, on => { settings.qamPerfDetails = on; saveSettings(); renderQam('perf-details', false); }, 'perf-details'));
     kids.push(details);

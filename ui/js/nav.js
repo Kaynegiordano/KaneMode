@@ -175,12 +175,12 @@ export function setFocus(target, { scroll = true, sound = true } = {}) {
   const row = target.closest('.row'), zone = target.closest('[data-zone]');
   if (row) row._navLast = target;
   if (zone) zone._navLast = target;
+  const owner = topLayer() || currentPage();
+  if (owner && owner.onFocus) owner.onFocus(target);
   if (scroll) reveal(target, scroll === 'instant');
   const sc = scrollerOf(target, 'y'), c = target.getBoundingClientRect();
   const k = sc ? sc.getBoundingClientRect().height / sc.offsetHeight || 1 : 1; // CSS zoom (voir reveal)
   spot = { sc, k, x: c.left + c.width / 2, y: c.top + c.height / 2 + (sc ? sc.scrollTop * k : 0) };
-  const owner = topLayer() || currentPage();
-  if (owner && owner.onFocus) owner.onFocus(target);
 }
 
 // ---------- Défilement ----------
@@ -291,9 +291,12 @@ export function move(dir) {
   if (focused._dir && focused._dir(dir) === true) return; // ex. curseurs
   const vertical = dir === 'up' || dir === 'down';
   // Zones (ex. catégories et réglages des Paramètres) : haut et bas restent dans la zone,
-  // gauche et droite passent d'une zone à l'autre.
+  // gauche et droite passent d'une zone à l'autre (sauf si la zone est une bande horizontale empilée).
   const zone = focused.closest('[data-zone]');
-  if (vertical && zone) items = items.filter(e => zone.contains(e));
+  if (vertical && zone && getComputedStyle(zone).overflowX !== 'auto') items = items.filter(e => zone.contains(e));
+  // Rangée horizontale (.row) : haut et bas quittent toujours la rangée (jamais de saut latéral dans la même ligne)
+  const curRow = focused.closest('.row');
+  if (vertical && curRow) items = items.filter(e => !curRow.contains(e));
   const r = focused.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   const cands = [];
