@@ -21,7 +21,7 @@ public sealed class HidGamepads : IDisposable
     private readonly XState[] States = new XState[Max];
     private readonly bool[] Connected = new bool[Max];
 
-    public struct XState { public ushort Buttons; public byte Extra; public short LX, LY, RX, RY; public byte LT, RT; }
+    public struct XState { public ushort Buttons; public byte Extra; public short LX, LY, RX, RY; public byte LT, RT; public bool HasBattery; public byte Battery; public bool Charging; }
     private readonly PadKind[] _kind = new PadKind[Max];
     public bool SonyConnected { get { lock (_lock) return Enumerable.Range(0, Max).Any(i => DualShockReports.IsSony(_kind[i]) && Connected[i]); } }
     /// <summary>Manette non-Xbox lue en HID (PlayStation, Nintendo).</summary>
@@ -32,6 +32,18 @@ public sealed class HidGamepads : IDisposable
     /// <summary>Joy-Con seul : − et + sont sur deux manettes (Select + Start se lit sur la paire).</summary>
     public bool JoyConSlot(int slot) { lock (_lock) return _kind[slot] == PadKind.JoyCon && Connected[slot]; }
     public bool Snapshot(int slot, out XState state) { lock (_lock) { state = States[slot]; return Connected[slot]; } }
+
+    /// <summary>État de la batterie d'une manette HID connectée (PlayStation, Nintendo), si elle le remonte.</summary>
+    internal (PadKind Kind, bool Builtin, bool Bluetooth, bool HasBattery, byte Battery, bool Charging)? BatteryInfo(int slot)
+    {
+        lock (_lock)
+        {
+            if (slot < 0 || slot >= Max || !Connected[slot]) return null;
+            var dev = _devices.Values.FirstOrDefault(d => d.Slot == slot);
+            var s = States[slot];
+            return (dev?.Kind ?? _kind[slot], dev != null && IsBuiltin(dev.Vendor, dev.Product), dev?.Bluetooth ?? false, s.HasBattery, s.Battery, s.Charging);
+        }
+    }
 
     // Lecture par Raw Input : décodage identique à celui de ReadLoop, à partir du rapport reçu par le système
     private sealed record Dev(int Slot, IntPtr Pre, Dictionary<(byte, ushort), ValueRange> Ranges, PadKind Kind, bool Bluetooth, int Length,

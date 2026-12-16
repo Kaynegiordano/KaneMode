@@ -107,6 +107,21 @@ public static class Native
         return list;
     }
 
+    /// <summary>
+    /// Toutes les fenêtres visibles de premier niveau, y compris les boîtes de dialogue modales possédées
+    /// (ex. #32770 d'erreur, EULA ou conflit Steam Cloud qui ont un GW_OWNER).
+    /// </summary>
+    public static List<IntPtr> VisibleTopAndModalWindows()
+    {
+        var list = new List<IntPtr>();
+        EnumWindows((h, _) =>
+        {
+            if (IsWindowVisible(h) && !IsCloaked(h)) list.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
@@ -457,6 +472,21 @@ public static class Native
         return sent == inputs.Count;
 
         static INPUT Key(ushort vk, uint flags) => new() { Type = 1 /* INPUT_KEYBOARD */, Key = new KEYBDINPUT { Vk = vk, Flags = flags } };
+    }
+
+    /// <summary>Saisit une chaîne de caractères Unicode dans la fenêtre active (indépendant de l'agencement clavier).</summary>
+    public static bool SendUnicodeText(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return true;
+        const uint KEYUP = 0x0002, UNICODE = 0x0004;
+        var inputs = new INPUT[text.Length * 2];
+        for (int i = 0; i < text.Length; i++)
+        {
+            ushort ch = text[i];
+            inputs[i * 2] = new INPUT { Type = 1, Key = new KEYBDINPUT { Vk = 0, Scan = ch, Flags = UNICODE } };
+            inputs[i * 2 + 1] = new INPUT { Type = 1, Key = new KEYBDINPUT { Vk = 0, Scan = ch, Flags = UNICODE | KEYUP } };
+        }
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
     }
 
     // ---------- Souris simulée (mode souris à la manette, voir XInputPads) ----------

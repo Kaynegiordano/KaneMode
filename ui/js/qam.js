@@ -2,7 +2,7 @@
 // mode d'alimentation, profil de la console, puissance, fréquence de l'écran, limite de charge),
 // en sections que l'utilisateur choisit et ordonne (Paramètres → Accès rapide).
 import { t, locale } from './i18n.js';
-import { $, $$, el, esc, icon, api, settings, saveSettings, toast, sfx } from './core.js';
+import { $, $$, el, esc, icon, api, settings, saveSettings, toast, sfx, padBatteries, padModelName } from './core.js';
 import { nav, focusIn, scrollToPos, input } from './nav.js';
 
 /**
@@ -304,6 +304,27 @@ const BUILD = {
       kids.push(el('div', 'qam-note', t('Profil de la console indisponible : {a}', { a: esc(vendor.error) })));
     }
     if (vendor && vendor.tdp) {
+      // Auto-TDP dynamique : ajuste automatiquement les watts pour maintenir une cible d'images/s
+      const atdp = sys.autoTdp || { enabled: false, targetFps: 60 };
+      const autoRow = el('div', 'toggles');
+      autoRow.append(toggle('i-bolt', t('Auto-TDP dynamique'), !!atdp.enabled, async on => {
+        const r = await api.post('/api/auto-tdp', { enabled: on }).catch(e => { toast(e.message, { error: true }); throw e; });
+        sys.autoTdp = r;
+        toast(on ? t('Auto-TDP activé · cible {n} i/s', { n: r.targetFps }) : t('Auto-TDP désactivé'));
+        renderQam('auto-tdp', false);
+      }, 'auto-tdp'));
+      kids.push(autoRow);
+      if (atdp.enabled) {
+        kids.push(label(t('Cible Auto-TDP')),
+          segment([[30, '30 i/s'], [40, '40 i/s'], [45, '45 i/s'], [60, '60 i/s']], atdp.targetFps || 60, async v => {
+            const r = await api.post('/api/auto-tdp', { enabled: true, targetFps: +v });
+            sys.autoTdp = r;
+            toast(t('Cible Auto-TDP : {n} i/s', { n: +v }));
+          }, 'auto-tdp-fps'),
+          el('div', 'qam-note', atdp.currentWatts
+            ? t('En cours : {w} W régulés pour viser {n} i/s et économiser la batterie', { w: atdp.currentWatts, n: atdp.targetFps || 60 })
+            : t('Ajuste automatiquement les watts pendant un jeu pour tenir la cible sans surconsommer')));
+      }
       // Puissance (TDP) : un curseur, ou les trois limites en mode avancé
       const lim = vendor.tdp;
       const cur = Object.assign({ spl: Math.round((lim.min + lim.max) / 2) }, settings.tdpLimits || {});
@@ -347,6 +368,13 @@ const BUILD = {
       }).catch(() => {});
     }
     const kids = [box];
+    if (padBatteries.length) {
+      kids.push(label(t('Manettes sans fil')));
+      for (const p of padBatteries) {
+        const pct = Math.max(0, Math.min(100, p.pct));
+        kids.push(el('div', 'meter', `<span>${esc(padModelName(p))}${p.charging ? ' ⚡' : ''}</span><div class="bar"><i style="width:${pct}%"></i></div><output>${pct} %</output>`));
+      }
+    }
     const v = sys && sys.vendor;
     if (v && v.chargeLimit != null) {
       kids.push(label(t('Limite de charge (préserve la batterie)')),

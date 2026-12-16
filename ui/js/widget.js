@@ -47,6 +47,7 @@ const PATHS = {
   monitor: 'M3 5h18v11H3zM8 20h8M12 16v4M6 12l3-3 3 2 5-5',
   vsync: 'M3 5h18v14H3zM3 10h18M3 14h18',
   mouse: 'M12 3a6 6 0 0 0-6 6v6a6 6 0 0 0 12 0V9a6 6 0 0 0-6-6zM12 3v7M6 10h12',
+  keyboard: 'M3 6h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zm3 3v2m4-2v2m4-2v2m4-2v2M6 13v1m12-1v1m-9 1h6',
 };
 const svg = id => `<svg class="hud-i" viewBox="0 0 24 24"><path d="${PATHS[id]}"/></svg>`;
 
@@ -276,6 +277,22 @@ function tiles() {
   const v = sys.vendor;
   if (tdpLimits()) {
     const lim = tdpLimits();
+    const atdp = sys.autoTdp || { enabled: false, targetFps: 60 };
+    add({ key: 'autotdp', cat: 'perf', icon: 'tdp', title: t('Auto-TDP'),
+      value: atdp.enabled ? t('{n} i/s', { n: atdp.targetFps || 60 }) : t('Désactivé'), lit: !!atdp.enabled,
+      sub: atdp.currentWatts ? `${atdp.currentWatts} W` : t('Régulation dynamique'),
+      choice: {
+        options: [[0, t('Désactivé')], [30, '30 i/s'], [40, '40 i/s'], [45, '45 i/s'], [60, '60 i/s'], [90, '90 i/s']],
+        get: () => (sys.autoTdp && sys.autoTdp.enabled ? sys.autoTdp.targetFps || 60 : 0),
+        set: async fps => {
+          try {
+            const r = await api.post('/api/auto-tdp', fps ? { enabled: true, targetFps: fps } : { enabled: false });
+            sys.autoTdp = r;
+            prove('autotdp', true, fps ? t('cible {n} i/s', { n: fps }) : t('désactivé'));
+          } catch (e) { toast(e.message, { error: true }); }
+          render();
+        },
+      } });
     add({ key: 'tdp', cat: 'perf', icon: 'tdp', title: 'Puissance (TDP)', value: `${tdpValue()} W`, bar: (100 * (tdpValue() - lim.min)) / (lim.max - lim.min),
       slider: { min: lim.min, max: lim.max, step: 1, pad: 1, fmt: w => `${w} W`, get: tdpValue,
         set: w => { sys.customTdp = w; sys.mode = 'custom'; soon('tdp', () => send('tdp', w)); } } });
@@ -324,6 +341,10 @@ function tiles() {
           toast(mouse ? t('Mode souris : stick = curseur, A = clic, Y = clic droit, B = retour') : t('Mode souris désactivé'));
         } catch (e) { toast(e.message, { error: true }); }
         render();
+      } });
+    add({ key: 'osk', cat: 'pad', icon: 'keyboard', title: t('Clavier virtuel'), value: t('Ouvrir'), sub: t('Ou Select + Y à la manette'),
+      act: async () => {
+        try { await toApp('osk', { open: true }); } catch (e) { toast(e.message, { error: true }); }
       } });
   }
 

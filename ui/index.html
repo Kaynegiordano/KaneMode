@@ -100,6 +100,7 @@
       <div class="status-tray">
         <button class="clickable st-btn" id="bell-btn" data-status="notifs" aria-label="Notifications" title="Notifications" tabindex="-1"><svg><use href="#i-bell"/></svg><i class="st-dot" id="bell-dot" hidden></i></button>
         <button class="clickable st-btn" data-status="net" aria-label="Réseau" title="Réseau" tabindex="-1"><svg id="net-icon"><use href="#i-wifi"/></svg></button>
+        <button class="clickable st-btn st-pad-bat" id="pad-battery" data-status="battery" aria-label="Batterie des manettes" title="Batterie des manettes" hidden tabindex="-1"><svg><use href="#i-gamepad"/></svg><span></span></button>
         <span id="battery" class="bat clickable st-btn" data-status="battery" role="button" data-state="normal" hidden>
           <svg class="bat-icon" viewBox="0 0 24 24" aria-hidden="true">
             <rect class="bat-cap" x="10" y="1.8" width="4" height="2.4" rx="0.6"/>
@@ -117,6 +118,7 @@
   <main id="pages">
     <section class="page" id="page-home"></section>
     <section class="page" id="page-library"></section>
+    <section class="page" id="page-store"></section>
     <section class="page" id="page-game"></section>
     <section class="page" id="page-search"></section>
     <section class="page" id="page-add"></section>
@@ -136,6 +138,7 @@
     <div class="menu-item update-item" id="menu-update" data-nav data-key="update" data-action="update-open" hidden><svg><use href="#i-download2"/></svg><span>Mise à jour disponible</span></div>
     <div class="menu-item" data-nav data-key="home" data-action="menu-go" data-page="home"><svg><use href="#i-home"/></svg>Accueil</div>
     <div class="menu-item" data-nav data-key="library" data-action="menu-go" data-page="library"><svg><use href="#i-library"/></svg>Bibliothèque</div>
+    <div class="menu-item" data-nav data-key="store" data-action="menu-go" data-page="store"><svg><use href="#i-store"/></svg>Boutique · Pour vous</div>
     <div class="menu-item" data-nav data-key="search" data-action="menu-go" data-page="search"><svg><use href="#i-search"/></svg>Rechercher</div>
     <div class="menu-item" data-nav data-key="emulation" data-action="menu-go" data-page="emulation"><svg><use href="#i-rom"/></svg>Émulation</div>
     <div class="menu-item" data-nav data-key="stream" data-action="stream-open"><svg><use href="#i-gamepad"/></svg>Streaming</div>

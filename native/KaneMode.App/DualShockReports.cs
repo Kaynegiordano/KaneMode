@@ -108,6 +108,15 @@ internal static class DualShockReports
         state.LX = Axis8(p[0]); state.LY = Axis8(p[1], true); state.RX = Axis8(p[2]); state.RY = Axis8(p[3], true);
         state.LT = p[7]; state.RT = p[8];
         Buttons(ref state, p[4], p[5], p[6], dualSenseFull: false);
+        // Niveau de batterie DualShock 4 (octet 29 après l'identifiant : bits 0-3 niveau 0..10, bit 4 câble/charge)
+        if (p.Length >= 30 && (p[29] != 0 || (p.Length >= 35 && p[34] != 0)))
+        {
+            bool charging = (p[29] & 0x10) != 0;
+            int raw = p[29] & 0x0F;
+            state.HasBattery = true;
+            state.Charging = charging && raw < 11;
+            state.Battery = (byte)(charging ? (raw >= 11 ? 100 : Math.Min(100, raw * 10)) : Math.Min(100, raw * 10 + 5));
+        }
         return true;
     }
 
@@ -119,6 +128,18 @@ internal static class DualShockReports
         state.LX = Axis8(p[0]); state.LY = Axis8(p[1], true); state.RX = Axis8(p[2]); state.RY = Axis8(p[3], true);
         state.LT = p[4]; state.RT = p[5];
         Buttons(ref state, p[7], p[8], p[9], dualSenseFull: true);
+        // Niveau de batterie DualSense (octet 52 à partir de LX : bits 4-7 état 0=décharge/1=charge/2=pleine, bits 0-3 niveau 0..10)
+        if (p.Length >= 53)
+        {
+            int batState = (p[52] >> 4) & 0x0F;
+            int raw = p[52] & 0x0F;
+            if ((batState is 0 or 1 or 2) && (p[52] != 0 || p[6] != 0))
+            {
+                state.HasBattery = true;
+                state.Charging = batState == 1;
+                state.Battery = (byte)(batState == 2 ? 100 : Math.Min(100, raw * 10 + 5));
+            }
+        }
         return true;
     }
 
@@ -158,6 +179,15 @@ internal static class DualShockReports
             int rx = r[9] | ((r[10] & 0x0F) << 8), ry = (r[10] >> 4) | (r[11] << 4);
             if (lx != 0 || ly != 0) { state.LX = S12(lx); state.LY = S12(ly); }
             if (rx != 0 || ry != 0) { state.RX = S12(rx); state.RY = S12(ry); }
+            // Niveau de batterie Switch Pro / Joy-Con (octet 2, quartet haut : bit 0 = charge, bits 1-3 = niveau 0..4)
+            if (r[2] != 0)
+            {
+                int hi = (r[2] >> 4) & 0x0F;
+                int lvl = hi >> 1;
+                state.HasBattery = true;
+                state.Charging = (hi & 1) != 0;
+                state.Battery = lvl switch { >= 4 => 100, 3 => 75, 2 => 40, 1 => 15, _ => 5 };
+            }
             return true;
         }
         if (r[0] == 0x3F && r.Length >= 4)

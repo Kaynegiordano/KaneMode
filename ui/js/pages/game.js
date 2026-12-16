@@ -140,6 +140,17 @@ native.on(m => {
 // Lancement en cours : l'écran reste affiché jusqu'à l'apparition du jeu, un second appui ne relance rien
 let launching = null;
 native.on(m => {
+  if (m.type === 'launch-blocker') {
+    if (launching && m.id === launching.g.id) {
+      const L = launching.layer;
+      launching = null;
+      if (topLayer() === L) closeLayer(L);
+    }
+    toast(m.autoMouse
+      ? t('Action requise : {title} · mode souris activé pour valider', { title: m.title })
+      : t('Action requise : {title}', { title: m.title }), { notify: true });
+    return;
+  }
   if (!launching || m.id !== launching.g.id) return;
   if (m.type === 'game-started') {
     $('#launch-status').textContent = t('Bon jeu !');
@@ -411,11 +422,16 @@ const PERF_NAMES = { eco: t('Économie'), balanced: t('Équilibré'), performanc
 /** « 52 i/s en Performance · 41 i/s en Équilibré » : moyennes mesurées sur cette console. */
 const measured = modes => modes.map(m => t('{n} i/s en {mode}', { n: m.avg, mode: PERF_NAMES[m.mode] || m.mode })).join(' · ');
 async function gamePerfDialog(g) {
-  const [modes, limits, stats] = await Promise.all([api.get('/api/game-mode').catch(() => ({})), api.get('/api/game-fps').catch(() => ({})),
-    api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}&limits=1`).catch(() => ({ modes: [], limits: [] }))]);
+  const [modes, limits, stats, atdpInfo] = await Promise.all([api.get('/api/game-mode').catch(() => ({})), api.get('/api/game-fps').catch(() => ({})),
+    api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}&limits=1`).catch(() => ({ modes: [], limits: [] })),
+    api.get('/api/auto-tdp').catch(() => ({ games: {} }))]);
   const MODES = [['eco', t('Économie')], ['balanced', t('Équilibré')], ['performance', t('Performance')]];
   const mode = modes[g.id] || null;
   const fps = Number.isFinite(limits[g.id]) ? limits[g.id] : null;
+  const atdpMap = (atdpInfo && atdpInfo.games) || {};
+  const gameAtdp = Object.hasOwn(atdpMap, g.id) ? atdpMap[g.id] : null;
+  const atdpLabel = v => (v === null ? (atdpInfo && atdpInfo.enabled ? t('Général ({n} i/s)', { n: atdpInfo.targetFps || 60 }) : t('Suivre le réglage général'))
+    : v === 0 ? t('Désactivé pour ce jeu') : t('Cible {n} i/s', { n: v }));
   const hzNote = hz => (hz && hz !== stats.screen ? ' · ' + t('écran {hz} Hz', { hz }) : '');
   const fpsLabel = v => (v === null ? t('Limite générale') : v === 0 ? t('Sans limite') : t('{n} i/s', { n: v }) + hzNote(stats.refresh));
   const mark = on => (on ? ' ✓' : '');
@@ -425,6 +441,7 @@ async function gamePerfDialog(g) {
     text: t('Appliqué à chaque lancement de {name}. Les éventuels réglages doublons en jeu et dans le pilote sont désactivés automatiquement ; à la fermeture, vos réglages reviennent.', { name: esc(g.name) }) + seen,
     buttons: [
       { label: t('Mode de performance : {a}', { a: mode ? MODES.find(m => m[0] === mode)[1] : t('Mode en cours') }), value: 'mode', icon: 'i-cpu' },
+      ...(!g.streamHost ? [{ label: t('Auto-TDP dynamique : {a}', { a: atdpLabel(gameAtdp) }), value: 'autotdp', icon: 'i-bolt' }] : []),
       // La limite du pilote graphique vaut pour les jeux de cette machine, pas pour un jeu streamé
       ...(!g.streamHost ? [{ label: t('Limite d’images : {a}', { a: fpsLabel(fps) }), value: 'fps', icon: 'i-clock' }] : []),
       ...(!g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Manette du jeu : {a}…', { a: padModeLabel(g) }), value: 'pad', icon: 'i-gamepad' }] : []),
@@ -436,7 +453,19 @@ async function gamePerfDialog(g) {
   if (choice === 'pad') return gamePadDialog(g);
   if (choice === 'upscaler') return gameUpscalerDialog(g);
   const body = { id: g.id };
-  if (choice === 'mode') {
+  if (choice === 'autotdp') {
+    const pick = await dialog({
+      title: t('Auto-TDP dynamique du jeu'),
+      text: t('Ajuste automatiquement les watts de la console en direct pour tenir la cible d’images/s tout en économisant la batterie sur les scènes légères.'),
+      buttons: [
+        { label: t('Suivre le réglage général') + mark(gameAtdp === null), value: 'general' },
+        { label: t('Désactivé pour ce jeu') + mark(gameAtdp === 0), value: 'a0' },
+        ...[30, 40, 45, 60, 90].map(v => ({ label: t('Cible {n} i/s', { n: v }) + mark(gameAtdp === v), value: 'a' + v })),
+        { label: t('Retour'), value: null },
+      ],
+    });
+    if (pick) body.autoTdp = pick === 'general' ? null : +pick.slice(1);
+  } else if (choice === 'mode') {
     const pick = await dialog({
       title: t('Mode de performance du jeu'),
       buttons: [
@@ -484,9 +513,10 @@ async function gamePerfDialog(g) {
 async function paintPerfButton(btn, g) {
   if (!btn || !g) return;
   try {
-    const [modes, limits, opti] = await Promise.all([
+    const [modes, limits, atdpInfo, opti] = await Promise.all([
       api.get('/api/game-mode').catch(() => ({})),
       api.get('/api/game-fps').catch(() => ({})),
+      api.get('/api/auto-tdp').catch(() => ({ games: {} })),
       !g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay'
         ? api.get(`/api/upscalers/game?id=${encodeURIComponent(g.id)}`).catch(() => null)
         : Promise.resolve(null),
@@ -494,9 +524,12 @@ async function paintPerfButton(btn, g) {
     if (!btn.isConnected) return;
     const mode = modes[g.id] || null;
     const fps = Number.isFinite(limits[g.id]) ? limits[g.id] : null;
+    const atdpMap = (atdpInfo && atdpInfo.games) || {};
+    const atdp = Object.hasOwn(atdpMap, g.id) ? atdpMap[g.id] : null;
     const optiOn = !!(opti && opti.enabled);
     const parts = [];
     if (mode && PERF_NAMES[mode]) parts.push(PERF_NAMES[mode]);
+    if (atdp > 0) parts.push(t('Auto-TDP {n} i/s', { n: atdp }));
     if (fps != null) parts.push(fps === 0 ? t('Sans limite') : t('{n} i/s', { n: fps }));
     if (optiOn) parts.push('OptiScaler');
     const val = btn.querySelector('.btn-perf-txt b');

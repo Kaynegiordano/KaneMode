@@ -74,6 +74,31 @@ Assert("Select + Start + LB ignoré", sc.Step(8000, false, 0, (ushort)(BACK | ST
 // Pendant le streaming KanePlay, Select + LB est ignoré mais PS / Home fonctionne toujours
 Assert("Streaming : Select + LB ignoré", sc.Step(9000, false, 0, (ushort)(BACK | 0x100), true).Action == null && sc.Step(9300, false, 0, (ushort)(BACK | 0x100), true).Action == null);
 Assert("Streaming : Guide court fonctionne", sc.Step(9500, true, 0, 0, true).Action == null && sc.Step(9650, false, 0, 0, true).Action == "gamebar");
+// Select + Y → Clavier virtuel système
+Assert("Select + Y début", sc.Step(10100, false, 0, (ushort)(BACK | 0x8000), false).Action == null);
+Assert("Select + Y → Clavier virtuel", sc.Step(10300, false, 0, (ushort)(BACK | 0x8000), false).Action == "osk");
+Assert("Select + Y relâché", sc.Step(10400, false, 0, 0, false).Action == null);
+
+// Batterie décodée dans les rapports HID (Switch Pro 0x81 = 100 %, DualSense octet 54, DualShock 4 octet 30)
+DualShockReports.TryRead(PadKind.Nintendo, false, R(0x30, 0x0F, 0x81, 0x00, 0x80, 0x00, 0xCD, 0x98, 0x72, 0xB7, 0x27, 0x76), out var swBat);
+Assert("Switch Pro 0x30 : batterie 100 % décodée", swBat.HasBattery && swBat.Battery == 100 && !swBat.Charging);
+var ds5BatBuf = R(0x31, 0x10, 128, 128, 128, 128, 0, 0, 1, 0x08, 0x00, 0x00);
+ds5BatBuf[54] = 0x17; // état=1 (en charge), niveau=7 → 75 %
+DualShockReports.TryRead(PadKind.DualSense, true, ds5BatBuf, out var ds5Bat);
+Assert("DualSense BT 0x31 : batterie 75 % en charge décodée", ds5Bat.HasBattery && ds5Bat.Battery == 75 && ds5Bat.Charging);
+var ds4BatBuf = R(0x01, 128, 128, 128, 128, 0x08, 0x00, 0, 0, 0);
+ds4BatBuf[30] = 0x04; // sans fil, niveau=4 → 45 %
+DualShockReports.TryRead(PadKind.DualShock4, false, ds4BatBuf, out var ds4Bat);
+Assert("DualShock 4 USB : batterie 45 % décodée", ds4Bat.HasBattery && ds4Bat.Battery == 45 && !ds4Bat.Charging);
+
+// Smart Launch Watcher : détection des fenêtres bloquantes vs vraie fenêtre de jeu
+Assert("Smart Launch : DirectX redistribuable détecté", LaunchBlockerWatcher.Classify("DXSETUP", "#32770", "DirectX End User Runtime", false, 500, 380)?.Kind == "redist");
+Assert("Smart Launch : EasyAntiCheat Setup détecté", LaunchBlockerWatcher.Classify("EasyAntiCheat_Setup", "#32770", "EasyAntiCheat", false, 480, 320)?.Kind == "anticheat");
+Assert("Smart Launch : conflit Steam Cloud détecté", LaunchBlockerWatcher.Classify("steamwebhelper", "SDL_app", "Steam - Cloud Sync Conflict", false, 600, 420)?.Kind == "cloud");
+Assert("Smart Launch : contrat EULA détecté", LaunchBlockerWatcher.Classify("GameLauncher", "#32770", "End User License Agreement", false, 640, 480)?.Kind == "eula");
+Assert("Smart Launch : erreur #32770 détectée", LaunchBlockerWatcher.Classify("Game-Win64-Shipping", "#32770", "Fatal Error", false, 420, 200)?.Kind == "error");
+Assert("Smart Launch : grande fenêtre Steam principale ignorée", LaunchBlockerWatcher.Classify("steamwebhelper", "SDL_app", "Steam", true, 1920, 1080) == null);
+Assert("Smart Launch : vraie fenêtre de jeu ignorée", LaunchBlockerWatcher.Classify("Hades2", "SDL_app", "Hades II", true, 1920, 1080) == null);
 
 Console.WriteLine(fails == 0 ? "Décodage : tout passe" : $"Décodage : {fails} échec(s)");
 

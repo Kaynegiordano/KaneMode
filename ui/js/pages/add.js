@@ -23,9 +23,16 @@ export function pickFile(mode, title) {
 }
 function finishPick(path) { const r = pending; pending = null; if (r) r(path); }
 
+const CLOUD_GAMING = [
+  [t('Xbox Cloud Gaming'), 'https://www.xbox.com/play', 'xbox.com'],
+  ['GeForce NOW', 'https://play.geforcenow.com', 'geforcenow.com'],
+  ['Boosteroid Cloud', 'https://cloud.boosteroid.com', 'boosteroid.com'],
+  ['Amazon Luna', 'https://luna.amazon.fr', 'luna.amazon.fr'],
+  ['PlayStation Plus', 'https://www.playstation.com/fr-fr/ps-plus/', 'playstation.com'],
+];
+
 const WEB = [
   ['YouTube', 'https://www.youtube.com/tv'], [t('Netflix'), 'https://www.netflix.com'], [t('Twitch'), 'https://www.twitch.tv'],
-  [t('Xbox Cloud Gaming'), 'https://www.xbox.com/play'], ['GeForce NOW', 'https://play.geforcenow.com'],
   [t('Spotify'), 'https://open.spotify.com'], [t('Disney+'), 'https://www.disneyplus.com'], [t('Prime Video'), 'https://www.primevideo.com'],
 ];
 
@@ -49,6 +56,16 @@ definePage('add', {
       newDetails({ draft: { name, target: v, type: 'app' } });
     }, 'web');
     root.append(choices);
+
+    root.append(el('h2', 'row-title', t('Cloud Gaming & Consoles <small>ajout direct parmi vos jeux</small>')));
+    const crow = el('div', 'row');
+    for (const [name, url, host] of CLOUD_GAMING) {
+      const tile = el('div', 'card tile');
+      tile.append(art({ name, art: {} }, []));
+      tile.querySelector('.gen').insertAdjacentHTML('beforeend', `<small style="position:relative;opacity:.7">${esc(host)}</small>`);
+      crow.append(nav(tile, () => newDetails({ draft: { name, target: url, type: 'game' } }), 'cloud:' + name));
+    }
+    root.append(crow);
 
     root.append(el('h2', 'row-title', t('Applis web populaires <small>un clic pour les ajouter</small>')));
     const row = el('div', 'row');

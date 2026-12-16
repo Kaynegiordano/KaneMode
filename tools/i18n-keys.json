@@ -65,6 +65,9 @@
  " octets": [
   "ui/js/core.js"
  ],
+ "« {q} » · {n} offre(s)": [
+  "ui/js/pages/store.js"
+ ],
  "« Super Nintendo », « PlayStation 2 »… un dossier par console est déjà prêt": [
   "ui/js/pages/emulation.js"
  ],
@@ -199,6 +202,12 @@
  ],
  "{n} autres pilotes publiés": [
   "ui/js/pages/settings.js"
+ ],
+ "{n} boutique": [
+  "ui/js/pages/store.js"
+ ],
+ "{n} boutiques comparées": [
+  "ui/js/pages/store.js"
  ],
  "{n} console": [
   "ui/js/pages/settings.js"
@@ -433,6 +442,9 @@
  "{status} · afficher dans la bibliothèque": [
   "ui/js/pages/settings.js"
  ],
+ "{title} retiré des suivis": [
+  "ui/js/pages/store.js"
+ ],
  "{total} jeux · {ready} prêts à installer": [
   "ui/js/accounts-settings.js"
  ],
@@ -555,7 +567,8 @@
  ],
  "<span class=\"label-long\">Onglets</span>": [
   "ui/js/pages/game.js",
-  "ui/js/pages/library.js"
+  "ui/js/pages/library.js",
+  "ui/js/pages/store.js"
  ],
  "<span class=\"label-long\">Réglages</span>": [
   "ui/js/pages/emulation.js"
@@ -604,6 +617,9 @@
  ],
  "★ {name} ajouté aux favoris": [
   "ui/js/pages/game.js"
+ ],
+ "★ {title} ajouté aux suivis": [
+  "ui/js/pages/store.js"
  ],
  "✓ Vérifié": [
   "ui/js/widget.js"
@@ -655,6 +671,9 @@
  "accessibilité taille texte": [
   "ui/js/pages/search.js"
  ],
+ "Accessible partout par-dessus les jeux et lanceurs via Select + Y, l’accès rapide ou le widget Game Bar, sans voler le focus.": [
+  "ui/js/whatsnew.js"
+ ],
  "Accueil": [
   "ui/index.html",
   "ui/js/pages/settings.js",
@@ -683,6 +702,12 @@
  ],
  "Action Dolby inconnue": [
   "host/lib/dolby.js"
+ ],
+ "Action requise : {title}": [
+  "ui/js/pages/game.js"
+ ],
+ "Action requise : {title} · mode souris activé pour valider": [
+  "ui/js/pages/game.js"
  ],
  "Activable jeu par jeu depuis la fiche du jeu → Performance du jeu (AMD & NVIDIA) · A pour mettre à jour": [
   "ui/js/pages/settings.js"
@@ -820,6 +845,12 @@
  "Ajouts perso": [
   "ui/js/core.js",
   "ui/js/pages/settings.js"
+ ],
+ "Ajuste automatiquement les watts de la console en direct pour tenir la cible d’images/s tout en économisant la batterie sur les scènes légères.": [
+  "ui/js/pages/game.js"
+ ],
+ "Ajuste automatiquement les watts pendant un jeu pour tenir la cible sans surconsommer": [
+  "ui/js/qam.js"
  ],
  "Alimentation": [
   "ui/index.html",
@@ -1054,6 +1085,9 @@
  "Aucun jeu reconnu dans {a}": [
   "host/lib/emu-archive.js"
  ],
+ "Aucun jeu suivi pour l’instant. Placez-vous sur une offre et appuyez sur {glyph} pour suivre son prix.": [
+  "ui/js/pages/store.js"
+ ],
  "Aucun mod pour ce jeu. Ils s’appliquent tout seuls au lancement, avec {e}.": [
   "ui/js/pages/emulation.js"
  ],
@@ -1140,6 +1174,12 @@
  "Aucune notification pour l’instant": [
   "ui/js/statusbar.js"
  ],
+ "Aucune offre disponible hors ligne pour ce filtre.": [
+  "ui/js/pages/store.js"
+ ],
+ "Aucune offre trouvée pour cette recherche.": [
+  "ui/js/pages/store.js"
+ ],
  "Aucune version publiée": [
   "ui/js/pages/settings.js"
  ],
@@ -1157,6 +1197,28 @@
  ],
  "Aussi réglable dans Apparence": [
   "ui/js/pages/settings.js"
+ ],
+ "Auto-TDP": [
+  "ui/js/widget.js"
+ ],
+ "Auto-TDP {n} i/s": [
+  "ui/js/pages/game.js"
+ ],
+ "Auto-TDP activé · cible {n} i/s": [
+  "ui/js/qam.js"
+ ],
+ "Auto-TDP désactivé": [
+  "ui/js/qam.js"
+ ],
+ "Auto-TDP dynamique": [
+  "ui/js/qam.js",
+  "ui/js/whatsnew.js"
+ ],
+ "Auto-TDP dynamique : {a}": [
+  "ui/js/pages/game.js"
+ ],
+ "Auto-TDP dynamique du jeu": [
+  "ui/js/pages/game.js"
  ],
  "Automatique": [
   "ui/js/pages/add.js",
@@ -1258,6 +1320,16 @@
  "Batterie {pct} %": [
   "ui/js/statusbar.js"
  ],
+ "Batterie des manettes": [
+  "ui/index.html",
+  "ui/js/whatsnew.js"
+ ],
+ "Batterie faible": [
+  "ui/js/statusbar.js"
+ ],
+ "Batterie faible : {name} ({pct} %)": [
+  "ui/js/core.js"
+ ],
  "Battle.net": [
   "ui/js/core.js"
  ],
@@ -1284,7 +1356,8 @@
   "ui/js/accounts-settings.js"
  ],
  "Bientôt": [
-  "ui/js/deals.js"
+  "ui/js/deals.js",
+  "ui/js/pages/store.js"
  ],
  "BIOS": [
   "ui/js/pages/emulation.js"
@@ -1341,7 +1414,15 @@
   "ui/js/pages/settings.js"
  ],
  "Boutique": [
-  "ui/js/pages/game.js"
+  "ui/js/pages/game.js",
+  "ui/js/pages/search.js",
+  "ui/js/pages/store.js"
+ ],
+ "Boutique · Pour vous": [
+  "ui/index.html",
+  "ui/js/deals.js",
+  "ui/js/pages/search.js",
+  "ui/js/whatsnew.js"
  ],
  "Boutique du jeu inconnue": [
   "host/lib/accounts.js"
@@ -1470,6 +1551,9 @@
  "Charge du processeur": [
   "ui/js/qam.js"
  ],
+ "Chargement des offres et recommandations…": [
+  "ui/js/pages/store.js"
+ ],
  "Chercher le jeu sur {b}": [
   "ui/js/pages/artpicker.js"
  ],
@@ -1575,6 +1659,22 @@
  "Cible : {a} {b}": [
   "ui/js/pages/game.js"
  ],
+ "cible {n} i/s": [
+  "ui/js/widget.js"
+ ],
+ "Cible {n} i/s": [
+  "ui/js/pages/game.js"
+ ],
+ "Cible Auto-TDP": [
+  "ui/js/qam.js"
+ ],
+ "Cible Auto-TDP : {n} i/s": [
+  "ui/js/qam.js"
+ ],
+ "Cible Auto-TDP invalide": [
+  "host/lib/auto-tdp.js",
+  "host/server.js"
+ ],
  "Cible de lancement invalide": [
   "host/launch.ps1",
   "host/lib/launch.js"
@@ -1600,6 +1700,14 @@
  "Classiques": [
   "ui/js/personalization-settings.js"
  ],
+ "Clavier virtuel": [
+  "ui/js/main.js",
+  "ui/js/pages/settings.js",
+  "ui/js/widget.js"
+ ],
+ "Clavier virtuel système": [
+  "ui/js/whatsnew.js"
+ ],
  "Clé API personnelle (facultative)": [
   "ui/js/pages/settings.js"
  ],
@@ -1608,6 +1716,9 @@
  ],
  "Clé SteamGridDB enregistrée": [
   "ui/js/pages/settings.js"
+ ],
+ "Cloud Gaming & Consoles <small>ajout direct parmi vos jeux</small>": [
+  "ui/js/pages/add.js"
  ],
  "Cocher": [
   "ui/js/pages/add.js"
@@ -1648,7 +1759,7 @@
  "Collections…": [
   "ui/js/pages/game.js"
  ],
- "Combinaisons universelles (Select + LB / RB)": [
+ "Combinaisons universelles (Select + LB / RB / Y)": [
   "ui/js/pages/settings.js"
  ],
  "Commande de son spatial indisponible": [
@@ -1680,8 +1791,29 @@
   "ui/js/pages/settings.js",
   "ui/js/personalization-settings.js"
  ],
+ "Comparaison des boutiques pour {title}…": [
+  "ui/js/pages/store.js"
+ ],
+ "Comparateur multi-boutiques": [
+  "ui/js/pages/store.js"
+ ],
+ "Comparer": [
+  "ui/js/pages/store.js"
+ ],
+ "Comparer les prix dans les boutiques": [
+  "ui/js/pages/store.js"
+ ],
+ "Comparer sur toutes les boutiques": [
+  "ui/js/pages/store.js"
+ ],
+ "Comparer un jeu": [
+  "ui/js/pages/store.js"
+ ],
  "Comparez les couleurs, fonds, sons et animations avant d’appliquer": [
   "ui/js/personalization-settings.js"
+ ],
+ "Compatibilité manette partielle": [
+  "ui/js/pages/store.js"
  ],
  "Compatibilité partielle": [
   "ui/js/pages/game.js",
@@ -1689,7 +1821,11 @@
  ],
  "Compatible manette": [
   "ui/js/pages/game.js",
-  "ui/js/pages/home.js"
+  "ui/js/pages/home.js",
+  "ui/js/pages/store.js"
+ ],
+ "Compatible manette · −{pct} %": [
+  "ui/js/pages/store.js"
  ],
  "Compatibles manette": [
   "ui/js/pages/library.js"
@@ -1842,6 +1978,9 @@
  "Ctrl + Alt + S sur le jeu en cours": [
   "ui/js/widget.js"
  ],
+ "Cyberpunk 2077, Baldur’s Gate 3, Hades…": [
+  "ui/js/pages/store.js"
+ ],
  "D’origine (émulateur)": [
   "ui/js/pages/emulation.js"
  ],
@@ -1981,6 +2120,9 @@
  "Désactivé : plus frais et plus économe, un peu moins rapide": [
   "ui/js/pages/settings.js"
  ],
+ "Désactivé pour ce jeu": [
+  "ui/js/pages/game.js"
+ ],
  "Désactivée : les jeux voient vos manettes telles quelles": [
   "ui/js/pages/settings.js"
  ],
@@ -2004,6 +2146,9 @@
  ],
  "Détecte les jeux de toutes les boutiques et les ROMs{a}": [
   "ui/js/pages/settings.js"
+ ],
+ "Détection immédiate des fenêtres bloquantes au lancement (UAC, EULA, conflit cloud, anti-triche, redistribuables) avec activation temporaire du mode souris.": [
+  "ui/js/whatsnew.js"
  ],
  "Développeur": [
   "ui/js/pages/emulation.js",
@@ -2151,6 +2296,9 @@
   "ui/js/pages/search.js",
   "ui/js/widgets.js"
  ],
+ "Effacer la recherche": [
+  "ui/js/pages/store.js"
+ ],
  "Effets allégés": [
   "ui/js/pages/settings.js"
  ],
@@ -2230,6 +2378,9 @@
  ],
  "En cours": [
   "ui/js/pages/home.js"
+ ],
+ "En cours : {w} W régulés pour viser {n} i/s et économiser la batterie": [
+  "ui/js/qam.js"
  ],
  "Énergie": [
   "ui/js/pages/settings.js"
@@ -2373,7 +2524,9 @@
   "ui/js/pages/emulation.js",
   "ui/js/pages/game.js",
   "ui/js/pages/settings.js",
-  "ui/js/statusbar.js"
+  "ui/js/pages/store.js",
+  "ui/js/statusbar.js",
+  "ui/js/whatsnew.js"
  ],
  "Fermeture de {a}…": [
   "ui/js/widget.js"
@@ -2475,6 +2628,9 @@
  "Format spatial vérifié dans Windows": [
   "ui/js/dolby-settings.js"
  ],
+ "Forte remise · −{pct} %": [
+  "ui/js/pages/store.js"
+ ],
  "Français": [
   "ui/js/i18n.js"
  ],
@@ -2499,6 +2655,9 @@
  ],
  "Game Bar et multitâche (manettes non-Xbox)": [
   "ui/js/pages/settings.js"
+ ],
+ "Général ({n} i/s)": [
+  "ui/js/pages/game.js"
  ],
  "Génération d’images NVIDIA": [
   "ui/js/widget.js"
@@ -2540,13 +2699,20 @@
   "ui/js/widget.js"
  ],
  "Gratuit": [
-  "ui/js/deals.js"
+  "ui/js/deals.js",
+  "ui/js/pages/store.js"
+ ],
+ "Gratuit à conserver": [
+  "ui/js/pages/store.js"
  ],
  "Gratuit bientôt": [
   "ui/js/deals.js"
  ],
  "Gratuit et open-source (GitHub officiel) : injecte FSR 3.1 / XeSS + Frame Gen dans vos jeux PC": [
   "ui/js/pages/settings.js"
+ ],
+ "Gratuits": [
+  "ui/js/pages/store.js"
  ],
  "Guide": [
   "ui/js/pages/settings.js"
@@ -2598,13 +2764,17 @@
  "HTTP {a}": [
   "host/lib/deals.js",
   "host/lib/emu-meta.js",
-  "host/lib/gpudrivers.js"
+  "host/lib/gpudrivers.js",
+  "host/lib/store-discovery.js"
  ],
  "Humidité": [
   "ui/js/statusbar.js"
  ],
  "Icône": [
   "ui/js/pages/artpicker.js"
+ ],
+ "Idéal à la manette": [
+  "ui/js/pages/store.js"
  ],
  "Identifiant d’application Windows invalide": [
   "host/lib/launch.js"
@@ -2915,6 +3085,7 @@
   "ui/js/widget.js"
  ],
  "Jeu inconnu": [
+  "host/lib/auto-tdp.js",
   "host/server.js"
  ],
  "Jeu introuvable": [
@@ -3014,6 +3185,12 @@
  "Journal illisible pour l’instant.": [
   "ui/js/pages/settings.js"
  ],
+ "Joy-Con": [
+  "ui/js/core.js"
+ ],
+ "Jusqu’au {d}": [
+  "ui/js/pages/store.js"
+ ],
  "KaneMode": [
   "ui/index.html",
   "ui/widget.html"
@@ -3023,6 +3200,9 @@
  ],
  "KaneMode · Moniteur": [
   "ui/monitor.html"
+ ],
+ "KaneMode {v} installé · découvrez les nouveautés dans Paramètres → Système": [
+  "ui/js/main.js"
  ],
  "KaneMode {version} disponible · Menu → Mise à jour": [
   "ui/js/main.js"
@@ -3396,6 +3576,12 @@
  "Manette du jeu : {a}…": [
   "ui/js/pages/game.js"
  ],
+ "Manette DualSense": [
+  "ui/js/core.js"
+ ],
+ "Manette DualShock 4": [
+  "ui/js/core.js"
+ ],
  "Manette intégrée": [
   "ui/js/pages/settings.js",
   "ui/js/widget.js"
@@ -3411,6 +3597,15 @@
  ],
  "Manette reconnectée : {replace}": [
   "ui/js/power.js"
+ ],
+ "Manette sans fil": [
+  "ui/js/core.js"
+ ],
+ "Manette Switch Pro": [
+  "ui/js/core.js"
+ ],
+ "Manette Xbox": [
+  "ui/js/core.js"
  ],
  "Manette Xbox pour les jeux": [
   "ui/js/pages/settings.js"
@@ -3435,6 +3630,10 @@
  ],
  "Manettes reconnectées": [
   "ui/js/main.js"
+ ],
+ "Manettes sans fil": [
+  "ui/js/qam.js",
+  "ui/js/statusbar.js"
  ],
  "Masqué (visible dans l’onglet « Masqués »)": [
   "ui/js/pages/game.js"
@@ -3754,6 +3953,9 @@
  "Netteté non réglable sur ce pilote Intel": [
   "native/KaneMode.Gpu/Intel.cpp"
  ],
+ "Niveau en direct dans la barre d’état et l’accès rapide pour les manettes sans fil Xbox, DualSense, DualShock 4 et Switch, avec alerte sous 20 %.": [
+  "ui/js/whatsnew.js"
+ ],
  "Niveau, source, limite de charge": [
   "ui/js/qam.js"
  ],
@@ -3825,7 +4027,8 @@
   "ui/js/statusbar.js"
  ],
  "Nouveau": [
-  "ui/js/deals.js"
+  "ui/js/deals.js",
+  "ui/js/pages/store.js"
  ],
  "nouveau pilote": [
   "ui/js/pages/settings.js"
@@ -3835,6 +4038,12 @@
  ],
  "Nouveautés": [
   "ui/js/pages/settings.js"
+ ],
+ "Nouveautés de cette version": [
+  "ui/js/pages/settings.js"
+ ],
+ "Nouveautés de KaneMode {v}": [
+  "ui/js/whatsnew.js"
  ],
  "Nouveaux jeux détectés, ajouts…": [
   "ui/js/pages/settings.js"
@@ -3855,10 +4064,14 @@
   "ui/js/pages/settings.js"
  ],
  "Offert": [
-  "ui/js/deals.js"
+  "ui/js/deals.js",
+  "ui/js/pages/store.js"
  ],
  "Offre introuvable : la liste a peut-être changé": [
   "host/server.js"
+ ],
+ "Offre invalide": [
+  "host/lib/store-discovery.js"
  ],
  "Onglet": [
   "ui/js/statusbar.js"
@@ -3899,6 +4112,9 @@
  "Orage": [
   "ui/js/statusbar.js"
  ],
+ "Ou Select + Y à la manette": [
+  "ui/js/widget.js"
+ ],
  "Ou Start maintenu 1 s": [
   "ui/js/widget.js"
  ],
@@ -3928,7 +4144,8 @@
   "ui/js/widget.js"
  ],
  "Ouverture dans {label}…": [
-  "ui/js/deals.js"
+  "ui/js/deals.js",
+  "ui/js/pages/store.js"
  ],
  "Ouverture de {emulator}…": [
   "ui/js/pages/game.js"
@@ -3943,7 +4160,8 @@
   "ui/js/pages/game.js"
  ],
  "Ouverture de la page {a}…": [
-  "ui/js/deals.js"
+  "ui/js/deals.js",
+  "ui/js/pages/store.js"
  ],
  "Ouverture de Lossless Scaling…": [
   "ui/js/widget.js"
@@ -3983,6 +4201,7 @@
   "ui/js/pages/emulation.js",
   "ui/js/pages/home.js",
   "ui/js/pages/library.js",
+  "ui/js/pages/store.js",
   "ui/js/widget.js"
  ],
  "Ouvrir {a}": [
@@ -4025,6 +4244,9 @@
  "Ouvrir Magpie ({v})": [
   "ui/js/pages/settings.js"
  ],
+ "Ouvrir sur {store}{price}": [
+  "ui/js/pages/store.js"
+ ],
  "Ouvrir Veyra-NRVideo ({v} · {pack})": [
   "ui/js/pages/settings.js"
  ],
@@ -4061,6 +4283,9 @@
  ],
  "Paramètres Windows > Jeux > Mode Xbox : choisissez KaneMode comme application d’accueil": [
   "ui/js/pages/settings.js"
+ ],
+ "Parce que vous jouez à {game}": [
+  "ui/js/pages/store.js"
  ],
  "Parcourir": [
   "ui/js/pages/add.js"
@@ -4230,6 +4455,9 @@
  "Playnite est introuvable": [
   "host/lib/accounts.js"
  ],
+ "Plébiscité · Metacritic {score}": [
+  "ui/js/pages/store.js"
+ ],
  "Plein écran (étiré)": [
   "ui/js/pages/emulation.js"
  ],
@@ -4254,11 +4482,17 @@
  "Police": [
   "ui/js/pages/settings.js"
  ],
+ "Populaire": [
+  "ui/js/deals.js"
+ ],
  "Portage PC : ses mods se règlent dans le jeu lui-même": [
   "host/server.js"
  ],
  "Position actuelle": [
   "ui/js/statusbar.js"
+ ],
+ "Possédé": [
+  "ui/js/pages/store.js"
  ],
  "Pour ce jeu seulement. Ce qui n’est pas changé ici suit les réglages de la console.": [
   "ui/js/pages/emulation.js"
@@ -4277,6 +4511,12 @@
  ],
  "Pour un grand écran vu de loin, ou l’écran d’une console portable": [
   "ui/js/pages/settings.js"
+ ],
+ "Pour vous": [
+  "ui/js/pages/store.js"
+ ],
+ "pour vous promotions bons plans gratuits suivis liste souhaits prix": [
+  "ui/js/pages/search.js"
  ],
  "Pourcentage de batterie": [
   "ui/js/pages/settings.js"
@@ -4377,7 +4617,8 @@
   "ui/js/pages/home.js"
  ],
  "Promotions": [
-  "ui/js/pages/settings.js"
+  "ui/js/pages/settings.js",
+  "ui/js/pages/store.js"
  ],
  "Promotions et nouveautés": [
   "ui/js/pages/settings.js"
@@ -4528,6 +4769,9 @@
  "Recherche en cours sur Windows Update…": [
   "ui/js/pages/settings.js"
  ],
+ "Recherche sur Steam, GOG et Epic…": [
+  "ui/js/pages/store.js"
+ ],
  "Recherche…": [
   "ui/js/pages/artpicker.js"
  ],
@@ -4555,6 +4799,12 @@
  ],
  "Rechercher…": [
   "ui/index.html"
+ ],
+ "Recommandations & comparateur": [
+  "ui/js/pages/search.js"
+ ],
+ "Recommandé · {genre}": [
+  "ui/js/pages/store.js"
  ],
  "Recommencer du début": [
   "ui/js/pages/emulation.js"
@@ -4654,6 +4904,12 @@
  "Régler": [
   "ui/js/main.js"
  ],
+ "Régulation automatique des watts en jeu pour tenir votre cible d’images/s (30, 40, 45, 60 i/s) et économiser la batterie.": [
+  "ui/js/whatsnew.js"
+ ],
+ "Régulation dynamique": [
+  "ui/js/widget.js"
+ ],
  "Réinitialiser le profil {name}": [
   "ui/js/personalization-settings.js"
  ],
@@ -4746,6 +5002,9 @@
  "Résultats": [
   "ui/js/pages/search.js"
  ],
+ "Résumé des fonctions ajoutées dans la dernière mise à jour de KaneMode": [
+  "ui/js/pages/settings.js"
+ ],
  "Retiré de « {name} »": [
   "ui/js/pages/game.js"
  ],
@@ -4776,6 +5035,9 @@
   "ui/js/pages/emulation.js",
   "ui/js/pages/game.js"
  ],
+ "Retirer des suivis": [
+  "ui/js/pages/store.js"
+ ],
  "Retirer la clé": [
   "ui/js/pages/settings.js"
  ],
@@ -4805,7 +5067,8 @@
   "ui/js/pages/game.js",
   "ui/js/pages/library.js",
   "ui/js/pages/search.js",
-  "ui/js/pages/settings.js"
+  "ui/js/pages/settings.js",
+  "ui/js/pages/store.js"
  ],
  "Retour au bureau Windows": [
   "ui/index.html"
@@ -4887,6 +5150,9 @@
  "Sans attendre de brancher ou débrancher le chargeur": [
   "ui/js/pages/settings.js"
  ],
+ "Sans fil": [
+  "ui/js/statusbar.js"
+ ],
  "Sans jaquette choisie, KaneMode cherche un visuel sur la boutique Steam pour les jeux, puis génère une jaquette à partir de l’icône du programme.": [
   "ui/js/pages/add.js"
  ],
@@ -4926,11 +5192,23 @@
  "Select : menu · Start : accès rapide": [
   "ui/js/pages/settings.js"
  ],
- "Select + LB : Multitâche (Vue des tâches) · Select + RB : Game Bar · fonctionne avec toutes les manettes (8BitDo, génériques…), en pause pendant le streaming.": [
+ "Select + LB : Multitâche · Select + RB : Game Bar · Select + Y : Clavier virtuel · fonctionne avec toutes les manettes, en pause pendant le streaming.": [
   "ui/js/pages/settings.js"
+ ],
+ "Sélection personnalisée": [
+  "ui/js/pages/store.js"
+ ],
+ "Sélection personnalisée & comparateur": [
+  "ui/js/deals.js"
+ ],
+ "Sélection personnalisée d’après vos genres les plus joués (jeux déjà possédés masqués), comparateur Steam / GOG / Epic et liste de souhaits.": [
+  "ui/js/whatsnew.js"
  ],
  "Sélectionné : {a} · actif : {b}": [
   "ui/js/dolby-settings.js"
+ ],
+ "Sélectionné pour vous": [
+  "ui/js/pages/store.js"
  ],
  "Sélectionner": [
   "ui/js/main.js",
@@ -4967,6 +5245,9 @@
  ],
  "site du fabricant injoignable": [
   "ui/js/pages/settings.js"
+ ],
+ "Smart Launch Watcher": [
+  "ui/js/whatsnew.js"
  ],
  "Smooth Motion": [
   "ui/js/widget.js"
@@ -5139,6 +5420,21 @@
  "Suivez l’installation dans {store}": [
   "ui/js/pages/game.js"
  ],
+ "Suivi": [
+  "ui/js/pages/store.js"
+ ],
+ "Suivis": [
+  "ui/js/pages/store.js"
+ ],
+ "Suivre": [
+  "ui/js/pages/store.js"
+ ],
+ "Suivre ce jeu (liste de souhaits)": [
+  "ui/js/pages/store.js"
+ ],
+ "Suivre le réglage général": [
+  "ui/js/pages/game.js"
+ ],
  "Sunshine diffuse depuis ce PC : avec le complément, une console peut passer son écran à 150 % (par exemple) le temps du streaming": [
   "ui/js/pages/settings.js"
  ],
@@ -5261,6 +5557,12 @@
   "ui/js/pages/game.js",
   "ui/js/pages/library.js"
  ],
+ "Tendance du moment": [
+  "ui/js/pages/store.js"
+ ],
+ "Tendances": [
+  "ui/js/pages/store.js"
+ ],
  "Terminé": [
   "ui/js/widget.js"
  ],
@@ -5338,6 +5640,9 @@
  ],
  "Toutes": [
   "ui/js/pages/add.js"
+ ],
+ "Toutes les boutiques": [
+  "ui/js/pages/store.js"
  ],
  "Toutes les consoles": [
   "ui/js/pages/emulation.js",
@@ -5490,6 +5795,9 @@
  "Vent": [
   "ui/js/statusbar.js"
  ],
+ "Vérification automatique des manettes, de HidHide, du TDP et de l’hôte au réveil, plus ajout en 1 clic des services Cloud Gaming.": [
+  "ui/js/whatsnew.js"
+ ],
  "Vérification de la clé…": [
   "ui/js/pages/settings.js"
  ],
@@ -5597,6 +5905,12 @@
  "VLC, MPC-HC, MPC-BE, PotPlayer ou mpv ouverts": [
   "ui/js/pages/settings.js"
  ],
+ "Voir le prix en boutique": [
+  "ui/js/pages/store.js"
+ ],
+ "Voir sur la boutique": [
+  "ui/js/pages/store.js"
+ ],
  "Volume": [
   "ui/js/qam.js",
   "ui/js/widget.js"
@@ -5615,6 +5929,9 @@
  ],
  "Vos dernières parties": [
   "ui/js/pages/home.js"
+ ],
+ "Vos jeux déjà possédés sont masqués automatiquement": [
+  "ui/js/pages/store.js"
  ],
  "Vos jeux et collections préférés": [
   "ui/js/pages/home.js"
@@ -5639,6 +5956,9 @@
  ],
  "Vue des tâches": [
   "ui/js/pages/settings.js"
+ ],
+ "Watchdog de veille & Cloud": [
+  "ui/js/whatsnew.js"
  ],
  "Wi-Fi": [
   "ui/js/main.js",

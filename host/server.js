@@ -42,6 +42,8 @@ const framePacing = require('./lib/frame-pacing');
 const steamAchievements = require('./lib/steam-achievements');
 const upscalersLib = require('./lib/upscalers');
 const gamePerfGuardLib = require('./lib/game-perf-guard');
+const autoTdpLib = require('./lib/auto-tdp');
+const storeDiscoveryLib = require('./lib/store-discovery');
 
 const PORT = +process.env.PORT || 5173;
 const ROOT = path.join(__dirname, '..');
@@ -423,6 +425,15 @@ const hostScale = hostScaleLib.create(ROOT); // complément PC hôte (Paramètre
 const sunshineGames = sunshineGamesLib.create({ appsFile: hostScaleLib.appsFile, root: ROOT, coversDir: path.join(DATA, 'sunshine-covers'), runPs });
 const weather = weatherLib.create({ read: config, write: c => writeJson(FILES.config, c) }); // panneau Heure (GET /api/weather)
 const deals = dealsLib.create(DATA, { lang: () => config().lang || 'fr' }); // bons plans des boutiques (GET /api/deals)
+const storeDiscovery = storeDiscoveryLib.create(DATA, {
+  deals,
+  readConfig: config,
+  writeConfig: c => writeJson(FILES.config, c),
+  getLibraryGames: () => {
+    const st = state(), cfg = config();
+    return allEntries(false).games.map(g => publicEntry(g, st, cfg));
+  },
+});
 // Réglages graphiques du pilote : outil du fabricant de la carte (voir lib/gpuctl.js)
 const gfx = gpuctl.create({ vendors: async () => { const d = await device.info(); return d && d.ok ? (d.gpus || []).map(g => String(g.vendor || '').toUpperCase()) : null; } });
 // OptiScaler par jeu (FSR 3.1 / FG), Magpie (remplaçant libre de Lossless Scaling) et Veyra (streaming IA)
@@ -451,6 +462,29 @@ function hudSample() {
   }
   return hudLive.p;
 }
+// Auto-TDP dynamique : ajuste automatiquement les watts pendant un jeu selon la cible d'images/s
+const autoTdp = autoTdpLib.create({
+  read: config,
+  write: c => writeJson(FILES.config, c),
+  isGameFront: () => !fpsScope.front && !!fpsScope.game,
+  currentGameId: () => fpsScope.game,
+  sample: hudSample,
+  limits: async () => {
+    const st = keeper.st && Date.now() - keeper.stAt < 300000 ? keeper.st : await sysctl.state().catch(() => null);
+    if (st) { keeper.st = st; keeper.stAt = Date.now(); }
+    const lim = st && st.vendor && st.vendor.tdp;
+    if (!lim) return null;
+    const c = config();
+    const cur = typeof c.customTdp === 'number' ? c.customTdp : (c.customTdp && c.customTdp.spl) || null;
+    return { ...lim, current: cur };
+  },
+  applyTdp: async watts => {
+    keeperQuiet();
+    await sysctl.call('tdp', { value: watts });
+    keeperQuiet();
+  },
+});
+setInterval(() => { autoTdp.tick().catch(() => {}); }, 2500).unref();
 
 // ---------------------------------------------------------------- limite d'images, jeux seulement
 // La limite d'images du pilote (AMD : Radeon Chill ; NVIDIA : « Max Frame Rate » ; Intel : Frame Limit)
@@ -2144,6 +2178,7 @@ const routes = {
     if (played && played.archive === 'mount') emuMount.unmount(played.romPath);
     Promise.resolve(autoHdr.ended(id)).catch(err => console.error('HDR automatique :', err.message));
     if (fpsScope.game === id) fpsScope.game = null;
+    if (autoTdp.reset()) keepPerf('fin Auto-TDP').catch(() => {});
     Promise.resolve(perfGuard.afterGame(id)).catch(() => {});
     // Fréquence de l'écran du jeu : celle d'avant revient, sauf si elle a été changée entre-temps
     if (gameScreen.id === id) {
@@ -2292,9 +2327,23 @@ const routes = {
   'GET /api/sys': async (req, res, q) => {
     try {
       const hh = (await device.info().catch(() => ({}))).handheld;
-      json(res, 200, { ...(await sysctl.state(q.get('refresh') === '1')), mode: config().perfMode || null, handheld: hh ? hh.id : null, modeConflict: keeperConflict(), customTdp: config().customTdp ?? null, perfOverlay: overlayLevel() });
+      json(res, 200, { ...(await sysctl.state(q.get('refresh') === '1')), mode: config().perfMode || null, handheld: hh ? hh.id : null, modeConflict: keeperConflict(), customTdp: config().customTdp ?? null, perfOverlay: overlayLevel(), autoTdp: { ...autoTdp.prefs(), ...autoTdp.status() } });
     }
     catch (e) { json(res, 500, { error: e.message }); }
+  },
+  'GET /api/auto-tdp': (req, res) => json(res, 200, { ...autoTdp.prefs(), ...autoTdp.status(), games: autoTdp.gameMap(), targets: autoTdpLib.TARGETS }),
+  'POST /api/auto-tdp': async (req, res) => {
+    const b = await readBody(req);
+    try {
+      if (typeof b.gameId === 'string' && b.gameId) {
+        const target = autoTdp.setGameTarget(b.gameId, b.targetFps ?? null);
+        return json(res, 200, { ok: true, gameId: b.gameId, target, ...autoTdp.prefs(), ...autoTdp.status() });
+      }
+      const prev = autoTdp.effectiveTarget();
+      const prefs = autoTdp.setPrefs(b);
+      if (prev && !autoTdp.effectiveTarget()) keepPerf('arrêt Auto-TDP').catch(() => {});
+      json(res, 200, { ok: true, ...prefs, ...autoTdp.status() });
+    } catch (e) { json(res, 400, { error: e.message }); }
   },
   // Mesures en direct (accès rapide ouvert) : fréquence réelle du processeur, charge, watts sur batterie
   'GET /api/sys/live': async (req, res) => {
@@ -2309,6 +2358,26 @@ const routes = {
     const lib = readJson(FILES.library, { launchers: [] });
     const installed = Object.fromEntries((lib.launchers || []).map(l => [l.id, !!l.installed]));
     const target = dealsLib.target(deals.find(String(b.id || '')), installed);
+    if (!target) return json(res, 404, { error: 'Offre introuvable : la liste a peut-être changé' });
+    json(res, 200, { ...(await run({ kind: 'uri', target })), app: /^(steam|com\.epicgames)/.test(target) });
+  },
+  // Boutique unifiée & espace personnalisé « Pour vous » (voir lib/store-discovery.js)
+  'GET /api/store/foryou': async (req, res) => json(res, 200, storeDiscovery.feed({ allowRefresh: fpsScope.front })),
+  'GET /api/store/search': async (req, res, q) => {
+    try { json(res, 200, await storeDiscovery.search(q.get('q') || '')); }
+    catch (e) { json(res, 502, { error: e.message }); }
+  },
+  'POST /api/store/wishlist': async (req, res) => {
+    const b = await readBody(req);
+    try { json(res, 200, storeDiscovery.toggleWishlist(b.item)); }
+    catch (e) { json(res, 400, { error: e.message }); }
+  },
+  'POST /api/store/open': async (req, res) => {
+    const b = await readBody(req);
+    const lib = readJson(FILES.library, { launchers: [] });
+    const installed = Object.fromEntries((lib.launchers || []).map(l => [l.id, !!l.installed]));
+    const item = storeDiscovery.findAny(String(b.id || ''), b.item);
+    const target = dealsLib.target(item, installed);
     if (!target) return json(res, 404, { error: 'Offre introuvable : la liste a peut-être changé' });
     json(res, 200, { ...(await run({ kind: 'uri', target })), app: /^(steam|com\.epicgames)/.test(target) });
   },
@@ -2343,6 +2412,8 @@ const routes = {
     // refresh : fréquence de l'écran pendant le jeu (accordée à la limite) ; null : celle en cours
     const hasHz = Object.hasOwn(b, 'refresh');
     if (hasHz && b.refresh != null && !(Number.isInteger(b.refresh) && b.refresh >= 24 && b.refresh <= 500)) return json(res, 400, { error: 'Fréquence inconnue' });
+    const hasAutoTdp = Object.hasOwn(b, 'autoTdp');
+    if (hasAutoTdp && b.autoTdp != null && b.autoTdp !== 0 && !autoTdpLib.TARGETS.includes(+b.autoTdp)) return json(res, 400, { error: 'Cible Auto-TDP invalide' });
     const c = config();
     if (Object.hasOwn(b, 'mode')) {
       const m = { ...(c.gameModes || {}) };
@@ -2358,6 +2429,11 @@ const routes = {
       const h = { ...(c.gameRefresh || {}) };
       if (b.refresh == null) delete h[b.id]; else h[b.id] = b.refresh;
       c.gameRefresh = h;
+    }
+    if (hasAutoTdp) {
+      const a = { ...(c.gameAutoTdp || {}) };
+      if (b.autoTdp == null) delete a[b.id]; else a[b.id] = +b.autoTdp;
+      c.gameAutoTdp = a;
     }
     writeJson(FILES.config, c);
     if (hasFps && fpsScope.game === b.id && !fpsScope.front) applyFpsScope().catch(() => {});
@@ -2446,7 +2522,10 @@ const routes = {
     const b = await readBody(req);
     fpsScope.front = !!b.front;
     // Retour sur KaneMode : un jeu lancé qui n'a jamais démarré rend le HDR au passage suivant
-    if (fpsScope.front) autoHdr.front();
+    if (fpsScope.front) {
+      autoHdr.front();
+      if (autoTdp.reset()) keepPerf('retour KaneMode').catch(() => {});
+    }
     try { json(res, 200, withFps(await applyFpsScope())); }
     catch (e) { json(res, 200, { error: e.message }); }
   },
@@ -2604,6 +2683,11 @@ const routes = {
     const b = await readBody(req);
     const r = await powerController.sync({ force: b.force === true, requested: b.source });
     json(res, 200, r);
+  },
+  // Watchdog de sortie de veille : réapplique le mode d'énergie et le TDP mémorisés
+  'POST /api/power/wake': async (req, res) => {
+    await keepPerf('sortie de veille').catch(() => {});
+    json(res, 200, { ok: true, mode: config().perfMode || null });
   },
   // --- Streaming : l'application KanePlay intégrée (voir lib/kaneplay.js)
   'GET /api/stream': async (req, res, q) => {

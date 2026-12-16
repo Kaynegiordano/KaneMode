@@ -46,6 +46,7 @@ public partial class MainWindow
         public string PadMode = "auto";
         public DateTime Started = DateTime.UtcNow;
         public HashSet<IntPtr> Before = new();
+        public HashSet<IntPtr> BeforeAll = new();
         // Fenêtres du jeu déjà mises devant (une seule fois chacune : on peut revenir à KaneMode)
         public HashSet<IntPtr> Pushed = new();
         public IntPtr Window;
@@ -55,6 +56,10 @@ public partial class MainWindow
         public bool Launched; // lancé depuis KaneMode (pas un jeu trouvé déjà en cours)
         public DateTime? Gone;
         public DateTime InsistUntil;
+        // Smart Launch Watcher : fenêtre bloquante en cours (EULA, conflit cloud, redist, anti-triche, UAC)
+        public IntPtr BlockerWindow;
+        public bool AutoMouseForBlocker;
+        public bool SecureDesktopNotified;
     }
 
     // Durée maximale de l'écran de lancement par-dessus tout : au-delà, Steam attend peut-être une réponse
@@ -90,12 +95,13 @@ public partial class MainWindow
     private void StartGameWatch(string id, int steamAppId, string? dir, bool cover, bool alreadyRunning = false, string? name = null, bool directPads = false, string padMode = "auto")
     {
         StopGameWatch();
-        var s = new GameState { Id = id, Name = name, SteamAppId = steamAppId, Dir = GameDir(dir), Cover = cover, DirectPads = directPads, PadMode = padMode, Launched = !alreadyRunning, Before = new(Native.VisibleWindows()) };
+        var s = new GameState { Id = id, Name = name, SteamAppId = steamAppId, Dir = GameDir(dir), Cover = cover, DirectPads = directPads, PadMode = padMode, Launched = !alreadyRunning, Before = new(Native.VisibleWindows()), BeforeAll = new(Native.VisibleTopAndModalWindows()) };
         // Les applis Store peuvent afficher leur fenêtre avant le retour de ShellExecute.
         // Conserver le relevé effectué avant le lancement, pas seulement celui après la réponse.
         if (!alreadyRunning && _preparedLaunch is { } prepared && prepared.Id == id)
         {
             s.Before = prepared.Before;
+            s.BeforeAll = prepared.BeforeAll;
             if (!s.DirectPads && prepared.DirectPads) s.DirectPads = true;
             if (s.PadMode == "auto" && prepared.PadMode != "auto") s.PadMode = prepared.PadMode;
         }
@@ -120,6 +126,11 @@ public partial class MainWindow
 
     private void StopGameWatch()
     {
+        if (_game is { AutoMouseForBlocker: true })
+        {
+            _game.AutoMouseForBlocker = false;
+            if (_pads.MouseMode) _pads.SetMouseMode(false, "fin du suivi de lancement");
+        }
         _gameTimer?.Stop();
         _gameTimer = null;
         _game = null;
@@ -171,6 +182,12 @@ public partial class MainWindow
         if (s.Seen && elapsed > 90 && _gameTimer != null && _gameTimer.Interval < TimeSpan.FromSeconds(1)) _gameTimer.Interval = TimeSpan.FromSeconds(1);
         bool running = IsRunning(s);
         LogForeground(s);
+
+        // Smart Launch Watcher : pendant les 90 premières secondes, détecte tout de suite les fenêtres
+        // bloquantes (UAC, EULA, conflit Steam Cloud, redistribuable, anti-triche, connexion boutique)
+        // au lieu de laisser l'écran de lancement les masquer 25 secondes.
+        if (s.Launched && elapsed < 90 && (s.Cover || !s.Seen || s.BlockerWindow != IntPtr.Zero))
+            CheckLaunchBlockers(s);
 
         // Nouvelle fenêtre du jeu : devant, une fois
         IntPtr win = NewGameWindow(s);
@@ -297,6 +314,12 @@ public partial class MainWindow
         s.Pid = Native.WindowProcessId(hwnd);
         s.Process = Native.ProcessName(s.Pid);
         s.Gone = null;
+        s.BlockerWindow = IntPtr.Zero;
+        if (s.AutoMouseForBlocker)
+        {
+            s.AutoMouseForBlocker = false;
+            if (_pads.MouseMode) _pads.SetMouseMode(false, "jeu démarré après fenêtre bloquante");
+        }
         Log.Write($"Fenêtre du jeu : « {Native.WindowTitle(hwnd)} » ({s.Process})");
         if (!s.DirectPads && s.PadMode != "xbox" && HasKernelAntiCheatProcess(s))
         {
@@ -387,13 +410,70 @@ public partial class MainWindow
 
     private bool IsNewWindow(GameState s, IntPtr h, bool anySize)
     {
-        if (h == IntPtr.Zero || h == Hwnd || s.Before.Contains(h) || !Native.IsAppWindow(h) || !BigEnough(h)) return false;
+        if (h == IntPtr.Zero || h == Hwnd || h == s.BlockerWindow || s.Before.Contains(h) || !Native.IsAppWindow(h) || !BigEnough(h)) return false;
         var (w, ht) = Native.WindowSize(h);
         if (!anySize && (long)w * ht < Native.ScreenArea / 2) return false;
         uint pid = Native.WindowProcessId(h);
         if (pid == (uint)Environment.ProcessId) return false;
         string name = Native.ProcessName(pid);
-        return name != "" && !Stores.Contains(name) && !Shell.Contains(name);
+        if (name == "" || Stores.Contains(name) || Shell.Contains(name)) return false;
+        // Une boîte de dialogue bloquante (redistribuable, EULA, erreur #32770) n'est pas la fenêtre du jeu
+        return LaunchBlockerWatcher.Classify(name, Native.WindowClass(h), Native.WindowTitle(h), IsLarge(h), w, ht) == null;
+    }
+
+    /// <summary>
+    /// Surveille l'apparition de fenêtres bloquantes ou du bureau sécurisé (UAC) pendant le lancement,
+    /// retire l'écran de lancement, amène la boîte devant et active temporairement le mode souris si besoin.
+    /// </summary>
+    private void CheckLaunchBlockers(GameState s)
+    {
+        if (!Native.InteractiveDesktop())
+        {
+            if (!s.SecureDesktopNotified)
+            {
+                s.SecureDesktopNotified = true;
+                DropLaunchCover();
+                Log.Write($"Smart Launch Watcher : bureau sécurisé (UAC) détecté pour {s.Id}, écran de lancement retiré");
+                Post(new { type = "launch-blocker", id = s.Id, kind = "uac", title = "Autorisation administrateur Windows", autoMouse = false });
+            }
+            return;
+        }
+        // Une fenêtre bloquante déjà détectée s'est refermée : coupe le mode souris automatique en attendant le jeu
+        if (s.BlockerWindow != IntPtr.Zero && !Native.IsAppWindow(s.BlockerWindow) && Native.WindowTitle(s.BlockerWindow) == "")
+        {
+            s.BlockerWindow = IntPtr.Zero;
+            if (s.AutoMouseForBlocker)
+            {
+                s.AutoMouseForBlocker = false;
+                if (_pads.MouseMode) _pads.SetMouseMode(false, "fenêtre bloquante refermée");
+            }
+        }
+        uint selfPid = (uint)Environment.ProcessId;
+        foreach (IntPtr h in Native.VisibleTopAndModalWindows())
+        {
+            if (h == IntPtr.Zero || h == Hwnd || h == s.Window || h == s.BlockerWindow || s.BeforeAll.Contains(h)) continue;
+            uint pid = Native.WindowProcessId(h);
+            if (pid == 0 || pid == selfPid) continue;
+            string proc = Native.ProcessName(pid);
+            if (proc == "" || Shell.Contains(proc)) continue;
+            var (w, ht) = Native.WindowSize(h);
+            string cls = Native.WindowClass(h), title = Native.WindowTitle(h);
+            var match = LaunchBlockerWatcher.Classify(proc, cls, title, IsLarge(h), w, ht);
+            if (match is not { } m) continue;
+            s.BlockerWindow = h;
+            DropLaunchCover();
+            Native.ForceForeground(h);
+            Native.PlaceBelow(Hwnd, h);
+            if (m.NeedsMouse && !_pads.MouseMode)
+            {
+                s.AutoMouseForBlocker = true;
+                _pads.SetMouseMode(true, $"fenêtre bloquante ({m.Kind})");
+            }
+            string label = string.IsNullOrWhiteSpace(title) ? m.Label : title;
+            Log.Write($"Smart Launch Watcher : bloqueur « {label} » ({proc}, {cls}, {m.Kind}) mis au premier plan");
+            Post(new { type = "launch-blocker", id = s.Id, kind = m.Kind, title = label, autoMouse = s.AutoMouseForBlocker });
+            return;
+        }
     }
 
     /// <summary>

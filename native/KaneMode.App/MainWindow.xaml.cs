@@ -30,6 +30,8 @@ public partial class MainWindow : Window
     private readonly CursorOverlay _cursor = new();
     // Surimpression des performances au-dessus du jeu (niveau choisi dans l'accès rapide)
     private readonly PerfOverlay _perf;
+    // Clavier virtuel système pilotable à la manette au-dessus de n'importe quelle fenêtre
+    private readonly OverlayKeyboard _osk = new();
     private IntPtr _hwnd; // fenêtre principale, lue par le fil des manettes
     private Dictionary<string, string> _buttonActions = new() { ["cc"] = "taskview", ["ac"] = "gamebar", ["ac-hold"] = "home" };
     private bool _blockAsusPrompt = true;
@@ -42,11 +44,11 @@ public partial class MainWindow : Window
     private IntPtr _displayPowerNotification;
     private readonly ForegroundHandoff _externalOpen = new();
     private long _systemOverlayUntil;
-    private (string Id, HashSet<IntPtr> Before, bool DirectPads, string PadMode)? _preparedLaunch;
+    private (string Id, HashSet<IntPtr> Before, HashSet<IntPtr> BeforeAll, bool DirectPads, string PadMode)? _preparedLaunch;
     private void BeginExternalOpen(string? id, bool directPads = false, string padMode = "auto")
     {
         bool isNormalGame = !string.IsNullOrEmpty(id) && !id.StartsWith("launcher:") && !id.StartsWith("rom:");
-        _preparedLaunch = !string.IsNullOrEmpty(id) && !id.StartsWith("launcher:") ? (id, new HashSet<IntPtr>(Native.VisibleWindows()), directPads, padMode) : null;
+        _preparedLaunch = !string.IsNullOrEmpty(id) && !id.StartsWith("launcher:") ? (id, new HashSet<IntPtr>(Native.VisibleWindows()), new HashSet<IntPtr>(Native.VisibleTopAndModalWindows()), directPads, padMode) : null;
         _externalOpen.Begin();
         _xbox.SetGameLaunching(isNormalGame && !directPads);
         _xbox.Wake();
@@ -93,10 +95,11 @@ public partial class MainWindow : Window
         _host.Crashed += code => Dispatcher.BeginInvoke(() => OnHostCrashed(code));
         SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(this).Handle; HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc); _displayPowerNotification = Native.WatchDisplayPower(_hwnd); };
         // Manettes XInput lues par l'app tant que KaneMode a la main (voir XInputPads), et mode souris
-        _pads = new XInputPads(PadFocus);
+        _pads = new XInputPads(PadFocus) { OverlayInterceptor = (b, lx, ly) => _osk.HandlePad(b, lx, ly) };
         _xbox = new VirtualXbox(_pads.Hid, XboxUse) { IsXboxExperience = () => Native.FullScreenExperienceActive };
         _perf = new PerfOverlay(() => _ready ? _host.Url : null, () => _game is { Seen: true, Cover: false } && Native.GetForegroundWindow() != _hwnd);
         _pads.Changed += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson("{\"type\":\"xpad\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
+        _pads.BatteryChanged += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson("{\"type\":\"pad-battery\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
         _pads.MouseDiagnosticChanged += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson(json); } catch (InvalidOperationException) { } });
         _pads.Reclaim += () => Dispatcher.BeginInvoke(ReclaimForeground);
         _pads.Knock += () => Dispatcher.BeginInvoke(LogPadKnock);
@@ -116,7 +119,7 @@ public partial class MainWindow : Window
         // que son moteur s'arrête, et KaneMode plantait en se fermant (violation d'accès). Plus aucun
         // message ne lui est envoyé ensuite (Deactivated arrivait après et levait ObjectDisposedException).
         Closing += (_, _) => { _closing = true; _idleTimer.Stop(); _idleProtection.Dispose(); if (_displayPowerNotification != IntPtr.Zero) { Native.UnregisterPowerSettingNotification(_displayPowerNotification); _displayPowerNotification = IntPtr.Zero; } _lighten.Stop(); try { Web.Dispose(); } catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { } };
-        Closed += (_, _) => { SystemEvents.SessionSwitch -= OnSessionSwitch; SystemEvents.PowerModeChanged -= OnPowerModeChanged; SystemEvents.DisplaySettingsChanged -= OnDisplayChanged; _buttons.Dispose(); _xbox.Dispose(); _pads.Dispose(); _cursor.Dispose(); _perf.Dispose(); _host.Dispose(); };
+        Closed += (_, _) => { SystemEvents.SessionSwitch -= OnSessionSwitch; SystemEvents.PowerModeChanged -= OnPowerModeChanged; SystemEvents.DisplaySettingsChanged -= OnDisplayChanged; _buttons.Dispose(); _xbox.Dispose(); _pads.Dispose(); _cursor.Dispose(); _perf.Dispose(); _osk.Dispose(); _host.Dispose(); };
         _buttons.Pressed += b => Dispatcher.BeginInvoke(() => OnDeviceButton(b));
         // Widget Game Bar : ses messages « natifs » passent par le même traitement que ceux de l'interface
         WidgetBridge.NativeMessage = json => Dispatcher.Invoke(() => HandleMessage(json, fromWidget: true));
@@ -340,7 +343,7 @@ public partial class MainWindow : Window
         var g = _game;
         if (_kanePlayRunning || (g != null && g.Id.StartsWith("rom:", StringComparison.Ordinal))) return VirtualXbox.Use.RealPads;
         if ((g != null && g.DirectPads) || (_externalOpen.Active && _preparedLaunch is { DirectPads: true })) return VirtualXbox.Use.DirectPads;
-        if (_pads.MouseMode) return VirtualXbox.Use.Idle;
+        if (_pads.MouseMode || _osk.IsOpen) return VirtualXbox.Use.Idle;
         return PadFocus() is XInputPads.Focus.Ours or XInputPads.Focus.Orphan ? VirtualXbox.Use.Idle : VirtualXbox.Use.Live;
     }
 
@@ -519,14 +522,21 @@ public partial class MainWindow : Window
             }
         }
         // Extinction volontaire de l’écran / veille moderne : aucune impulsion ne doit le rallumer.
-        if (msg == 0x0218 /* WM_POWERBROADCAST */ && wParam == (IntPtr)0x8013 /* PBT_POWERSETTINGCHANGE */)
+        if (msg == 0x0218 /* WM_POWERBROADCAST */)
         {
-            int? display = Native.DisplayPowerState(lParam);
-            if (display is 0 or 1)
+            if (wParam == (IntPtr)0x0012 /* PBT_APMRESUMEAUTOMATIC */)
+                _ = RunWakeWatchdogAsync();
+            else if (wParam == (IntPtr)0x8013 /* PBT_POWERSETTINGCHANGE */)
             {
-                _idleSuspended = display == 0;
-                _pads.PauseMouse(_sessionLocked || _idleSuspended);
-                UpdateIdleProtection();
+                int? display = Native.DisplayPowerState(lParam);
+                if (display is 0 or 1)
+                {
+                    bool wasSuspended = _idleSuspended;
+                    _idleSuspended = display == 0;
+                    _pads.PauseMouse(_sessionLocked || _idleSuspended);
+                    UpdateIdleProtection();
+                    if (wasSuspended && display == 1) _ = RunWakeWatchdogAsync();
+                }
             }
         }
         if (msg != Native.WM_COPYDATA || lParam == IntPtr.Zero) return IntPtr.Zero;
@@ -785,6 +795,11 @@ public partial class MainWindow : Window
                 // Capture de la Game Bar (dossier Vidéos\Captures)
                 Native.SendKeys(Native.VK_LWIN, Native.VK_MENU, Native.VK_SNAPSHOT);
                 break;
+            case "osk":
+                StopInsisting();
+                _osk.Toggle();
+                _xbox.Wake();
+                break;
             case "qam":
             case "menu":
                 if (ours) Post(new { type = "toggle", panel = action });
@@ -862,6 +877,8 @@ public partial class MainWindow : Window
         Post(new { type = "display", id = display.Id, name = display.Name });
     }
 
+    private long _lastWakeWatchdogAt;
+
     private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
     {
         if (e.Mode == PowerModes.StatusChange) return;
@@ -873,13 +890,38 @@ public partial class MainWindow : Window
             _pads.PauseMouse(_sessionLocked || _idleSuspended);
             UpdateIdleProtection();
             Post(new { type = e.Mode == PowerModes.Suspend ? "suspend" : "wake" });
+            if (e.Mode == PowerModes.Resume) _ = RunWakeWatchdogAsync();
         });
+    }
+
+    /// <summary>
+    /// Watchdog de reprise après veille (S3 ou veille moderne S0) : vérifie en deux temps que les boutons,
+    /// les manettes XInput/HID, HidHide, la manette virtuelle, le profil TDP et l'hôte Node sont sains.
+    /// </summary>
+    private async Task RunWakeWatchdogAsync()
+    {
+        long now = Environment.TickCount64;
+        if (now - _lastWakeWatchdogAt < 2500) return;
+        _lastWakeWatchdogAt = now;
+        _buttons.Reopen();
+        foreach (int delay in new[] { 1200, 3800 })
+        {
+            await Task.Delay(delay);
+            if (_closing || _idleSuspended) return;
+            _pads.NotifyDeviceChange();
+            _xbox.VerifyAfterWake();
+            if (_ready && !string.IsNullOrEmpty(_host.Url))
+            {
+                _host.PostQuiet("/api/power/wake", "{}");
+            }
+        }
+        Log.Write("Watchdog de sortie de veille : manettes, HidHide et profil d'énergie vérifiés");
     }
 
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e) => HandleMessage(e.WebMessageAsJson, fromWidget: false);
 
     // Ce que le widget Game Bar peut demander à l'app (le reste est réservé à l'interface de KaneMode)
-    private static readonly HashSet<string> WidgetMessages = new() { "power", "show", "game-stop", "widget-state", "lossless", "gamebar-close", "mouse-mode", "builtin-pad", "stream-game", "stream-game-state", "stream-stop" };
+    private static readonly HashSet<string> WidgetMessages = new() { "power", "show", "game-stop", "widget-state", "lossless", "gamebar-close", "mouse-mode", "builtin-pad", "osk", "stream-game", "stream-game-state", "stream-stop" };
 
     /// <summary>
     /// Message de l'interface (WebView2) ou du widget Game Bar. Renvoie la réponse JSON pour le
@@ -1028,6 +1070,7 @@ public partial class MainWindow : Window
                     PostDisplayIdentity(force: true);
                     Post(new { type = "native", version = typeof(App).Assembly.GetName().Version?.ToString(3), data = Paths.Data });
                     if (_pads.MouseMode) Post(new { type = "mouse-mode", on = true });
+                    try { Core?.PostWebMessageAsJson("{\"type\":\"pad-battery\",\"pads\":" + _pads.CurrentBatteryJson + "}"); } catch (InvalidOperationException) { }
                     break;
                 case "xbox-pad":
                     // Paramètres → Manette : manette Xbox pour les jeux
@@ -1059,6 +1102,15 @@ public partial class MainWindow : Window
                     if (!fromWidget && on && Environment.TickCount64 - _pads.LastToggle < 2500) return null; // déjà basculé par l'app
                     _pads.SetMouseMode(on, fromWidget ? "widget Game Bar" : $"interface, manette : {_lastPadFocus}");
                     return JsonSerializer.Serialize(new { on = _pads.MouseMode });
+                case "osk":
+                    if (fromWidget) Native.SendKeys(Native.VK_LWIN, 0x47 /* G */); // referme la Game Bar pour taper dans la fenêtre dessous
+                    _ = Task.Delay(fromWidget ? 220 : 0).ContinueWith(_ => Dispatcher.BeginInvoke(() =>
+                    {
+                        if (root.TryGetProperty("open", out var op)) { if (op.ValueKind == JsonValueKind.True) _osk.Show(); else _osk.Hide(); }
+                        else _osk.Toggle();
+                        _xbox.Wake();
+                    }));
+                    return JsonSerializer.Serialize(new { open = !_osk.IsOpen });
             }
         }
         catch (Exception ex)

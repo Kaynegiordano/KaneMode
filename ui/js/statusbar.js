@@ -2,7 +2,7 @@
 // Notifications (cloche), Réseau (Wi-Fi ou câble : choix du réseau), Batterie (niveau, mode de
 // performance), Heure (date, heure, météo). À la manette : Haut depuis le haut d'une page.
 import { t, locale } from './i18n.js';
-import { $, $$, el, esc, icon, api, toast, on, getNotifications, clearNotifications, settings, saveSettings, store } from './core.js';
+import { $, $$, el, esc, icon, api, toast, on, getNotifications, clearNotifications, settings, saveSettings, store, padBatteries, padModelName } from './core.js';
 import { nav, openLayer, closeLayer, topLayer, focusIn, setFocus, focused, hooks, go, actions } from './nav.js';
 import { openKeyboard, dialog, switchRow } from './widgets.js';
 
@@ -45,6 +45,19 @@ function paintBattery() {
   elm.title = t('Batterie {pct} %', { pct }) + (what ? ' · ' + what : '');
   if (view.layer && view.tab === 'battery') $$('.sp-bat .bat', panel).forEach(paintBatteryIcon);
 }
+function paintPadBattery() {
+  const pill = $('#pad-battery');
+  if (!pill) return;
+  if (!padBatteries.length) { pill.hidden = true; return; }
+  const lowest = [...padBatteries].sort((a, b) => a.pct - b.pct)[0];
+  pill.hidden = false;
+  pill.classList.toggle('bat-low', !!lowest.low && !lowest.charging);
+  $('span', pill).textContent = `${lowest.pct} %${lowest.charging ? ' ⚡' : ''}`;
+  const tip = padBatteries.map(p => `${padModelName(p)} : ${p.pct} %${p.charging ? ' (' + t('en charge') + ')' : ''}`).join(' · ');
+  pill.title = tip;
+  pill.setAttribute('aria-label', tip);
+}
+on('pad-battery', () => { paintPadBattery(); if (view.layer && view.tab === 'battery') render(); });
 async function pollBadge() {
   if (document.hidden) return;
   try { bat.badge = await api.get('/api/power/badge'); } catch { /* hôte injoignable */ }
@@ -239,6 +252,13 @@ const RENDER = {
     const ico = el('span', 'bat'); ico.append(icon2); paintBatteryIcon(ico);
     big.append(ico, el('div', 'sp-bat-txt', `<b>${pct != null ? pct + ' %' : '—'}</b><small>${esc(sub)}</small>`));
     out.append(big);
+    if (padBatteries.length) {
+      out.append(el('h3', 'sp-h', esc(t('Manettes sans fil'))));
+      padBatteries.forEach((p, idx) => {
+        const st = p.charging ? t('En charge') : p.low ? t('Batterie faible') : t('Sans fil');
+        out.append(row(lead('i-gamepad'), padModelName(p), esc(`${p.pct} % · ${st}`), null, 'pbat-' + idx));
+      });
+    }
     if (bat.badge.saver) out.append(el('div', 'notice', esc(t('Économiseur d’énergie de Windows actif : la console est en mode Éco.'))));
     out.append(el('h3', 'sp-h', esc(t('Mode'))));
     const W = bat.badge.watts || {};

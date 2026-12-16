@@ -13,6 +13,7 @@ import { HOME_ROWS } from './home.js';
 import { renderPersonalization, ambienceNames } from '../personalization-settings.js';
 import { AMBIENCES } from '../personalization.js';
 import { renderDolby } from '../dolby-settings.js';
+import { showWhatsNew } from '../whatsnew.js';
 import { renderAccounts } from '../accounts-settings.js';
 
 // Thèmes prêts : plusieurs réglages d'Apparence d'un coup (chacun reste modifiable ensuite)
@@ -528,7 +529,7 @@ async function oemBlock(s, hh) {
 // ---------- Boutons dédiés de la console (ROG Ally : Command Center et Armoury Crate)
 const BUTTON_ACTIONS = [
   { value: 'gamebar', label: t('Game Bar') }, { value: 'qam', label: t('Accès rapide') }, { value: 'menu', label: t('Menu') },
-  { value: 'home', label: 'KaneMode' }, { value: 'taskview', label: t('Vue des tâches') }, { value: 'screenshot', label: t('Capture') },
+  { value: 'home', label: 'KaneMode' }, { value: 'taskview', label: t('Vue des tâches') }, { value: 'osk', label: t('Clavier virtuel') }, { value: 'screenshot', label: t('Capture') },
   { value: 'none', label: t('Rien') },
 ];
 function buttonsBlock(s) {
@@ -978,13 +979,13 @@ const BUILDERS = {
       ['gamebar', t('Game Bar')], ['taskview', t('Multitâche')], ['qam', t('Accès rapide')], ['home', t('Accueil')], ['none', t('Rien')],
     ]);
     padAct(t('Appui long sur PS / Home'), t('Maintenu 0,5 s (vibration courte)'), 'padGuideLong', [
-      ['taskview', t('Multitâche')], ['gamebar', t('Game Bar')], ['screenshot', t('Capture')], ['home', t('Accueil')], ['none', t('Rien')],
+      ['taskview', t('Multitâche')], ['gamebar', t('Game Bar')], ['osk', t('Clavier virtuel')], ['screenshot', t('Capture')], ['home', t('Accueil')], ['none', t('Rien')],
     ]);
     padAct(t('Bouton Mute (DualSense) / Capture (Switch)'), t('Un seul clic sans attendre d’appui long · jamais utilisé par les jeux PC'), 'padExtraAction', [
-      ['taskview', t('Multitâche')], ['gamebar', t('Game Bar')], ['screenshot', t('Capture')], ['none', t('Rien')],
+      ['taskview', t('Multitâche')], ['gamebar', t('Game Bar')], ['osk', t('Clavier virtuel')], ['screenshot', t('Capture')], ['none', t('Rien')],
     ]);
     toggle(s, 'padTouchpadExtra', t('Inclure le clic du pavé tactile (PS4 / PS5)'), t('Déclenche la même action que Mute / Capture · désactivé par défaut car certains jeux l’utilisent pour la carte.'));
-    toggle(s, 'padComboShortcuts', t('Combinaisons universelles (Select + LB / RB)'), t('Select + LB : Multitâche (Vue des tâches) · Select + RB : Game Bar · fonctionne avec toutes les manettes (8BitDo, génériques…), en pause pendant le streaming.'));
+    toggle(s, 'padComboShortcuts', t('Combinaisons universelles (Select + LB / RB / Y)'), t('Select + LB : Multitâche · Select + RB : Game Bar · Select + Y : Clavier virtuel · fonctionne avec toutes les manettes, en pause pendant le streaming.'));
     s.append(el('div', 'notice', t('Si Steam tourne en arrière-plan, désactivez « Le bouton Guide active Steam » dans ses réglages pour éviter les doubles déclenchements. Au-dessus d’un jeu administrateur, KaneMode bascule automatiquement sur le protocole Game Bar ou la manette Xbox virtuelle.')));
 
     page.padName = infoRow(s, t('Aucune manette détectée'), t('Appuyez sur un bouton de la manette pour la réveiller'));
@@ -1104,6 +1105,10 @@ const BUILDERS = {
     }
     s.append(grid);
     updatesBlock(s);
+    actionRow(s, 'i-star', t('Nouveautés de cette version'), t('Résumé des fonctions ajoutées dans la dernière mise à jour de KaneMode'), async () => {
+      const u = await api.get('/api/update').catch(() => null);
+      showWhatsNew((u && u.current) || '4.46.0');
+    }, 'whats-new');
     h2(s, 'i-cpu', t('Interface'));
     actionRow(s, 'i-restart', t('Redémarrer l’interface'), t('Recharge KaneMode sans quitter'), () => location.reload(), 'reload');
   },

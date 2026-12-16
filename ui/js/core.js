@@ -308,6 +308,30 @@ export const native = {
   on(fn) { if (webview && !WIDGET) webview.addEventListener('message', e => fn(e.data || {})); },
 };
 
+// Batterie des manettes sans fil (XInput, DualSense, DualShock 4, Switch), reçue de l'app native
+export const padBatteries = [];
+export const padModelName = p => ({
+  xbox: t('Manette Xbox'),
+  ds5: t('Manette DualSense'),
+  ds4: t('Manette DualShock 4'),
+  switch: t('Manette Switch Pro'),
+  joycon: t('Joy-Con'),
+}[p && p.model] || t('Manette sans fil'));
+const warnedLowPads = new Set();
+native.on(m => {
+  if (m.type !== 'pad-battery' || !Array.isArray(m.pads)) return;
+  padBatteries.splice(0, padBatteries.length, ...m.pads);
+  const alive = new Set(m.pads.map(p => p.id));
+  for (const id of [...warnedLowPads]) if (!alive.has(id)) warnedLowPads.delete(id);
+  for (const p of m.pads) {
+    if (p.low && !p.charging && !warnedLowPads.has(p.id)) {
+      warnedLowPads.add(p.id);
+      toast(t('Batterie faible : {name} ({pct} %)', { name: padModelName(p), pct: p.pct }), { error: true, notify: true });
+    }
+  }
+  emit('pad-battery', padBatteries);
+});
+
 /** Widget : message à l'app KaneMode (veille, ouvrir KaneMode, état du jeu…), avec sa réponse. */
 export const toApp = (type, data = {}) => (WIDGET
   ? relay({ type: 'native', message: { type, ...data } }).then(r => r.body || {})

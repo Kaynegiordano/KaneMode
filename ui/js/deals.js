@@ -3,8 +3,8 @@
 // gardée s'affiche tout de suite ; la rangée avance d'une carte toutes les 5 s tant qu'on ne la
 // parcourt pas (pas en effets allégés, ni KaneMode en arrière-plan).
 import { t, tn, locale } from './i18n.js';
-import { el, esc, api, toast, settings, store, native, reduceMotion } from './core.js';
-import { nav, focused, input, scrollToPos, currentPage } from './nav.js';
+import { el, esc, icon, api, toast, settings, store, native, reduceMotion } from './core.js';
+import { nav, focused, input, scrollToPos, currentPage, go } from './nav.js';
 
 export const STORES = {
   steam: { label: t('Steam'), color: '#1a9fff' },
@@ -13,10 +13,10 @@ export const STORES = {
   gamerpower: { label: t('Offert'), color: '#1f9d55' },
 };
 const KIND = {
-  free: [t('Gratuit'), 'free'], 'soon-free': [t('Gratuit bientôt'), 'soon'], promo: [null, 'promo'], new: [t('Nouveau'), 'new'], soon: [t('Bientôt'), 'soon'],
+  free: [t('Gratuit'), 'free'], 'soon-free': [t('Gratuit bientôt'), 'soon'], promo: [null, 'promo'], top: [t('Populaire'), 'new'], new: [t('Nouveau'), 'new'], soon: [t('Bientôt'), 'soon'],
 };
-// Ordre : gratuits du moment, meilleures promos, nouveautés, gratuits à venir, sorties à venir
-const RANK = { free: 0, promo: 1, new: 2, 'soon-free': 3, soon: 4 };
+// Ordre : gratuits du moment, meilleures promos, populaires, nouveautés, gratuits à venir, sorties à venir
+const RANK = { free: 0, promo: 1, top: 2, new: 3, 'soon-free': 4, soon: 5 };
 
 let data = store.get('deals', null); // dernière liste reçue (affichage immédiat au démarrage)
 let loading = null, lastLoad = 0, retries = 0;
@@ -99,6 +99,8 @@ function fill() {
   if (!list.length) { block.replaceChildren(); return; }
   const free = list.filter(d => d.kind === 'free').length;
   const row = el('div', 'row deals-row');
+  row.append(nav(el('div', 'card wide deal-card more-card store-entry-card',
+    `${icon('i-store')}<div>${esc(t('Boutique · Pour vous'))}</div><small>${esc(t('Sélection personnalisée & comparateur'))}</small>`), () => go('store'), 'store-foryou'));
   list.forEach(d => row.append(card(d)));
   block.replaceChildren(el('h2', 'row-title', `${t('Bons plans et nouveautés')} <small>${free ? `${tn(free, '{n} gratuit', '{n} gratuits')} · ` : ''}${t('Steam, Epic, GOG et plus')}</small>`), row);
 }

@@ -8,7 +8,7 @@ namespace KaneMode;
 /// </summary>
 public sealed class PadShortcuts
 {
-    public const ushort BACK = 0x20, START = 0x10, LB = 0x100, RB = 0x200, GUIDE = 0x400;
+    public const ushort BACK = 0x20, START = 0x10, LB = 0x100, RB = 0x200, GUIDE = 0x400, Y = 0x8000;
     public const int GUIDE_LONG_MS = 500;
     public const int COMBO_HOLD_MS = 160;
     public const int COOLDOWN_MS = 350;
@@ -129,7 +129,7 @@ public sealed class PadShortcuts
             _lastActionAt = nowMs;
         }
 
-        // 3. Combinaisons universelles : Select + LB (Multitâche) et Select + RB (Game Bar)
+        // 3. Combinaisons universelles : Select + LB (Multitâche), Select + RB (Game Bar), Select + Y (Clavier virtuel)
         // Ignorées si Start est aussi pressé (Select + Start quitte un émulateur) ou pendant KanePlay.
         if (cfg.ComboEnabled && !suppressCombos)
         {
@@ -137,8 +137,9 @@ public sealed class PadShortcuts
             bool start = (allButtons & START) != 0;
             bool lb = (allButtons & LB) != 0;
             bool rb = (allButtons & RB) != 0;
-            // Exactement l'un des deux (LB ou RB) avec Select, sans Start
-            ushort kind = (back && !start && (lb ^ rb)) ? (lb ? LB : RB) : (ushort)0;
+            bool y = (allButtons & Y) != 0;
+            int activeCount = (lb ? 1 : 0) + (rb ? 1 : 0) + (y ? 1 : 0);
+            ushort kind = (back && !start && activeCount == 1) ? (lb ? LB : rb ? RB : Y) : (ushort)0;
             if (kind == 0)
             {
                 _comboSince = 0;
@@ -156,8 +157,8 @@ public sealed class PadShortcuts
                 else if (!_comboFired && nowMs - _comboSince >= COMBO_HOLD_MS && action == null && CanFire(nowMs))
                 {
                     _comboFired = true;
-                    action = kind == LB ? "taskview" : "gamebar";
-                    reason = kind == LB ? "Select + LB" : "Select + RB";
+                    action = kind == LB ? "taskview" : kind == RB ? "gamebar" : "osk";
+                    reason = kind == LB ? "Select + LB" : kind == RB ? "Select + RB" : "Select + Y";
                     haptic = true;
                     _lastActionAt = nowMs;
                 }

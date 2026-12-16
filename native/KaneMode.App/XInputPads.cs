@@ -28,6 +28,10 @@ public sealed class XInputPads : IDisposable
     private struct Vibration { public ushort Left, Right; }
     [DllImport("xinput1_4.dll")]
     private static extern int XInputSetState(int index, ref Vibration vibration);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct XInputBatteryInformation { public byte BatteryType, BatteryLevel; }
+    [DllImport("xinput1_4.dll")]
+    private static extern int XInputGetBatteryInformation(int index, byte devType, out XInputBatteryInformation battery);
 
     /// <summary>Qui a la main, vu de KaneMode (lu hors du fil de l'interface).</summary>
     public enum Focus
@@ -67,10 +71,16 @@ public sealed class XInputPads : IDisposable
     /// <summary>Mode souris activé ou désactivé.</summary>
     public event Action<bool>? MouseModeChanged;
     public event Action<string>? MouseDiagnosticChanged;
+    /// <summary>Niveau de batterie des manettes sans fil (tableau JSON), émis à chaque changement.</summary>
+    public event Action<string>? BatteryChanged;
+    private long _batteryCheckedAt = -10000;
+    private string _batteryJson = "[]";
     /// <summary>Raccourci système déclenché par une manette non-Xbox (PS/Home, Mute, Capture) ou combinaison universelle (Select+LB/RB).</summary>
     public event Action<string, string>? ShortcutTriggered;
-    /// <summary>Vrai pendant KanePlay : désactive Select+LB/RB pour laisser les combinaisons du streaming.</summary>
+    /// <summary>Vrai pendant KanePlay : désactive Select+LB/RB/Y pour laisser les combinaisons du streaming.</summary>
     public volatile bool SuppressPadCombos;
+    /// <summary>Surimpression interactive (ex. clavier virtuel système) : reçoit (boutons, lx, ly) et renvoie vrai si elle prend la main.</summary>
+    public Func<ushort, short, short, bool>? OverlayInterceptor { get; set; }
     private readonly PadShortcuts _shortcuts = new();
     private long _diagnosticAt, _acceptedBefore, _rejectedBefore;
     private string _diagnosticKey = "";
@@ -148,6 +158,8 @@ public sealed class XInputPads : IDisposable
 
     public PadShortcuts.Config ShortcutConfig => _shortcuts.Current;
 
+    public string CurrentBatteryJson => _batteryJson;
+
     public void Start()
     {
         var thread = new Thread(Loop) { IsBackground = true, Name = "Manettes XInput", Priority = ThreadPriority.AboveNormal };
@@ -216,12 +228,15 @@ public sealed class XInputPads : IDisposable
                     if (!dllMissing) ReadAll(t);
                     ReadOthers(t);
                     ushort all = 0;
+                    short bestLX = 0, bestLY = 0;
                     bool stickOrTrigger = false;
                     for (int i = 0; i < SLOTS; i++)
                     {
                         if (!_connected[i]) continue;
                         var gp = _state[i].Pad;
                         all |= gp.Buttons;
+                        if (Math.Abs((int)gp.ThumbLX) > Math.Abs((int)bestLX)) bestLX = gp.ThumbLX;
+                        if (Math.Abs((int)gp.ThumbLY) > Math.Abs((int)bestLY)) bestLY = gp.ThumbLY;
                         if (gp.LeftTrigger > 120 || gp.RightTrigger > 120
                             || Math.Abs((int)gp.ThumbLX) > 16000 || Math.Abs((int)gp.ThumbLY) > 16000
                             || Math.Abs((int)gp.ThumbRX) > 16000 || Math.Abs((int)gp.ThumbRY) > 16000)
@@ -229,17 +244,21 @@ public sealed class XInputPads : IDisposable
                     }
                     bool pressed = (all & ~_prevAll) != 0;
                     _prevAll = all;
-                    // Start maintenu : seulement quand KaneMode a la main (ou pour quitter le mode souris)
-                    // Jeu d'émulateur en cours : Start lui appartient (pause), pas de mode souris (seulement pour en sortir)
-                    if ((ours || _mouse || focus == Focus.Desktop) && (_mouse || !QuitArmed)) CheckHold(t);
-                    if (_mouse) MouseStep(t, dt);
-                    if (quitWatch) CheckQuit(t);
                     if (shortcutWatch) CheckShortcuts(t, all);
-                    now = NavigationJson(focus);
-                    if ((pressed || stickOrTrigger) && !_mouse)
+                    bool overlayTaken = OverlayInterceptor?.Invoke(all, bestLX, bestLY) == true;
+                    if (!overlayTaken)
                     {
-                        if (focus == Focus.Orphan) Reclaim?.Invoke();
-                        else if (pressed && focus == Focus.Other && t - lastKnock > 3000) { lastKnock = t; Knock?.Invoke(); }
+                        // Start maintenu : seulement quand KaneMode a la main (ou pour quitter le mode souris)
+                        // Jeu d'émulateur en cours : Start lui appartient (pause), pas de mode souris (seulement pour en sortir)
+                        if ((ours || _mouse || focus == Focus.Desktop) && (_mouse || !QuitArmed)) CheckHold(t);
+                        if (_mouse) MouseStep(t, dt);
+                        if (quitWatch) CheckQuit(t);
+                        now = NavigationJson(focus);
+                        if ((pressed || stickOrTrigger) && !_mouse)
+                        {
+                            if (focus == Focus.Orphan) Reclaim?.Invoke();
+                            else if (pressed && focus == Focus.Other && t - lastKnock > 3000) { lastKnock = t; Knock?.Invoke(); }
+                        }
                     }
                 }
                 catch (DllNotFoundException) { dllMissing = true; Log.Write("XInput absent : manettes lues par WebView2 seulement"); }
@@ -253,11 +272,17 @@ public sealed class XInputPads : IDisposable
             if (!_mouse) _mouseInput.Step(0, 0, 0, t, 0, false);
             if (_mouse != mouseShown) { mouseShown = _mouse; MouseModeChanged?.Invoke(_mouse); }
             if (now != last) { last = now; Changed?.Invoke(now); }
+            if (!dllMissing && t - _batteryCheckedAt >= 5000)
+            {
+                _batteryCheckedAt = t;
+                string bat = PollBatteries();
+                if (bat != _batteryJson) { _batteryJson = bat; BatteryChanged?.Invoke(bat); }
+            }
             // KaneMode ou mode souris : lecture à 125 Hz ; autre fenêtre : un coup d'œil (journal) ; sinon rien
             // (derrière une fenêtre ordinaire : 20 fois par seconde, assez pour un appui long sur Start ou Guide)
             // Mode souris : 125 Hz (curseur fluide) ; interface : 60 Hz, assez pour naviguer et deux fois
             // moins de réveils du processeur
-            Thread.Sleep(_mouse ? 8 : ours ? 16 : focus == Focus.Desktop || QuitArmed || shortcutWatch ? 50 : 150);
+            Thread.Sleep(_mouse || OverlayInterceptor != null ? 12 : ours ? 16 : focus == Focus.Desktop || QuitArmed || shortcutWatch ? 50 : 150);
         }
         _mouseInput.SetActive(false);
     }
@@ -317,6 +342,45 @@ public sealed class XInputPads : IDisposable
 
     // Le mode souris ajoute le curseur ; il ne coupe pas la manette de l'interface au premier plan.
     private string NavigationJson(Focus focus) => focus is Focus.Ours or Focus.Orphan ? Json() : "[]";
+
+    /// <summary>
+    /// Relève le niveau de batterie des manettes sans fil connectées : Xbox (XInputGetBatteryInformation)
+    /// et PlayStation / Nintendo (rapports HID décodés par DualShockReports). Les manettes filaires et la
+    /// manette intégrée de la console sont omises.
+    /// </summary>
+    private string PollBatteries()
+    {
+        var items = new List<object>();
+        for (int i = 0; i < 4; i++)
+        {
+            if (!_connected[i] || i == VirtualXbox.UserIndex) continue;
+            try
+            {
+                if (XInputGetBatteryInformation(i, 0 /* BATTERY_DEVTYPE_GAMEPAD */, out var info) != 0) continue;
+                // 2 = BATTERY_TYPE_ALKALINE, 3 = BATTERY_TYPE_NIMH (1 = filaire / intégrée, 0 = déconnectée, 255 = inconnue)
+                if (info.BatteryType is not (2 or 3)) continue;
+                int pct = info.BatteryLevel switch { 0 => 10, 1 => 25, 2 => 60, _ => 100 };
+                items.Add(new { id = $"xinput:{i}", model = "xbox", slot = i + 1, kind = "xbox", pct, charging = false, low = pct <= 20 });
+            }
+            catch { /* pilote XInput sans support batterie */ }
+        }
+        for (int k = 0; k < HidGamepads.Max; k++)
+        {
+            if (_hid.BatteryInfo(k) is not { HasBattery: true, Builtin: false } b || b.Kind == PadKind.XInput) continue;
+            string model = b.Kind switch
+            {
+                PadKind.DualSense => "ds5",
+                PadKind.DualShock4 => "ds4",
+                PadKind.Nintendo => "switch",
+                PadKind.JoyCon => "joycon",
+                _ => "wireless",
+            };
+            string kind = DualShockReports.IsSony(b.Kind) ? "ps" : "nintendo";
+            int pct = Math.Clamp((int)b.Battery, 0, 100);
+            items.Add(new { id = $"hid:{k}:{b.Kind}", model, slot = k + 1, kind, pct, charging = b.Charging, low = pct <= 20 && !b.Charging });
+        }
+        return items.Count == 0 ? "[]" : System.Text.Json.JsonSerializer.Serialize(items);
+    }
 
     private static string Axis(short v) => (Math.Round(v / 32767.0, 2)).ToString(System.Globalization.CultureInfo.InvariantCulture);
 

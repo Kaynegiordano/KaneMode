@@ -1,0 +1,468 @@
+// Boutique unifiée & moteur de découverte « Pour vous » (inspiré de Winhanced / Steam Discovery) :
+// croise les préférences réelles de la bibliothèque (genres les plus joués, coups de cœur, compatibilité
+// manette), écarte les jeux déjà possédés, compare les prix entre Steam, GOG, Epic et les jeux offerts,
+// et gère la liste de souhaits (suivi de prix). Uniquement des API publiques sans compte ni clé.
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const HEADERS = { 'User-Agent': 'KaneMode (https://github.com/Kaynegiordano/KaneMode)', Accept: 'application/json' };
+const STEAM_LANG = { fr: 'french', en: 'english' };
+const GOG_LOCALE = { fr: 'fr-FR', en: 'en-US' };
+const CACHE_TTL = 4 * 3600e3;
+
+const clean = s => String(s || '').replace(/[™®©]/g, '').trim();
+const normKey = s => clean(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/\b(complete|definitive|deluxe|ultimate|enhanced|gold|standard|premium|goty|game of the year|director s cut|remastered|anniversary|edition)\b/g, '')
+  .replace(/[^a-z0-9]+/g, '').trim();
+const euros = cents => (cents == null ? null : (cents / 100).toFixed(2).replace('.', ',') + ' €');
+const parseCents = s => {
+  if (!s) return null;
+  if (/gratuit|free/i.test(String(s))) return 0;
+  const m = /(\d+)[,.](\d{2})/.exec(String(s));
+  return m ? (+m[1] * 100 + +m[2]) : null;
+};
+
+async function getJson(url, timeoutMs = 8000) {
+  const r = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(timeoutMs) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+/**
+ * Construit le profil d'affinités du joueur à partir de sa bibliothèque KaneMode.
+ * Poids = base + heures jouées + sessions récentes + nombre de lancements.
+ */
+function buildProfile(libraryGames = []) {
+  const ownedKeys = new Set();
+  const ownedSteamIds = new Set();
+  const genreMap = new Map(); // normGenre -> { label, score, anchorGame, anchorScore }
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  for (const g of libraryGames) {
+    if (!g || g.demo || g.removed || g.type === 'app' || g.source === 'kaneplay') continue;
+    const nk = normKey(g.name);
+    if (nk) ownedKeys.add(nk);
+    const sid = Number(g.steamAppId || (g.meta && g.meta.steamId) || 0);
+    if (sid > 0) ownedSteamIds.add(sid);
+
+    const genres = (g.meta && Array.isArray(g.meta.genres) ? g.meta.genres : []).filter(Boolean);
+    if (!genres.length) continue;
+    const hours = Math.min(25, (Number(g.playtime) || 0) / 60);
+    const recency = g.lastPlayed && (nowSec - g.lastPlayed) < 45 * 86400 ? 3.5 : g.lastPlayed ? 1.2 : 0;
+    const plays = Math.min(4, (Number(g.playCount) || 0) * 0.5);
+    const weight = 1 + hours * 0.8 + recency + plays + (g.installed ? 0.6 : 0);
+
+    for (const rawGenre of genres.slice(0, 4)) {
+      const gk = normKey(rawGenre);
+      if (!gk) continue;
+      const cur = genreMap.get(gk) || { key: gk, label: rawGenre, score: 0, anchorGame: null, anchorScore: -1 };
+      cur.score += weight;
+      const anchorWeight = hours * 1.2 + recency + plays;
+      if (anchorWeight > cur.anchorScore && g.name) {
+        cur.anchorGame = g.name;
+        cur.anchorScore = anchorWeight;
+      }
+      genreMap.set(gk, cur);
+    }
+  }
+
+  const topGenres = [...genreMap.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 6)
+    .map(({ key, label, score, anchorGame }) => ({ key, label, score: Math.round(score * 10) / 10, anchorGame }));
+
+  return {
+    ownedCount: ownedKeys.size,
+    ownedKeys,
+    ownedSteamIds,
+    topGenres,
+  };
+}
+
+/**
+ * Classe et explique les offres candidates selon le profil d'affinités du joueur.
+ * Renvoie uniquement des jeux non possédés, enrichis d'un motif structuré (`reason`) et des offres concurrentes (`otherStores`).
+ */
+function rankCandidates(candidates, profile, wishlistIds = new Set()) {
+  const byTitle = new Map();
+  for (const item of candidates || []) {
+    if (!item || !item.title) continue;
+    const tk = normKey(item.title);
+    if (!tk) continue;
+    if (profile.ownedKeys.has(tk)) continue;
+    if (item.app && profile.ownedSteamIds.has(Number(item.app))) continue;
+    if (!byTitle.has(tk)) byTitle.set(tk, []);
+    const group = byTitle.get(tk);
+    if (!group.some(x => x.store === item.store)) group.push(item);
+  }
+
+  const genreRank = new Map(profile.topGenres.map((g, idx) => [g.key, { idx, ...g }]));
+  const scored = [];
+
+  for (const offers of byTitle.values()) {
+    // Choisit la meilleure offre (prix le plus bas en centimes, sinon remise la plus forte)
+    offers.sort((a, b) => {
+      const ca = a.price && Number.isFinite(a.price.cents) ? a.price.cents : parseCents(a.price && a.price.final);
+      const cb = b.price && Number.isFinite(b.price.cents) ? b.price.cents : parseCents(b.price && b.price.final);
+      if (ca != null && cb != null && ca !== cb) return ca - cb;
+      return ((b.price && b.price.pct) || 0) - ((a.price && a.price.pct) || 0);
+    });
+    const best = { ...offers[0] };
+    // Fusionne les genres / notes / compatibilité manette connus sur l'une des boutiques
+    const mergedGenres = [...new Set(offers.flatMap(o => o.genres || []).filter(Boolean))].slice(0, 4);
+    if (mergedGenres.length) best.genres = mergedGenres;
+    best.controller = best.controller || offers.map(o => o.controller).find(Boolean) || null;
+    best.metacritic = best.metacritic || offers.map(o => o.metacritic || o.rating).find(Boolean) || null;
+    best.description = best.description || offers.map(o => o.description).find(Boolean) || null;
+    best.wishlisted = wishlistIds.has(best.id);
+    if (offers.length > 1) {
+      best.otherOffers = offers.slice(1).map(o => ({
+        id: o.id,
+        store: o.store,
+        shop: o.shop || null,
+        price: o.price || null,
+      }));
+    }
+
+    // Calcul du score « Pour vous »
+    let score = 0;
+    let matchedGenre = null;
+    for (const g of best.genres || []) {
+      const hit = genreRank.get(normKey(g));
+      if (hit && (!matchedGenre || hit.idx < matchedGenre.idx)) matchedGenre = hit;
+      if (hit) score += Math.max(12, 38 - hit.idx * 6);
+    }
+    const pct = (best.price && best.price.pct) || 0;
+    const isFree = best.kind === 'free' || pct === 100 || (best.price && best.price.cents === 0);
+    if (isFree) score += 28;
+    else if (pct >= 50) score += 18 + Math.min(12, Math.round((pct - 50) / 4));
+    else if (pct >= 20) score += 10;
+
+    if (best.controller === 'full') score += 14;
+    else if (best.controller === 'partial') score += 6;
+    if (best.metacritic >= 85) score += 14;
+    else if (best.metacritic >= 75) score += 7;
+    if (best.kind === 'top') score += 10;
+    if (best.kind === 'new') score += 6;
+    if (best.wishlisted) score += 20;
+
+    // Motif personnalisé lisible et traduisible côté interface
+    let reason;
+    if (matchedGenre && matchedGenre.anchorGame) {
+      reason = { kind: 'becauseGame', game: matchedGenre.anchorGame, genre: matchedGenre.label };
+    } else if (matchedGenre) {
+      reason = { kind: 'genre', genre: matchedGenre.label };
+    } else if (isFree) {
+      reason = { kind: 'free' };
+    } else if (best.controller === 'full' && pct >= 30) {
+      reason = { kind: 'handheldDeal', pct };
+    } else if (best.metacritic >= 84) {
+      reason = { kind: 'acclaimed', score: best.metacritic };
+    } else if (pct >= 50) {
+      reason = { kind: 'deal', pct };
+    } else if (best.controller === 'full') {
+      reason = { kind: 'handheld' };
+    } else {
+      reason = { kind: 'trending' };
+    }
+
+    best.score = score;
+    best.reason = reason;
+    scored.push(best);
+  }
+
+  scored.sort((a, b) => b.score - a.score || ((b.price && b.price.pct) || 0) - ((a.price && a.price.pct) || 0));
+  return scored;
+}
+
+/** Recherche simultanée et comparaison de prix entre Steam, GOG et les offres Epic / GamerPower en cache. */
+async function searchMultiStore(query, { lang = 'fr', cachedDeals = [], profile = null, wishlistIds = new Set() } = {}) {
+  const q = clean(query);
+  if (!q) return [];
+  const qNorm = normKey(q);
+  const steamL = STEAM_LANG[lang] || 'french';
+  const gogL = GOG_LOCALE[lang] || 'fr-FR';
+
+  const [steamRes, gogRes] = await Promise.allSettled([
+    getJson(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(q)}&l=${steamL}&cc=FR`),
+    getJson(`https://catalog.gog.com/v1/catalog?limit=12&query=like:${encodeURIComponent(q)}&productType=in:game,pack&countryCode=FR&locale=${gogL}&currencyCode=EUR`),
+  ]);
+
+  const out = [];
+  if (steamRes.status === 'fulfilled' && steamRes.value && Array.isArray(steamRes.value.items)) {
+    for (const x of steamRes.value.items.slice(0, 12)) {
+      const p = x.price;
+      const pct = p && p.initial > p.final && p.initial > 0 ? Math.round(100 * (1 - p.final / p.initial)) : 0;
+      out.push({
+        id: 'steam:' + x.id,
+        store: 'steam',
+        kind: pct > 0 ? 'promo' : 'catalog',
+        title: clean(x.name),
+        image: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${x.id}/header.jpg`,
+        price: p ? {
+          final: p.final === 0 ? 'Gratuit' : euros(p.final),
+          base: pct > 0 ? euros(p.initial) : null,
+          pct: pct || null,
+          cents: p.final,
+        } : null,
+        controller: x.controller_support === 'full' ? 'full' : x.controller_support === 'partial' ? 'partial' : null,
+        metacritic: Number(x.metascore) > 0 ? Number(x.metascore) : null,
+        app: x.id,
+      });
+    }
+  }
+
+  if (gogRes.status === 'fulfilled' && gogRes.value && Array.isArray(gogRes.value.products)) {
+    for (const p of gogRes.value.products.slice(0, 12)) {
+      if (!/^https:\/\/www\.gog\.com\//.test(p.storeLink || '')) continue;
+      const pct = p.price && p.price.discount ? Math.abs(parseInt(p.price.discount, 10)) || null : null;
+      out.push({
+        id: 'gog:' + p.id,
+        store: 'gog',
+        kind: pct ? 'promo' : 'catalog',
+        title: clean(p.title),
+        image: p.coverHorizontal ? p.coverHorizontal.replace(/\.(png|jpg|webp)$/i, '_ggvgm.jpg') : null,
+        price: p.price ? {
+          final: p.price.final,
+          base: pct ? p.price.base : null,
+          pct,
+          cents: parseCents(p.price.final),
+        } : null,
+        genres: Array.isArray(p.genres) ? p.genres.map(g => clean(typeof g === 'string' ? g : g && g.name)).filter(Boolean).slice(0, 4) : [],
+        rating: Number.isFinite(+p.reviewsRating) && +p.reviewsRating > 0 ? Math.round(+p.reviewsRating * 2) : null,
+        url: p.storeLink,
+      });
+    }
+  }
+
+  for (const d of cachedDeals) {
+    if (d && d.title && normKey(d.title).includes(qNorm) && (d.store === 'epic' || d.store === 'gamerpower')) {
+      out.push({ ...d });
+    }
+  }
+
+  return out.map(item => {
+    const tk = normKey(item.title);
+    const owned = !!(profile && (profile.ownedKeys.has(tk) || (item.app && profile.ownedSteamIds.has(Number(item.app)))));
+    return { ...item, owned, wishlisted: wishlistIds.has(item.id) };
+  });
+}
+
+function create(dataDir, { deals, readConfig, writeConfig, getLibraryGames }) {
+  const CACHE_FILE = path.join(dataDir, 'store-foryou.json');
+  let extraCache = null;
+  try { extraCache = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); } catch { extraCache = null; }
+  let refreshing = null;
+
+  const getWishlist = () => {
+    const list = (readConfig() || {}).storeWishlist;
+    return Array.isArray(list) ? list : [];
+  };
+
+  function toggleWishlist(item) {
+    if (!item || typeof item.id !== 'string' || !item.id || !item.title) throw new Error('Offre invalide');
+    const cfg = readConfig();
+    const list = Array.isArray(cfg.storeWishlist) ? [...cfg.storeWishlist] : [];
+    const idx = list.findIndex(x => x.id === item.id);
+    let added = false;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+    } else {
+      added = true;
+      list.unshift({
+        id: item.id,
+        store: item.store,
+        shop: item.shop || null,
+        kind: item.kind || 'catalog',
+        title: clean(item.title).slice(0, 140),
+        image: item.image || null,
+        price: item.price || null,
+        app: Number.isInteger(item.app) ? item.app : null,
+        slug: typeof item.slug === 'string' ? item.slug : null,
+        url: typeof item.url === 'string' ? item.url : null,
+        genres: Array.isArray(item.genres) ? item.genres.slice(0, 4) : [],
+        addedAt: Date.now(),
+      });
+    }
+    cfg.storeWishlist = list.slice(0, 120);
+    writeConfig(cfg);
+    return { ok: true, wishlisted: added, count: cfg.storeWishlist.length, wishlist: cfg.storeWishlist };
+  }
+
+  /** Enrichit quelques candidats Steam (genres, Metacritic, manette, description) et cibles par genre. */
+  async function refreshExtras(profile, dealItems, lang) {
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+      const steamMeta = { ...((extraCache && extraCache.steamMeta) || {}) };
+      const genrePicks = [];
+      const steamL = STEAM_LANG[lang] || 'french';
+      const gogL = GOG_LOCALE[lang] || 'fr-FR';
+
+      // 1. Découverte ciblée sur les 2 genres préférés du joueur (Steam + GOG)
+      for (const g of profile.topGenres.slice(0, 2)) {
+        try {
+          const sr = await getJson(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(g.label)}&l=${steamL}&cc=FR`);
+          for (const x of ((sr && sr.items) || []).slice(0, 6)) {
+            const p = x.price;
+            const pct = p && p.initial > p.final && p.initial > 0 ? Math.round(100 * (1 - p.final / p.initial)) : 0;
+            genrePicks.push({
+              id: 'steam:' + x.id,
+              store: 'steam',
+              kind: pct > 0 ? 'promo' : 'top',
+              title: clean(x.name),
+              image: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${x.id}/header.jpg`,
+              price: p ? { final: p.final === 0 ? 'Gratuit' : euros(p.final), base: pct > 0 ? euros(p.initial) : null, pct: pct || null, cents: p.final } : null,
+              controller: x.controller_support === 'full' ? 'full' : x.controller_support === 'partial' ? 'partial' : null,
+              metacritic: Number(x.metascore) > 0 ? Number(x.metascore) : null,
+              genres: [g.label],
+              app: x.id,
+            });
+          }
+        } catch { /* hors ligne */ }
+        try {
+          const gr = await getJson(`https://catalog.gog.com/v1/catalog?limit=6&order=desc:trending&query=like:${encodeURIComponent(g.label)}&productType=in:game&countryCode=FR&locale=${gogL}&currencyCode=EUR`);
+          for (const p of ((gr && gr.products) || []).slice(0, 5)) {
+            if (!/^https:\/\/www\.gog\.com\//.test(p.storeLink || '')) continue;
+            const pct = p.price && p.price.discount ? Math.abs(parseInt(p.price.discount, 10)) || null : null;
+            genrePicks.push({
+              id: 'gog:' + p.id,
+              store: 'gog',
+              kind: pct ? 'promo' : 'top',
+              title: clean(p.title),
+              image: p.coverHorizontal ? p.coverHorizontal.replace(/\.(png|jpg|webp)$/i, '_ggvgm.jpg') : null,
+              price: p.price ? { final: p.price.final, base: pct ? p.price.base : null, pct, cents: parseCents(p.price.final) } : null,
+              genres: Array.isArray(p.genres) ? p.genres.map(x => clean(typeof x === 'string' ? x : x && x.name)).filter(Boolean).slice(0, 4) : [g.label],
+              rating: Number.isFinite(+p.reviewsRating) && +p.reviewsRating > 0 ? Math.round(+p.reviewsRating * 2) : null,
+              url: p.storeLink,
+            });
+          }
+        } catch { /* hors ligne */ }
+      }
+
+      // 2. Détails Steam (genres, manette, description courte) sur les premières offres non encore en cache
+      const toEnrich = dealItems.filter(d => d.store === 'steam' && d.app && !steamMeta[d.app]).slice(0, 6);
+      for (const d of toEnrich) {
+        try {
+          const r = await getJson(`https://store.steampowered.com/api/appdetails?appids=${d.app}&l=${steamL}&cc=FR`);
+          const info = r && r[d.app] && r[d.app].success ? r[d.app].data : null;
+          if (info) {
+            const cats = info.categories || [];
+            steamMeta[d.app] = {
+              genres: (info.genres || []).map(g => g.description).filter(Boolean).slice(0, 4),
+              controller: cats.some(c => c.id === 28) ? 'full' : cats.some(c => c.id === 18) ? 'partial' : null,
+              metacritic: info.metacritic && info.metacritic.score || null,
+              description: String(info.short_description || '').replace(/<[^>]+>/g, '').trim().slice(0, 260) || null,
+            };
+          }
+        } catch { /* limite atteinte ou hors ligne */ }
+      }
+
+      extraCache = {
+        t: Date.now(),
+        lang,
+        genreSig: profile.topGenres.slice(0, 2).map(g => g.key).join(','),
+        genrePicks,
+        steamMeta,
+      };
+      try { fs.writeFileSync(CACHE_FILE, JSON.stringify(extraCache)); } catch { /* ignoré */ }
+      return extraCache;
+    })().finally(() => { refreshing = null; });
+    return refreshing;
+  }
+
+  function feed({ allowRefresh = true } = {}) {
+    const lang = (readConfig() || {}).lang || 'fr';
+    const d = deals.get({ allowRefresh });
+    const libGames = getLibraryGames();
+    const profile = buildProfile(libGames);
+    const wishlist = getWishlist();
+    const wishlistIds = new Set(wishlist.map(w => w.id));
+
+    const sig = profile.topGenres.slice(0, 2).map(g => g.key).join(',');
+    const stale = !extraCache || (Date.now() - extraCache.t > CACHE_TTL) || extraCache.lang !== lang || extraCache.genreSig !== sig;
+    if (stale && allowRefresh && (d.items || []).length) {
+      refreshExtras(profile, d.items, lang).catch(() => {});
+    }
+
+    const steamMeta = (extraCache && extraCache.steamMeta) || {};
+    const enrich = item => {
+      if (item.store === 'steam' && item.app && steamMeta[item.app]) {
+        const m = steamMeta[item.app];
+        return {
+          ...item,
+          genres: item.genres && item.genres.length ? item.genres : m.genres,
+          controller: item.controller || m.controller,
+          metacritic: item.metacritic || m.metacritic,
+          description: item.description || m.description,
+        };
+      }
+      return item;
+    };
+
+    const baseItems = (d.items || []).map(enrich);
+    const extraItems = ((extraCache && extraCache.genrePicks) || []).map(enrich);
+    const allCandidates = [...baseItems, ...extraItems];
+
+    const forYou = rankCandidates(allCandidates, profile, wishlistIds).slice(0, 30);
+    const withStatus = list => list.map(item => {
+      const tk = normKey(item.title);
+      return {
+        ...item,
+        owned: profile.ownedKeys.has(tk) || !!(item.app && profile.ownedSteamIds.has(Number(item.app))),
+        wishlisted: wishlistIds.has(item.id),
+      };
+    });
+
+    const free = withStatus(baseItems.filter(x => x.kind === 'free' || x.kind === 'soon-free' || (x.price && x.price.pct === 100)));
+    const promos = withStatus(baseItems.filter(x => x.kind === 'promo' || (x.price && x.price.pct > 0 && x.price.pct < 100)))
+      .sort((a, b) => ((b.price && b.price.pct) || 0) - ((a.price && a.price.pct) || 0));
+    const trending = withStatus(baseItems.filter(x => x.kind === 'top' || x.kind === 'new' || x.kind === 'soon'));
+
+    // Rafraîchit le prix affiché des éléments suivis s'ils sont présents dans les offres actuelles
+    const liveById = new Map(allCandidates.map(x => [x.id, x]));
+    const liveWishlist = wishlist.map(w => {
+      const hit = liveById.get(w.id);
+      return hit ? { ...w, price: hit.price || w.price, image: hit.image || w.image, kind: hit.kind || w.kind, wishlisted: true } : { ...w, wishlisted: true };
+    });
+
+    return {
+      t: d.t || (extraCache && extraCache.t) || 0,
+      stale: !!(d.stale || stale),
+      profile: {
+        ownedCount: profile.ownedCount,
+        topGenres: profile.topGenres,
+      },
+      forYou,
+      free,
+      promos,
+      trending,
+      wishlist: liveWishlist,
+    };
+  }
+
+  async function search(q) {
+    const lang = (readConfig() || {}).lang || 'fr';
+    const d = deals.get({ allowRefresh: false });
+    const profile = buildProfile(getLibraryGames());
+    const wishlistIds = new Set(getWishlist().map(w => w.id));
+    const items = await searchMultiStore(q, { lang, cachedDeals: d.items || [], profile, wishlistIds });
+    return { query: clean(q), items };
+  }
+
+  function findAny(id, payloadItem = null) {
+    const direct = deals.find(id);
+    if (direct) return direct;
+    const wl = getWishlist().find(x => x.id === id);
+    if (wl) return wl;
+    const gp = ((extraCache && extraCache.genrePicks) || []).find(x => x.id === id);
+    if (gp) return gp;
+    if (payloadItem && typeof payloadItem === 'object' && payloadItem.store) return payloadItem;
+    return null;
+  }
+
+  return { feed, search, toggleWishlist, getWishlist, findAny };
+}
+
+module.exports = { normKey, buildProfile, rankCandidates, searchMultiStore, create };

@@ -37,6 +37,9 @@ function shortcuts(q) {
   for (const [ic, label, act, key] of qamShortcuts.list) {
     if (hit(label)) out.push({ key: 'find-' + key, icon: ic, label, sub: t('Action'), run: act });
   }
+  if (hit(t('Boutique') + ' ' + t('pour vous promotions bons plans gratuits suivis liste souhaits prix'))) {
+    out.push({ key: 'find-store', icon: 'i-store', label: t('Boutique · Pour vous'), sub: t('Recommandations & comparateur'), run: () => go('store') });
+  }
   if (hit(t('Ajouter un jeu ou une appli'))) out.push({ key: 'find-add', icon: 'i-plus', label: t('Ajouter un jeu ou une appli'), sub: t('Action'), run: () => go('add') });
   return out.slice(0, 6);
 }

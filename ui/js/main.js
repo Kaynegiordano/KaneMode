@@ -13,6 +13,7 @@ import { exitToDesktop, openStreaming, running, resumeGame, stopGame } from './p
 import './personalization-runtime.js';
 import './pages/home.js';
 import './pages/library.js';
+import './pages/store.js';
 import './pages/search.js';
 import './pages/add.js';
 import './pages/settings.js';
@@ -201,6 +202,7 @@ Object.assign(qamShortcuts, {
   list: [
     ['i-power', t('Alimentation'), () => actions['power-open'](), 'sc-power'],
     ['i-gamepad', t('Streaming'), () => openStreaming(), 'sc-kaneplay'],
+    ['i-edit', t('Clavier virtuel'), () => { if (topLayer()) closeLayer(); native.send('osk', { open: true }); }, 'sc-osk'],
     ['i-volume', 'Dolby Atmos', () => go('settings', { section: 'dolby' }), 'sc-dolby'],
     // Manette qui ne répond plus (retour d'une autre application) : déconnexion puis reconnexion
     ['i-refresh', t('Reconnecter les manettes'), () => { native.send('pads-reconnect'); toast(t('Manettes reconnectées')); }, 'sc-pads'],
@@ -310,6 +312,16 @@ function paintUpdate(last) {
 async function checkUpdate() {
   try {
     const u = await api.get('/api/update');
+    if (u && u.current) {
+      if (settings.lastSeenVersion && settings.lastSeenVersion !== u.current) {
+        settings.lastSeenVersion = u.current;
+        saveSettings();
+        toast(t('KaneMode {v} installé · découvrez les nouveautés dans Paramètres → Système', { v: u.current }), { notify: true });
+      } else if (!settings.lastSeenVersion) {
+        settings.lastSeenVersion = u.current;
+        saveSettings();
+      }
+    }
     paintUpdate(u.last);
     if (!u.auto) return;
     const last = +(localStorage.getItem('km.updateChecked') || 0);

@@ -89,6 +89,18 @@ public sealed class VirtualXbox : IDisposable
     /// <summary>Force une réévaluation immédiate (ex. ouverture de KanePlay : libérer HidHide sans délai de 1–2 s).</summary>
     public void Wake() => _nextPlan = 0;
 
+    /// <summary>
+    /// Watchdog de sortie de veille : s'assure que HidHide ne masque pas les manettes à KaneMode,
+    /// relance l'inspection des périphériques HID/XInput et répare la manette intégrée si nécessaire.
+    /// </summary>
+    public void VerifyAfterWake()
+    {
+        if (_use() != Use.Live && !_gameLaunching && _builtinOn) _hidHide.Apply(Array.Empty<string>());
+        ScheduleRescans();
+        _nextPlan = 0;
+        if (_builtinOn) Task.Run(RepairBuiltin);
+    }
+
     private volatile bool _gameLaunching;
     /// <summary>Indique qu'un jeu ordinaire est en train de démarrer (avant que sa fenêtre ne prenne le premier plan) : prépare alors HidHide.</summary>
     public void SetGameLaunching(bool launching)

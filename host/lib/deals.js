@@ -32,14 +32,16 @@ async function steam() {
       out.push({
         id: 'steam:' + x.id, store: 'steam', kind, title: clean(x.name),
         image: x.large_capsule_image || x.header_image || null,
-        price: x.discounted && x.final_price != null ? { final: euros(x.final_price), base: euros(x.original_price), pct: x.discount_percent } : x.final_price ? { final: euros(x.final_price) } : null,
+        price: x.discounted && x.final_price != null ? { final: euros(x.final_price), base: euros(x.original_price), pct: x.discount_percent, cents: x.final_price } : x.final_price != null ? { final: x.final_price === 0 ? 'Gratuit' : euros(x.final_price), cents: x.final_price } : null,
         until: x.discount_expiration ? new Date(x.discount_expiration * 1000).toISOString() : null,
+        controller: x.controller_support === 'full' ? 'full' : x.controller_support === 'partial' ? 'partial' : null,
         app: x.id,
       });
     }
   };
-  add(j.specials, 'promo', 10);
-  add(j.new_releases, 'new', 8);
+  add(j.specials, 'promo', 16);
+  add(j.top_sellers, 'top', 10);
+  add(j.new_releases, 'new', 10);
   add(j.coming_soon, 'soon', 6);
   return out;
 }
@@ -72,14 +74,20 @@ async function epic() {
 async function gog() {
   const q = `productType=in:game,pack&countryCode=FR&locale=${lang === 'fr' ? 'fr-FR' : WEB_LANG[lang] || 'en-US'}&currencyCode=EUR`;
   const [promo, fresh] = await Promise.all([
-    getJson(`https://catalog.gog.com/v1/catalog?limit=10&order=desc:trending&discounted=eq:true&${q}`),
-    getJson(`https://catalog.gog.com/v1/catalog?limit=6&order=desc:releaseDate&releaseStatuses=in:new-arrival&${q}`).catch(() => ({ products: [] })),
+    getJson(`https://catalog.gog.com/v1/catalog?limit=16&order=desc:trending&discounted=eq:true&${q}`),
+    getJson(`https://catalog.gog.com/v1/catalog?limit=8&order=desc:releaseDate&releaseStatuses=in:new-arrival&${q}`).catch(() => ({ products: [] })),
   ]);
+  const parseCents = s => {
+    const m = /(\d+)[,.](\d{2})/.exec(String(s || ''));
+    return m ? (+m[1] * 100 + +m[2]) : null;
+  };
   const item = (p, kind) => ({
     id: 'gog:' + p.id, store: 'gog', kind, title: clean(p.title),
     // Variante « _ggvgm » (jpeg ~40 Ko) au lieu du png d'origine (~1,4 Mo)
     image: p.coverHorizontal ? p.coverHorizontal.replace(/\.(png|jpg|webp)$/i, '_ggvgm.jpg') : null,
-    price: p.price && p.price.discount ? { final: p.price.final, base: p.price.base, pct: Math.abs(parseInt(p.price.discount, 10)) || null } : p.price ? { final: p.price.final } : null,
+    price: p.price && p.price.discount ? { final: p.price.final, base: p.price.base, pct: Math.abs(parseInt(p.price.discount, 10)) || null, cents: parseCents(p.price.final) } : p.price ? { final: p.price.final, cents: parseCents(p.price.final) } : null,
+    genres: Array.isArray(p.genres) ? p.genres.map(g => clean(typeof g === 'string' ? g : g && g.name)).filter(Boolean).slice(0, 4) : [],
+    rating: Number.isFinite(+p.reviewsRating) && +p.reviewsRating > 0 ? Math.round(+p.reviewsRating * 2) : null,
     url: /^https:\/\/www\.gog\.com\//.test(p.storeLink || '') ? p.storeLink : null,
   });
   return [...(promo.products || []).map(p => item(p, 'promo')), ...(fresh.products || []).map(p => item(p, 'new'))].filter(x => x.url);
