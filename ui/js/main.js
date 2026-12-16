@@ -1,15 +1,16 @@
 // Démarrage : pages, menus latéraux, accès rapide, barre d'état, synchronisation avec l'hôte.
 import { t, locale, translateDom } from './i18n.js';
-import { $, $$, el, esc, icon, api, lib, settings, saveSettings, applyTheme, toast, on, fmt, native, store } from './core.js';
+import { $, $$, el, esc, icon, api, lib, settings, saveSettings, applyTheme, toast, busy, on, fmt, native, store } from './core.js';
 import { state, go, refresh, openLayer, closeLayer, topLayer, currentPage, actions, hooks, focusIn, nav, resetHistory, input, setNativePads, resumeNavigation } from './nav.js';
 import { swapArt } from './cards.js';
-import { confirmDialog } from './widgets.js';
+import { confirmDialog, dialog } from './widgets.js';
 import { playBoot } from './boot.js';
 import { sleepNow } from './power.js';
 import { renderQam, prefetchQam, startLive, stopLive, qamShortcuts, stepQamSection, trackQamFocus } from './qam.js';
 import './statusbar.js';
 import './edges.js';
 import { exitToDesktop, openStreaming, running, resumeGame, stopGame } from './pages/game.js';
+import { pickFile } from './pages/add.js';
 import './personalization-runtime.js';
 import './pages/home.js';
 import './pages/library.js';
@@ -88,6 +89,63 @@ native.on(m => {
 
 actions.exit = () => { actions['overlay-leave'](); closeLayer(); exitToDesktop(); };
 actions['stream-open'] = () => { actions['overlay-leave'](); closeLayer(); openStreaming(); };
+
+async function openRecompLauncher() {
+  actions['overlay-leave']();
+  closeLayer();
+  let info = null;
+  try { info = await api.get('/api/recomp'); } catch { info = { installed: false }; }
+  if (info && info.installed) {
+    toast(t('Ouverture de RecompLauncher…'));
+    native.send('foreground', { window: 'RecompLauncher' });
+    try {
+      const r = await api.post('/api/recomp/open');
+      if (!r || !r.ok) throw new Error((r && r.error) || t('Impossible de lancer RecompLauncher'));
+    } catch (e) {
+      native.send('external-cancel');
+      toast(e.message, { error: true });
+    }
+    return;
+  }
+  const choice = await dialog({
+    title: 'RecompLauncher',
+    text: t('RecompLauncher regroupe vos jeux PC recompilés et décompilés au même endroit (Zelda64Recomp, Ship of Harkinian, Sonic Unleashed Recompiled…). Il n’est pas encore détecté sur ce PC.'),
+    buttons: [
+      { label: t('Installer automatiquement (GitHub officiel)'), value: 'install', icon: 'i-download2', primary: true },
+      { label: t('Choisir RecompLauncher.exe sur le disque…'), value: 'browse', icon: 'i-folder' },
+      { label: t('Ouvrir la page GitHub des releases'), value: 'github', icon: 'i-open' },
+      { label: t('Fermer'), value: null },
+    ],
+  });
+  if (choice === 'install') {
+    busy(t('Téléchargement et installation de RecompLauncher…'));
+    try {
+      const r = await api.post('/api/recomp/install');
+      busy(null);
+      if (r && r.installed) {
+        toast(t('RecompLauncher {v} installé', { v: r.version || '' }), { notify: true });
+        openRecompLauncher();
+      } else {
+        toast(t('Installation terminée · relancez RecompLauncher depuis le menu'), { notify: true });
+      }
+    } catch (e) {
+      busy(null);
+      toast(e.message, { error: true });
+    }
+  } else if (choice === 'browse') {
+    const p = await pickFile('exe', t('Choisir RecompLauncher.exe'));
+    if (!p) return;
+    try {
+      await api.post('/api/recomp/path', { path: p });
+      toast(t('RecompLauncher enregistré'));
+      openRecompLauncher();
+    } catch (e) { toast(e.message, { error: true }); }
+  } else if (choice === 'github') {
+    native.send('foreground');
+    api.post('/api/recomp/open-releases').then(() => toast(t('Ouverture de GitHub…'))).catch(e => toast(e.message, { error: true }));
+  }
+}
+actions['recomp-open'] = openRecompLauncher;
 
 // ---------- Menu principal ----------
 function runningGame() {

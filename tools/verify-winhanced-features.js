@@ -9,6 +9,7 @@ const storeDiscoveryLib = require('../host/lib/store-discovery');
 const cloudConsoleLib = require('../host/lib/cloud-console');
 const gameMusicLib = require('../host/lib/game-music');
 const storageMoveLib = require('../host/lib/storage-move');
+const recompLib = require('../host/lib/recomp');
 
 test('Auto-TDP : montée rapide en déficit, maintien en zone stable et baisse lissée en surplus', () => {
   // Déficit important (46 i/s pour 60 visés) → +3 W immédiat
@@ -199,4 +200,23 @@ test('Gestion du stockage : déplacement Steam natif (copie vérifiée + acf + l
   assert.equal(mv.movable, true);
   assert.equal(mv.targets.length, 1);
   assert.equal(mv.targets[0].enoughSpace, true);
+});
+
+test('RecompLauncher : détection locale et sélection de l’installateur Windows GitHub', t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kanemode-recomp-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const exe = path.join(tmp, 'RecompLauncher', 'RecompLauncher.exe');
+  fs.mkdirSync(path.dirname(exe), { recursive: true });
+  fs.writeFileSync(exe, 'bin');
+
+  assert.equal(recompLib.detectExe({ env: { LOCALAPPDATA: tmp } }), exe);
+  const picked = recompLib.pickWindowsAsset([{
+    tag_name: 'v0.95.0-beta.2',
+    assets: [
+      { name: 'RecompLauncher_0.95.0-beta.2_amd64.deb', browser_download_url: 'https://github.com/elripalda/RecompLauncher/releases/download/v0.95.0-beta.2/RecompLauncher_0.95.0-beta.2_amd64.deb', size: 1234 },
+      { name: 'RecompLauncher_0.95.0-beta.2_x64-setup.exe', browser_download_url: 'https://github.com/elripalda/RecompLauncher/releases/download/v0.95.0-beta.2/RecompLauncher_0.95.0-beta.2_x64-setup.exe', size: 999999 },
+    ],
+  }]);
+  assert.equal(picked.tag, 'v0.95.0-beta.2');
+  assert.equal(picked.name, 'RecompLauncher_0.95.0-beta.2_x64-setup.exe');
 });

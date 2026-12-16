@@ -97,6 +97,7 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(this).Handle; HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc); _displayPowerNotification = Native.WatchDisplayPower(_hwnd); };
         // Manettes XInput lues par l'app tant que KaneMode a la main (voir XInputPads), et mode souris
         _pads = new XInputPads(PadFocus) { OverlayInterceptor = (b, lx, ly) => _osk.HandlePad(b, lx, ly) };
+        _osk.VisibilityChanged += open => { if (_ready) Post(new { type = "system-osk", open }); };
         _xbox = new VirtualXbox(_pads.Hid, XboxUse, (dx, dy) => Native.Mouse(Native.MOUSE_MOVE, dx, dy, 0)) { IsXboxExperience = () => Native.FullScreenExperienceActive };
         _perf = new PerfOverlay(() => _ready ? _host.Url : null, () => _game is { Seen: true, Cover: false } && Native.GetForegroundWindow() != _hwnd);
         _pads.Changed += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson("{\"type\":\"xpad\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });

@@ -6,8 +6,8 @@ import { prioritizeArt } from './cards.js';
 import { createInputGate } from './input-gate.js';
 import { createMouseFreshness } from './mouse-relay.js';
 const inputGate = createInputGate();
-let handoffTimer, bgSuspended = false, xpads = [];
-const canNavigate = () => inputGate.allows(!document.hidden, document.hasFocus() || xpads.length > 0);
+let handoffTimer, bgSuspended = false, systemOskOpen = false, xpads = [];
+const canNavigate = () => !systemOskOpen && inputGate.allows(!document.hidden, document.hasFocus() || xpads.length > 0);
 export function suspendNavigation() {
   bgSuspended = false;
   inputGate.suspend(); swallow = true;
@@ -28,6 +28,11 @@ native.on(m => {
     for (const k in startAt) delete startAt[k];
     clearTimeout(handoffTimer); handoffTimer = 0;
   } else if (m.type === 'resume') resumeNavigation();
+  else if (m.type === 'system-osk') {
+    systemOskOpen = !!m.open;
+    swallow = true;
+    for (const k in startAt) delete startAt[k];
+  }
 });
 window.addEventListener('focus', () => { if (bgSuspended && !handoffTimer && !document.hidden) resumeNavigation(); });
 
@@ -271,6 +276,32 @@ function reveal(target, instant) {
 const lastOf = (group, items) => (group && group._navLast && group._navLast.isConnected && items.includes(group._navLast) ? group._navLast : null);
 
 export function move(dir, { repeat = false } = {}) {
+  // Clavier virtuel (.kb) : confinement strict aux touches avec bouclage sur les bords (gauche↔droite, haut↔bas),
+  // impossible de sortir accidentellement du clavier vers les résultats ou la barre d'état en tapant.
+  if (focused && focused.isConnected && scope().contains(focused) && focused.classList.contains('key')) {
+    const kb = focused.closest('.kb');
+    if (kb) {
+      const rows = [...kb.querySelectorAll('.kb-row')].map(r => [...r.querySelectorAll('.key[data-nav]')]).filter(r => r.length);
+      const ri = rows.findIndex(r => r.includes(focused));
+      if (ri >= 0) {
+        if (dir === 'left' || dir === 'right') {
+          const row = rows[ri];
+          const ci = row.indexOf(focused);
+          return setFocus(row[(ci + (dir === 'right' ? 1 : row.length - 1)) % row.length], { scroll: false });
+        }
+        const nextRow = rows[(ri + (dir === 'down' ? 1 : rows.length - 1)) % rows.length];
+        const r = focused.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        let best = nextRow[0], bestDist = Infinity;
+        for (const k of nextRow) {
+          const c = k.getBoundingClientRect();
+          const d = Math.abs(c.left + c.width / 2 - cx);
+          if (d < bestDist) { bestDist = d; best = k; }
+        }
+        return setFocus(best, { scroll: false });
+      }
+    }
+  }
   // Dans les rangées et grilles, le voisin est connu sans mesurer toute la bibliothèque.
   if (focused && focused.isConnected && scope().contains(focused) && !focused._dir) {
     const group = focused.parentElement;

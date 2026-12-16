@@ -2,7 +2,7 @@
 // et au-dessus les rubriques des Paramètres et les actions qui répondent au texte tapé.
 import { t, tn } from '../i18n.js';
 import { el, esc, icon, lib, normName, sourceOf, sfx } from '../core.js';
-import { definePage, focusIn, focused, nav, go, hooks } from '../nav.js';
+import { definePage, focusIn, focused, nav, go, hooks, actions } from '../nav.js';
 import { qamShortcuts } from '../qam.js';
 import { SECTIONS } from './settings.js';
 import { gameCard } from '../cards.js';
@@ -40,6 +40,9 @@ function shortcuts(q) {
   if (hit(t('Boutique') + ' ' + t('pour vous promotions bons plans gratuits suivis liste souhaits prix'))) {
     out.push({ key: 'find-store', icon: 'i-store', label: t('Boutique · Pour vous'), sub: t('Recommandations & comparateur'), run: () => go('store') });
   }
+  if (hit('RecompLauncher ' + t('recomp portages pc recompilations'))) {
+    out.push({ key: 'find-recomp', icon: 'i-recomp', label: 'RecompLauncher', sub: t('Jeux PC recompilés'), run: () => actions['recomp-open'] && actions['recomp-open']() });
+  }
   if (hit(t('Ajouter un jeu ou une appli'))) out.push({ key: 'find-add', icon: 'i-plus', label: t('Ajouter un jeu ou une appli'), sub: t('Action'), run: () => go('add') });
   return out.slice(0, 6);
 }
@@ -55,6 +58,7 @@ definePage('search', {
     this.results = el('div', 'results');
     this.results.dataset.zone = 'content';
     const dock = this.dock = el('div', 'dock');
+    dock.dataset.zone = 'keyboard';
     dock.append(keyboard({
       onChar: c => this.set(this.q + c),
       onBackspace: () => this.set(this.q.slice(0, -1)),
@@ -99,9 +103,14 @@ definePage('search', {
   button(k) {
     if (k === 'x') { this.set(this.q.slice(0, -1)); sfx('key'); return true; }
     if (k === 'y') { this.set(this.q + ' '); sfx('key'); return true; }
-    if (k === 'up' && focused && this.dock && this.dock.contains(focused) && /^k0-/.test(focused.dataset.key || '') && this.results && this.results.querySelector('[data-nav]')) {
+    if (k === 'rb' && focused && this.dock && this.dock.contains(focused) && this.results && this.results.querySelector('[data-nav]')) {
       sfx('move');
       focusIn(this.results);
+      return true;
+    }
+    if (k === 'lb' && focused && this.results && this.results.contains(focused) && this.dock) {
+      sfx('move');
+      focusIn(this.dock, 'k1-0', { scroll: false });
       return true;
     }
     if (k === 'down' && focused && this.results && this.results.contains(focused) && this.dock) {
@@ -119,5 +128,5 @@ definePage('search', {
     }
     return false;
   },
-  hints: () => [['x', t('Effacer')], ['y', t('Espace')], ['a', t('Sélectionner')], ['b', t('Retour')]],
+  hints: () => [['rb', t('Résultats')], ['x', t('Effacer')], ['y', t('Espace')], ['a', t('Sélectionner')], ['b', t('Retour')]],
 });

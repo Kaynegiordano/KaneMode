@@ -334,6 +334,28 @@ const server=http.createServer(async(req,res)=>{
     assert.equal(await page.evaluate(()=>core.lib.byId('epic:fixture').installed),true);
     await page.evaluate(async()=>{await core.api.post('/api/scan');await core.lib.load();navigation.go('search');navigation.page('search').set('Jeu Epic ajouté après le démarrage');});
     assert.equal(await page.locator('#page-search .card').count(),0);
+    await page.evaluate(()=>{
+      navigation.page('search').set('');
+      navigation.focusIn(navigation.page('search').dock,'k0-0',{scroll:false});
+      navigation.press('up');
+    });
+    assert.equal(await page.evaluate(()=>!!navigation.focused?.closest('#page-search .kb') && navigation.focused.dataset.key==='shift'),true);
+    await page.evaluate(()=>{
+      navigation.press('down');
+      navigation.press('left');
+    });
+    assert.equal(await page.evaluate(()=>!!navigation.focused?.closest('#page-search .kb') && navigation.focused.dataset.key==='k0-9'),true);
+    await page.evaluate(()=>{navigation.press('rb');});
+    assert.equal(await page.evaluate(()=>!!navigation.focused?.closest('#page-search .results')),true);
+    await page.evaluate(()=>{
+      window.sendNative({type:'system-osk',open:true});
+      const before=navigation.focused;
+      navigation.press('down');
+      window._oskBlocked=navigation.focused===before;
+      window.sendNative({type:'system-osk',open:false});
+    });
+    assert.equal(await page.evaluate(()=>window._oskBlocked),true);
+    check('Clavier virtuel : navigation strictement confinée aux touches avec bouclage et pause pendant le clavier système');
     await page.evaluate(()=>navigation.go('home'));await settled();assert.equal(await page.locator('#page-home [data-id="epic:fixture"]').count(),0);
     await page.evaluate(()=>navigation.go('library',{tab:'removed'}));await settled();
     assert.equal(await page.locator('#page-library [data-key="epic:fixture"]').count(),1);

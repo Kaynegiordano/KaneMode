@@ -47,6 +47,7 @@ const storeDiscoveryLib = require('./lib/store-discovery');
 const cloudConsoleLib = require('./lib/cloud-console');
 const gameMusicLib = require('./lib/game-music');
 const storageMoveLib = require('./lib/storage-move');
+const recompLib = require('./lib/recomp');
 
 const PORT = +process.env.PORT || 5173;
 const ROOT = path.join(__dirname, '..');
@@ -2439,6 +2440,37 @@ const routes = {
     const target = String(b.url || '');
     if (!allowed.has(target)) return json(res, 400, { error: 'Adresse non autorisée' });
     json(res, 200, await run({ kind: 'uri', target }));
+  },
+  // RecompLauncher (https://github.com/elripalda/RecompLauncher) : détection, installation GitHub et lancement
+  'GET /api/recomp': (req, res) => {
+    const customPath = str(config().recompPath);
+    const exe = recompLib.detectExe({ customPath });
+    json(res, 200, { installed: !!exe, exe, customPath, releasesUrl: recompLib.RELEASES_URL });
+  },
+  'POST /api/recomp/open': async (req, res) => {
+    const exe = recompLib.detectExe({ customPath: str(config().recompPath) });
+    if (!exe) return json(res, 404, { ok: false, error: 'RecompLauncher n’est pas installé sur ce PC' });
+    json(res, 200, await run({ kind: 'exe', target: exe }));
+  },
+  'POST /api/recomp/install': async (req, res) => {
+    try {
+      const r = await recompLib.downloadAndInstall(DATA);
+      json(res, 200, r);
+    } catch (e) { json(res, 502, { ok: false, error: e.message }); }
+  },
+  'POST /api/recomp/path': async (req, res) => {
+    const b = await readBody(req);
+    const p = str(b.path);
+    if (p && !isFile(p)) return json(res, 400, { error: 'Exécutable introuvable' });
+    const c = config();
+    if (p) c.recompPath = p;
+    else delete c.recompPath;
+    writeJson(FILES.config, c);
+    const exe = recompLib.detectExe({ customPath: str(c.recompPath) });
+    json(res, 200, { ok: true, installed: !!exe, exe });
+  },
+  'POST /api/recomp/open-releases': async (req, res) => {
+    json(res, 200, await run({ kind: 'uri', target: recompLib.RELEASES_URL }));
   },
   // Connexion réseau (icône de la barre du haut) : filaire, Wi-Fi (avec le signal) ou aucune
   'GET /api/net': async (req, res) => {

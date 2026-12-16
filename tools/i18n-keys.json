@@ -1644,6 +1644,12 @@
  "Choisir Playnite portable": [
   "ui/js/accounts-settings.js"
  ],
+ "Choisir RecompLauncher.exe": [
+  "ui/js/main.js"
+ ],
+ "Choisir RecompLauncher.exe sur le disque…": [
+  "ui/js/main.js"
+ ],
  "Choisir un dossier avec la manette": [
   "ui/js/pages/emulation.js"
  ],
@@ -2606,6 +2612,9 @@
  "Exécutable de l’émulateur": [
   "ui/js/pages/emulation.js"
  ],
+ "Exécutable introuvable": [
+  "host/server.js"
+ ],
  "expérimental": [
   "ui/js/pages/emulation.js"
  ],
@@ -2683,6 +2692,9 @@
  ],
  "Fichier ou dossier introuvable": [
   "host/launch.ps1"
+ ],
+ "Fichier téléchargé incomplet": [
+  "host/lib/recomp.js"
  ],
  "Fichiers locaux": [
   "ui/js/pages/game.js"
@@ -2804,6 +2816,7 @@
   "ui/js/accounts-settings.js"
  ],
  "GitHub a répondu {a}": [
+  "host/lib/recomp.js",
   "host/lib/update.js"
  ],
  "GitHub injoignable (connexion Internet ?)": [
@@ -3006,6 +3019,9 @@
  "Impossible de lancer cette boutique": [
   "ui/js/pages/game.js"
  ],
+ "Impossible de lancer RecompLauncher": [
+  "ui/js/main.js"
+ ],
  "Impossible de lire l’état graphique pour le moment.": [
   "ui/js/pages/settings.js"
  ],
@@ -3035,6 +3051,9 @@
  ],
  "Installateur KaneMode-Setup sur GitHub": [
   "ui/js/pages/settings.js"
+ ],
+ "Installateur Windows introuvable dans les releases de RecompLauncher": [
+  "host/lib/recomp.js"
  ],
  "Installation à compléter (bouton ci-dessous) : sans elle, la manette Xbox n’est pas le joueur 1 et les jeux ne la voient pas": [
   "ui/js/pages/settings.js"
@@ -3082,6 +3101,9 @@
  "Installation officielle depuis le Microsoft Store": [
   "ui/js/dolby-settings.js"
  ],
+ "Installation terminée · relancez RecompLauncher depuis le menu": [
+  "ui/js/main.js"
+ ],
  "Installation…": [
   "ui/js/pages/emulation.js"
  ],
@@ -3122,6 +3144,9 @@
  ],
  "Installer {a}": [
   "ui/js/pages/settings.js"
+ ],
+ "Installer automatiquement (GitHub officiel)": [
+  "ui/js/main.js"
  ],
  "Installer Dolby Access": [
   "ui/js/dolby-settings.js"
@@ -3291,6 +3316,9 @@
  ],
  "Jeux ouverts ailleurs": [
   "ui/js/pages/settings.js"
+ ],
+ "Jeux PC recompilés": [
+  "ui/js/pages/search.js"
  ],
  "Jeux proposés aux consoles": [
   "ui/js/pages/settings.js"
@@ -4345,6 +4373,9 @@
  "Ouverture de {store} pour installer {name}…": [
   "ui/js/pages/game.js"
  ],
+ "Ouverture de GitHub…": [
+  "ui/js/main.js"
+ ],
  "Ouverture de la boutique Steam…": [
   "ui/js/pages/game.js"
  ],
@@ -4359,6 +4390,9 @@
  ],
  "Ouverture de Magpie…": [
   "ui/js/pages/settings.js"
+ ],
+ "Ouverture de RecompLauncher…": [
+  "ui/js/main.js"
  ],
  "Ouverture de Steam…": [
   "ui/js/pages/game.js"
@@ -4418,6 +4452,9 @@
  ],
  "Ouvrir la page de téléchargement": [
   "ui/js/pages/settings.js"
+ ],
+ "Ouvrir la page GitHub des releases": [
+  "ui/js/main.js"
  ],
  "Ouvrir la page officielle": [
   "ui/js/pages/add.js"
@@ -5031,6 +5068,24 @@
  ],
  "Recommencer du début": [
   "ui/js/pages/emulation.js"
+ ],
+ "recomp portages pc recompilations": [
+  "ui/js/pages/search.js"
+ ],
+ "RecompLauncher": [
+  "ui/index.html"
+ ],
+ "RecompLauncher {v} installé": [
+  "ui/js/main.js"
+ ],
+ "RecompLauncher enregistré": [
+  "ui/js/main.js"
+ ],
+ "RecompLauncher n’est pas installé sur ce PC": [
+  "host/server.js"
+ ],
+ "RecompLauncher regroupe vos jeux PC recompilés et décompilés au même endroit (Zelda64Recomp, Ship of Harkinian, Sonic Unleashed Recompiled…). Il n’est pas encore détecté sur ce PC.": [
+  "ui/js/main.js"
  ],
  "Reconnecter les manettes": [
   "ui/js/main.js"
@@ -5795,11 +5850,17 @@
  "Téléchargement du visuel…": [
   "ui/js/pages/artpicker.js"
  ],
+ "Téléchargement et installation de RecompLauncher…": [
+  "ui/js/main.js"
+ ],
  "Téléchargement et vérification SHA-256 de Veyra ({pack})…": [
   "ui/js/pages/settings.js"
  ],
  "Téléchargement impossible ({a}) : réessayez dans quelques minutes": [
   "host/lib/update.js"
+ ],
+ "Téléchargement impossible (HTTP {a})": [
+  "host/lib/recomp.js"
  ],
  "Téléchargement refusé (HTTP {a})": [
   "host/lib/emu-store.js",

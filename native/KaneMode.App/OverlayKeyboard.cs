@@ -73,6 +73,7 @@ public sealed class OverlayKeyboard : IDisposable
     private bool _swallowUntilRelease;
 
     public bool IsOpen => _open;
+    public event Action<bool>? VisibilityChanged;
 
     public void Toggle()
     {
@@ -102,6 +103,7 @@ public sealed class OverlayKeyboard : IDisposable
         if (_hwnd != IntPtr.Zero) SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, NOMOVE | NOSIZE | NOACTIVATE);
         _open = true;
         UpdatePreview();
+        VisibilityChanged?.Invoke(true);
         Log.Write("Clavier virtuel système ouvert");
     }
 
@@ -110,6 +112,7 @@ public sealed class OverlayKeyboard : IDisposable
         if (!_open) return;
         _open = false;
         _window?.Hide();
+        VisibilityChanged?.Invoke(false);
         Log.Write("Clavier virtuel système fermé");
     }
 
@@ -122,10 +125,15 @@ public sealed class OverlayKeyboard : IDisposable
         if (!_open) return false;
 
         int dir = 0;
-        if ((buttons & UP) != 0 || ly > 18000) dir = 1;
-        else if ((buttons & DOWN) != 0 || ly < -18000) dir = 2;
-        else if ((buttons & LEFT) != 0 || lx < -18000) dir = 3;
-        else if ((buttons & RIGHT) != 0 || lx > 18000) dir = 4;
+        if ((buttons & UP) != 0) dir = 1;
+        else if ((buttons & DOWN) != 0) dir = 2;
+        else if ((buttons & LEFT) != 0) dir = 3;
+        else if ((buttons & RIGHT) != 0) dir = 4;
+        else if (Math.Abs((int)lx) > 18000 || Math.Abs((int)ly) > 18000)
+        {
+            if (Math.Abs((int)lx) > Math.Abs((int)ly)) dir = lx < 0 ? 3 : 4;
+            else dir = ly > 0 ? 1 : 2;
+        }
 
         ushort actionMask = (ushort)(buttons & (A | B | X | Y | LB | RB | START));
         if (_swallowUntilRelease)
