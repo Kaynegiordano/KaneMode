@@ -8,21 +8,14 @@ const upscalers = require('../host/lib/upscalers');
 
 test('parseSha256Sums lit les empreintes officielles SHA256SUMS.txt', () => {
   const hash = 'a'.repeat(64);
-  const map = upscalers.parseSha256Sums(`${hash}  Veyra-2.2.5-AMD-win64-portable.zip\n${'b'.repeat(64)} *Veyra-2.2.5-NVIDIA-win64-portable.zip\n`);
-  assert.equal(map.get('veyra-2.2.5-amd-win64-portable.zip'), hash);
-  assert.equal(map.get('veyra-2.2.5-nvidia-win64-portable.zip'), 'b'.repeat(64));
+  const map = upscalers.parseSha256Sums(`${hash}  Magpie-v0.13.0-x64.zip\n${'b'.repeat(64)} *OptiScaler_0.9.5.7z\n`);
+  assert.equal(map.get('magpie-v0.13.0-x64.zip'), hash);
+  assert.equal(map.get('optiscaler_0.9.5.7z'), 'b'.repeat(64));
 });
 
-test('pickReleaseAsset sélectionne le bon paquet AMD ou NVIDIA pour Veyra, Magpie et OptiScaler', () => {
-  const veyraAssets = [
-    { name: 'Veyra-2.2.5-AMD-win64-portable-RadioSub.zip.001' },
-    { name: 'Veyra-2.2.5-AMD-win64-portable.zip' },
-    { name: 'Veyra-2.2.5-NVIDIA-win64-portable.zip' },
-  ];
-  assert.equal(upscalers.pickReleaseAsset('veyra', veyraAssets, 'amd').name, 'Veyra-2.2.5-AMD-win64-portable.zip');
-  assert.equal(upscalers.pickReleaseAsset('veyra', veyraAssets, 'nvidia').name, 'Veyra-2.2.5-NVIDIA-win64-portable.zip');
-  assert.equal(upscalers.pickReleaseAsset('magpie', [{ name: 'Magpie-v0.13.0-ARM64.zip' }, { name: 'Magpie-v0.13.0-x64.zip' }], 'amd').name, 'Magpie-v0.13.0-x64.zip');
-  assert.equal(upscalers.pickReleaseAsset('optiscaler', [{ name: 'Optiscaler_0.9.5-final.20261116.7z' }], 'amd').name, 'Optiscaler_0.9.5-final.20261116.7z');
+test('pickReleaseAsset sélectionne le bon paquet Windows pour Magpie et OptiScaler', () => {
+  assert.equal(upscalers.pickReleaseAsset('magpie', [{ name: 'Magpie-v0.13.0-ARM64.zip' }, { name: 'Magpie-v0.13.0-x64.zip' }]).name, 'Magpie-v0.13.0-x64.zip');
+  assert.equal(upscalers.pickReleaseAsset('optiscaler', [{ name: 'Optiscaler_0.9.5-final.20261116.7z' }]).name, 'Optiscaler_0.9.5-final.20261116.7z');
 });
 
 test('OptiScaler par jeu : activation sûre sans écraser dxgi.dll existante et désactivation propre', async () => {

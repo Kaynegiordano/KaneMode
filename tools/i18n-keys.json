@@ -1119,7 +1119,7 @@
  "Aucun mod reconnu : il faut un dossier exefs, romfs ou cheats": [
   "host/lib/emu-mods.js"
  ],
- "Aucun paquet Windows compatible trouvé pour {a} ({b})": [
+ "Aucun paquet Windows compatible trouvé pour {a}": [
   "host/lib/upscalers.js"
  ],
  "Aucun programme (.exe, .lnk, .bat, .url) dans ce dossier.": [
@@ -3190,9 +3190,6 @@
  "Installer OptiScaler (FSR 3.1 & Frame Gen par jeu)": [
   "ui/js/pages/settings.js"
  ],
- "Installer Veyra-NRVideo (pack {pack} officiel)": [
-  "ui/js/pages/settings.js"
- ],
  "Installés": [
   "ui/js/pages/library.js"
  ],
@@ -3876,9 +3873,6 @@
  "Mettre à jour Magpie": [
   "ui/js/pages/settings.js"
  ],
- "Mettre à jour Veyra-NRVideo ({pack})": [
-  "ui/js/pages/settings.js"
- ],
  "Mettre à l’échelle": [
   "ui/js/widget.js"
  ],
@@ -4400,9 +4394,6 @@
  "Ouverture de Steam…": [
   "ui/js/pages/game.js"
  ],
- "Ouverture de Veyra-NRVideo…": [
-  "ui/js/pages/settings.js"
- ],
  "Ouverture des Paramètres Windows…": [
   "ui/js/pages/settings.js",
   "ui/js/statusbar.js"
@@ -4487,9 +4478,6 @@
  ],
  "Ouvrir sur {store}{price}": [
   "ui/js/pages/store.js"
- ],
- "Ouvrir Veyra-NRVideo ({v} · {pack})": [
-  "ui/js/pages/settings.js"
  ],
  "Ouvrir Windows Update": [
   "ui/js/pages/settings.js"
@@ -5002,9 +4990,6 @@
  ],
  "Récents": [
   "ui/js/pages/emulation.js"
- ],
- "Récepteur streaming PC (Moonlight/Sunshine), PS5, Xbox et vidéos avec Super Resolution & VFG temps réel": [
-  "ui/js/pages/settings.js"
  ],
  "Recharge KaneMode sans quitter": [
   "ui/js/pages/settings.js"
@@ -5539,9 +5524,6 @@
  "Seule l’app native peut devenir l’application d’accueil : native\\build.ps1 -Register": [
   "ui/js/pages/settings.js"
  ],
- "SHA256SUMS.txt introuvable sur la release officielle Veyra : installation annulée par sécurité.": [
-  "host/lib/upscalers.js"
- ],
  "Si Steam tourne en arrière-plan, désactivez « Le bouton Guide active Steam » dans ses réglages pour éviter les doubles déclenchements. Au-dessus d’un jeu administrateur, KaneMode bascule automatiquement sur le protocole Game Bar ou la manette Xbox virtuelle.": [
   "ui/js/pages/settings.js"
  ],
@@ -5848,17 +5830,11 @@
  "Téléchargement déjà en cours": [
   "host/lib/update.js"
  ],
- "Téléchargement depuis GitHub officiel Likely7/Veyra-NRVideo avec vérification SHA-256 stricte · idéal pour le streaming et la vidéo IA": [
-  "ui/js/pages/settings.js"
- ],
  "Téléchargement du visuel…": [
   "ui/js/pages/artpicker.js"
  ],
  "Téléchargement et installation de RecompLauncher…": [
   "ui/js/main.js"
- ],
- "Téléchargement et vérification SHA-256 de Veyra ({pack})…": [
-  "ui/js/pages/settings.js"
  ],
  "Téléchargement impossible ({a}) : réessayez dans quelques minutes": [
   "host/lib/update.js"
@@ -6184,15 +6160,6 @@
  ],
  "version du {day}": [
   "ui/js/pages/settings.js"
- ],
- "Veyra-NRVideo (Streaming & Super Resolution IA)": [
-  "ui/js/pages/settings.js"
- ],
- "Veyra-NRVideo installé et vérifié": [
-  "ui/js/pages/settings.js"
- ],
- "Veyra-NRVideo n’est pas encore installé.": [
-  "host/lib/upscalers.js"
  ],
  "Vidéo de démarrage enregistrée": [
   "ui/js/pages/settings.js"

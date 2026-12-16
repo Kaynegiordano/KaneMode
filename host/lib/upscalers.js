@@ -1,19 +1,16 @@
-// Mise à l'échelle, génération d'images et streaming IA (AMD + NVIDIA) :
+// Mise à l'échelle et génération d'images (AMD + NVIDIA) :
 //   - OptiScaler (optiscaler/OptiScaler) : injection FSR 3.1 / XeSS / Frame Gen par jeu, réversible
 //   - Magpie (Blinue/Magpie)             : remplaçant open-source de Lossless Scaling (fenêtre plein écran)
-//   - Veyra-NRVideo (Likely7/Veyra-NRVideo) : récepteur streaming / vidéo IA (pack AMD ou NVIDIA, SHA-256 vérifié)
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const crypto = require('crypto');
-const net = require('net');
 const { execFile, spawn } = require('child_process');
 
 const REPOS = {
   optiscaler: 'optiscaler/OptiScaler',
   magpie: 'Blinue/Magpie',
-  veyra: 'Likely7/Veyra-NRVideo',
 };
 const MANIFEST_NAME = '.kanemode-optiscaler.json';
 const PROXY_CANDIDATES = ['dxgi.dll', 'winmm.dll', 'version.dll', 'dbghelp.dll'];
@@ -191,8 +188,8 @@ function buildOptiScalerIni({ preset = 'performance', fg = true, vendor = 'amd' 
   ].join('\r\n');
 }
 
-/** Sélectionne l'archive officielle sur GitHub Releases (pack AMD ou NVIDIA pour Veyra). */
-function pickReleaseAsset(tool, assets, vendor) {
+/** Sélectionne l'archive officielle sur GitHub Releases. */
+function pickReleaseAsset(tool, assets) {
   const list = Array.isArray(assets) ? assets : [];
   if (tool === 'optiscaler') {
     return list.find(a => /^optiscaler.*\.(7z|zip)$/i.test(a.name)) || list.find(a => /\.(7z|zip)$/i.test(a.name));
@@ -200,34 +197,7 @@ function pickReleaseAsset(tool, assets, vendor) {
   if (tool === 'magpie') {
     return list.find(a => /magpie.*x64\.zip$/i.test(a.name)) || list.find(a => /x64\.zip$/i.test(a.name));
   }
-  if (tool === 'veyra') {
-    const gpuTag = vendor === 'amd' ? 'AMD' : 'NVIDIA';
-    // Préfère le pack portable standard correspondant au GPU (sans RadioSub multi-volumes)
-    const exact = new RegExp(`veyra.*-${gpuTag}-win64-portable\\.zip$`, 'i');
-    return list.find(a => exact.test(a.name))
-      || list.find(a => new RegExp(`${gpuTag}.*portable.*\\.zip$`, 'i').test(a.name))
-      || list.find(a => /portable\.zip$/i.test(a.name));
-  }
   return null;
-}
-
-/** Envoie une commande NDJSON au pipe IPC local de Veyra si déjà ouvert. */
-function sendVeyraIpc(url) {
-  return new Promise(resolve => {
-    const pipe = '\\\\.\\pipe\\veyra-qml-ipc';
-    const sock = net.createConnection(pipe);
-    let done = false;
-    const finish = ok => { if (!done) { done = true; sock.destroy(); resolve(ok); } };
-    const timer = setTimeout(() => finish(false), 1200);
-    sock.on('connect', () => {
-      sock.write(JSON.stringify({ cmd: 'open', path: url, activate: true }) + '\n');
-    });
-    sock.on('data', d => {
-      clearTimeout(timer);
-      finish(/"ok"\s*:\s*true/.test(String(d)));
-    });
-    sock.on('error', () => { clearTimeout(timer); finish(false); });
-  });
 }
 
 function create({ dataDir, getVendor = async () => 'amd' }) {
@@ -249,19 +219,11 @@ function create({ dataDir, getVendor = async () => 'amd' }) {
       'C:\\Program Files\\Magpie\\Magpie.exe',
     ].find(p => fs.existsSync(p)) || null;
   }
-  function findVeyraExe() {
-    return findFileRecursive(dirOf('veyra'), name => /^(veyra|veyra_qml_ui)\.exe$/i.test(name), 3);
-  }
-
   async function status() {
     const vendor = await getVendor().catch(() => 'amd');
-    const [magpieRunning, veyraRunning] = await Promise.all([
-      findMagpieExe() ? isProcessRunning('Magpie.exe') : Promise.resolve(false),
-      findVeyraExe() ? isProcessRunning('Veyra.exe') : Promise.resolve(false),
-    ]);
+    const magpieRunning = findMagpieExe() ? await isProcessRunning('Magpie.exe') : false;
     const optiMeta = readMeta('optiscaler');
     const magMeta = readMeta('magpie');
-    const veyraMeta = readMeta('veyra');
     return {
       vendor,
       optiscaler: {
@@ -278,15 +240,6 @@ function create({ dataDir, getVendor = async () => 'amd' }) {
         installing: installing.has('magpie'),
         repo: REPOS.magpie,
       },
-      veyra: {
-        installed: !!findVeyraExe(),
-        running: veyraRunning,
-        exe: findVeyraExe(),
-        version: veyraMeta?.version || null,
-        gpuPack: veyraMeta?.gpuPack || (vendor === 'amd' ? 'AMD' : 'NVIDIA'),
-        installing: installing.has('veyra'),
-        repo: REPOS.veyra,
-      },
     };
   }
 
@@ -294,18 +247,9 @@ function create({ dataDir, getVendor = async () => 'amd' }) {
     if (!REPOS[tool]) throw new Error(`Outil inconnu : ${tool}`);
     if (installing.has(tool)) return installing.get(tool);
     const task = (async () => {
-      const vendor = await getVendor().catch(() => 'amd');
-      // Veyra publie parfois une release "-sources" en premier : on parcourt les releases récentes
-      const releases = tool === 'veyra'
-        ? await fetchJson(`https://api.github.com/repos/${REPOS[tool]}/releases?per_page=8`)
-        : [await fetchJson(`https://api.github.com/repos/${REPOS[tool]}/releases/latest`)];
-      let rel = null, asset = null;
-      for (const r of releases) {
-        if (!r || r.draft) continue;
-        const hit = pickReleaseAsset(tool, r.assets, vendor);
-        if (hit) { rel = r; asset = hit; break; }
-      }
-      if (!rel || !asset) throw new Error(`Aucun paquet Windows compatible trouvé pour ${tool} (${vendor.toUpperCase()})`);
+      const rel = await fetchJson(`https://api.github.com/repos/${REPOS[tool]}/releases/latest`);
+      const asset = rel && !rel.draft ? pickReleaseAsset(tool, rel.assets) : null;
+      if (!rel || !asset) throw new Error(`Aucun paquet Windows compatible trouvé pour ${tool}`);
 
       const targetDir = dirOf(tool);
       const staging = path.join(toolsRoot, `.staging-${tool}-${Date.now()}`);
@@ -313,11 +257,8 @@ function create({ dataDir, getVendor = async () => 'amd' }) {
       fs.mkdirSync(staging, { recursive: true });
       try {
         const actualHash = await downloadFile(asset.browser_download_url, archive);
-        // Vérification SHA-256 stricte dès que SHA256SUMS.txt est présent (obligatoire pour Veyra)
+        // Vérification SHA-256 stricte dès que SHA256SUMS.txt est présent
         const sumsAsset = (rel.assets || []).find(a => /^sha256sums\.txt$/i.test(a.name));
-        if (tool === 'veyra' && !sumsAsset) {
-          throw new Error('SHA256SUMS.txt introuvable sur la release officielle Veyra : installation annulée par sécurité.');
-        }
         if (sumsAsset) {
           const sums = parseSha256Sums(await fetchText(sumsAsset.browser_download_url));
           const expected = sums.get(asset.name.toLowerCase());
@@ -335,7 +276,6 @@ function create({ dataDir, getVendor = async () => 'amd' }) {
           version: rel.tag_name || rel.name,
           asset: asset.name,
           sha256: actualHash,
-          gpuPack: tool === 'veyra' ? (vendor === 'amd' ? 'AMD' : 'NVIDIA') : undefined,
           installedAt: new Date().toISOString(),
         }, null, 2));
       } finally {
@@ -436,24 +376,13 @@ function create({ dataDir, getVendor = async () => 'amd' }) {
     return gameStatus(game);
   }
 
-  async function launch(tool, { url = '' } = {}) {
+  async function launch(tool) {
     if (tool === 'magpie') {
       const exe = findMagpieExe();
       if (!exe) throw new Error('Magpie n’est pas encore installé.');
       const child = spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore' });
       child.unref();
       return { ok: true, tool: 'magpie', exe };
-    }
-    if (tool === 'veyra') {
-      const exe = findVeyraExe();
-      if (!exe) throw new Error('Veyra-NRVideo n’est pas encore installé.');
-      if (url && (await sendVeyraIpc(url))) {
-        return { ok: true, tool: 'veyra', via: 'ipc' };
-      }
-      const args = url ? [url] : [];
-      const child = spawn(exe, args, { cwd: path.dirname(exe), detached: true, stdio: 'ignore' });
-      child.unref();
-      return { ok: true, tool: 'veyra', exe, via: 'spawn' };
     }
     throw new Error(`Lancement non pris en charge pour ${tool}`);
   }

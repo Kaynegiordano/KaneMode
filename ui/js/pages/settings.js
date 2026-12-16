@@ -175,31 +175,6 @@ function restore(box, snap, focus, fallback = []) {
   else if (focus || snap.key) focusIn(box);
 }
 
-async function veyraStreamBlock(s) {
-  h2(s, 'i-bolt', t('Veyra-NRVideo (Streaming & Super Resolution IA)'));
-  const st = await api.get('/api/upscalers').catch(() => null);
-  const v = st && st.veyra ? st.veyra : { installed: false, gpuPack: 'AMD' };
-  const pack = v.gpuPack || (st && st.vendor === 'nvidia' ? 'NVIDIA' : 'AMD');
-  if (v.installed) {
-    actionRow(s, 'i-play', t('Ouvrir Veyra-NRVideo ({v} · {pack})', { v: esc(v.version || 'installé'), pack: esc(pack) }),
-      t('Récepteur streaming PC (Moonlight/Sunshine), PS5, Xbox et vidéos avec Super Resolution & VFG temps réel'),
-      async () => {
-        try { await api.post('/api/upscalers/launch', { tool: 'veyra' }); toast(t('Ouverture de Veyra-NRVideo…')); }
-        catch (e) { toast(e.message, { error: true }); }
-      }, 'veyra-launch');
-  }
-  actionRow(s, 'i-download2',
-    v.installed ? t('Mettre à jour Veyra-NRVideo ({pack})', { pack: esc(pack) }) : t('Installer Veyra-NRVideo (pack {pack} officiel)', { pack: esc(pack) }),
-    t('Téléchargement depuis GitHub officiel Likely7/Veyra-NRVideo avec vérification SHA-256 stricte · idéal pour le streaming et la vidéo IA'),
-    async () => {
-      busy(t('Téléchargement et vérification SHA-256 de Veyra ({pack})…', { pack }));
-      try { await api.post('/api/upscalers/install', { tool: 'veyra' }); toast(t('Veyra-NRVideo installé et vérifié')); }
-      catch (e) { toast(e.message, { error: true }); }
-      busy(null);
-      rerender('veyra-install');
-    }, 'veyra-install');
-}
-
 // ---------- Console qui streame : jeux de ses PC à mettre dans la bibliothèque, avec leur jaquette
 // et un logo streaming ; Jouer ouvre directement le jeu sur son PC (host/server.js, streamShortcuts)
 async function streamShortcutsBlock(s) {
@@ -654,7 +629,6 @@ const BUILDERS = {
     s.append(el('div', 'notice', t('Les jeux de vos PC se choisissent dans le streaming, qui prend les couleurs de KaneMode (accent compris). Pendant un jeu, <b>Select + Start</b> maintenus 5 secondes quittent un jeu d’émulation, comme sur le PC ; <b>LB + RB + Select + Start</b> ouvre le menu du streaming ; <b>LB + RB + Select + Y</b> maintenus 5 secondes quittent la session et ferment le jeu sur le PC ; <b>Déconnecter</b>, dans le menu, le laisse ouvert pour le reprendre. Sur l’accueil du streaming, <b>B</b> revient à KaneMode.')));
     s.append(el('div', 'notice', t('<b>Bureau à distance</b> : dans le streaming, le profil <b>Bureau</b> donne un texte net, la souris du bureau et 60 i/s. <b>Réglages → Système → Mise à l’échelle du PC hôte</b> passe l’écran du PC à 150 % (par exemple) pendant la session, puis le remet comme avant. Il faut le <b>complément PC hôte</b> sur le PC qui diffuse : il s’installe ci-dessous quand KaneMode est aussi sur ce PC.')));
     await streamShortcutsBlock(s);
-    await veyraStreamBlock(s);
     sunshineGamesBlock(s);
     hostScaleBlock(s);
   },

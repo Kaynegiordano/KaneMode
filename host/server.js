@@ -475,7 +475,7 @@ const storeDiscovery = storeDiscoveryLib.create(DATA, {
 });
 // Réglages graphiques du pilote : outil du fabricant de la carte (voir lib/gpuctl.js)
 const gfx = gpuctl.create({ vendors: async () => { const d = await device.info(); return d && d.ok ? (d.gpus || []).map(g => String(g.vendor || '').toUpperCase()) : null; } });
-// OptiScaler par jeu (FSR 3.1 / FG), Magpie (remplaçant libre de Lossless Scaling) et Veyra (streaming IA)
+// OptiScaler par jeu (FSR 3.1 / FG) et Magpie (remplaçant libre de Lossless Scaling)
 const upscalers = upscalersLib.create({
   dataDir: DATA,
   getVendor: async () => {
@@ -2669,7 +2669,7 @@ const routes = {
     }
     catch (e) { json(res, 400, { error: e.message }); }
   },
-  // Mise à l'échelle & Streaming IA : OptiScaler (par jeu), Magpie (fenêtre plein écran), Veyra-NRVideo (streaming)
+  // Mise à l'échelle : OptiScaler (par jeu) et Magpie (fenêtre plein écran)
   'GET /api/upscalers': async (req, res) => {
     try {
       const [up, st] = await Promise.all([upscalers.status(), gfx.state().catch(() => ({ available: false }))]);
@@ -2683,7 +2683,7 @@ const routes = {
   },
   'POST /api/upscalers/launch': async (req, res) => {
     const b = await readBody(req);
-    try { json(res, 200, await upscalers.launch(String(b.tool || ''), { url: String(b.url || '') })); }
+    try { json(res, 200, await upscalers.launch(String(b.tool || ''))); }
     catch (e) { json(res, 400, { error: e.message }); }
   },
   'GET /api/upscalers/game': (req, res, q) => {
