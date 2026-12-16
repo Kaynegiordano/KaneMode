@@ -4,8 +4,9 @@ import { t } from './i18n.js';
 import { esc } from './core.js';
 import { dialog } from './widgets.js';
 
-export async function showWhatsNew(version = '5.0.0') {
+export async function showWhatsNew(version = '5.1.0') {
   const items = [
+    [t('Suite Performances Consoles AMD'), t('Game Booster temps réel (EcoQoS), purge RAM Standby avant chaque jeu, résolution + RSR et budget CPU/GPU (Boost + EPP) par jeu, tableau de bord Windows réversible, cache shaders AMD, diagnostic VRAM et contrôle universel RyzenAdj optionnel.')],
     [t('Boutique · Pour vous & accueil épuré'), t('Tout ce qui touche aux boutiques, bons plans, comparateur Steam / GOG / Epic, liste de souhaits et plateformes installées est réuni dans Boutique · Pour vous.')],
     [t('Remapping & Gyroscope par jeu'), t('Profils de boutons/sticks (préréglages + touches perso) et viseur gyro-souris (DualSense, DualShock 4, Switch Pro et capteur intégré ROG Ally) par jeu.')],
     [t('Musique de fiche & Déplacement de jeux'), t('Bande-son ambiante avec fondu doux sur chaque fiche de jeu, et déplacement sécurisé des jeux entre disques (natif Steam ou jonction NTFS transparente).')],

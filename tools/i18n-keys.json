@@ -2877,6 +2877,9 @@
  "Game Booster temps réel": [
   "ui/js/pages/settings.js"
  ],
+ "Game Booster temps réel (EcoQoS), purge RAM Standby avant chaque jeu, résolution + RSR et budget CPU/GPU (Boost + EPP) par jeu, tableau de bord Windows réversible, cache shaders AMD, diagnostic VRAM et contrôle universel RyzenAdj optionnel.": [
+  "ui/js/whatsnew.js"
+ ],
  "Général ({n} i/s)": [
   "ui/js/pages/game.js"
  ],
@@ -5974,6 +5977,9 @@
  ],
  "Suggestions SteamGridDB prioritaires · les images personnalisées sont conservées": [
   "ui/js/personalization-settings.js"
+ ],
+ "Suite Performances Consoles AMD": [
+  "ui/js/whatsnew.js"
  ],
  "Suivez l’installation dans {store}": [
   "ui/js/pages/game.js"
