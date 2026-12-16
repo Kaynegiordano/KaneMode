@@ -38,7 +38,7 @@ export const SECTIONS = [
   ['home', 'i-home', t('Accueil'), ['homeperso']],
   ['media', 'i-volume', t('Son et image'), ['sounds', 'dolby', 'hdr', 'upscaling']],
   ['pad', 'i-gamepad', t('Manette'), ['pad', 'qam']],
-  ['energy', 'i-power', t('Énergie'), ['energy', 'power']],
+  ['energy', 'i-power', t('Énergie'), ['energy', 'handheldPerf', 'power']],
   ['access', 'i-info', t('Accessibilité'), ['access']],
   ['system', 'i-cpu', t('Système'), ['system', 'logs', 'device', 'storage', 'xbox']],
 ];
@@ -838,6 +838,7 @@ const BUILDERS = {
         infoRow(s, t('Turbo du processeur'), t('Désactivé : plus frais et plus économe, un peu moins rapide'), segmented(
           [{ value: '', label: t('Inchangé') }, { value: 'on', label: t('Activé') }, { value: 'off', label: t('Désactivé') }],
           prof.boost === true ? 'on' : prof.boost === false ? 'off' : '', v => save({ [src]: { boost: v === '' ? null : v === 'on' } }), `${src}-boost`));
+        field(t('Priorité CPU / GPU (EPP)'), t('Priorité GPU (75) : libère des watts pour la puce graphique AMD · Priorité CPU (10) : émulation'), 'epp', [[75, t('GPU (75)')], [40, t('Équilibré (40)')], [10, t('CPU (10)')]]);
       }
       if (sys && sys.refresh && sys.refresh.available.length > 1) field(t('Fréquence de l’écran'), t('Moins d’images par seconde : plus d’autonomie'), 'refresh', sys.refresh.available.filter(hz => hz >= 30).slice(-4).map(hz => [hz, hz + t(' Hz')]));
       if (sys && sys.brightness != null) field(t('Luminosité'), '', 'brightness', [30, 50, 70, 100].map(v => [v, v + ' %']));
@@ -854,6 +855,174 @@ const BUILDERS = {
       s.append(el('div', 'notice', t('Sur {a}, les profils de puissance du constructeur se règlent dans {b} (Paramètres → Appareil et pilotes) : KaneMode règle ici le mode d’alimentation de Windows, la fréquence et la luminosité.', { a: esc(hh.name), b: esc(hh.tool ? hh.tool.name : t("son logiciel")) })));
     } else if (vendor) {
       s.append(el('div', 'notice', t('Profils {a} : les mêmes que dans {b}. La puissance en watts est expérimentale : restez dans les valeurs proposées.', { a: esc(hh ? hh.maker : ''), b: esc(hh && hh.tool ? hh.tool.name : t("le logiciel du constructeur")) })));
+    }
+  },
+  async handheldPerf(s) {
+    const [cp, d] = await Promise.all([api.get('/api/console-perf').catch(() => null), device()]);
+    if (!cp) return;
+    const prefs = cp.prefs || {};
+    const savePrefs = async patch => {
+      try { Object.assign(prefs, await api.post('/api/console-perf/prefs', patch)); }
+      catch (e) { toast(e.message, { error: true }); }
+    };
+
+    h2(s, 'i-bolt', t('Game Booster & Mémoire (APU AMD)'));
+    s.append(switchRow({
+      title: t('Purger la RAM avant chaque jeu'), key: 'cp-ram-launch', on: prefs.ramCleanOnLaunch !== false,
+      desc: t('Vide la mémoire en veille avant l’ouverture d’un jeu : évite le swap SSD et les saccades sur consoles 16 Go'),
+      onToggle: v => savePrefs({ ramCleanOnLaunch: v }),
+    }));
+    s.append(switchRow({
+      title: t('Game Booster temps réel'), key: 'cp-booster', on: prefs.gameBooster !== false,
+      desc: t('Priorité haute sur le jeu et mise en veille (EcoQoS) des navigateurs et tâches de fond pendant la partie, tout est restauré à la fermeture'),
+      onToggle: v => savePrefs({ gameBooster: v }),
+    }));
+    s.append(switchRow({
+      title: t('GPU Haute Performance automatique'), key: 'cp-gpu-pref', on: prefs.gpuHighPerf !== false,
+      desc: t('Inscrit chaque jeu lancé en mode Haute Performance dans Windows DirectX'),
+      onToggle: v => savePrefs({ gpuHighPerf: v }),
+    }));
+    actionRow(s, 'i-bolt', t('Libérer la RAM maintenant'),
+      t('Nettoyage immédiat de la mémoire en veille (Standby List & Working Set)'),
+      async () => {
+        busy(t('Nettoyage de la mémoire…'));
+        try {
+          const r = await api.post('/api/console-perf/ram-clean');
+          toast(r && r.freedMb > 0
+            ? t('{mb} Mo de RAM libérés ({avail} Mo disponibles)', { mb: r.freedMb, avail: r.availAfterMb })
+            : t('Mémoire déjà propre ({avail} Mo disponibles)', { avail: r ? r.availAfterMb : 0 }));
+        } catch (e) { toast(e.message, { error: true }); }
+        busy(null);
+      }, 'cp-ram-now');
+
+    const sc = cp.shaderCache || {};
+    if (sc.present) {
+      actionRow(s, 'i-trash',
+        t('Vider le cache de shaders AMD ({mb} Mo · {n} fichiers)', { mb: sc.mb || 0, n: sc.files || 0 }),
+        t('Supprime DxCache / VkCache / GLCache : utile en cas de saccades après une mise à jour de pilote AMD'),
+        async () => {
+          if (!(await confirmDialog(t('Vider le cache de shaders AMD ?'), t('Les shaders seront recompilés proprement au prochain lancement des jeux.'), t('Vider')))) return;
+          busy(t('Nettoyage du cache de shaders AMD…'));
+          try {
+            const r = await api.post('/api/console-perf/shader-cache/clear');
+            toast(t('{mb} Mo libérés ({n} fichiers supprimés)', { mb: r.freedMb || 0, n: r.removed || 0 }));
+          } catch (e) { toast(e.message, { error: true }); }
+          busy(null);
+          rerender('cp-shaders');
+        }, 'cp-shaders');
+    }
+
+    const gpus = (d && d.ok && d.gpus) || [];
+    const primaryAmd = gpus.length > 0 && !gpus.some(g => String(g.vendor || '').toUpperCase() === '10DE') && gpus.some(g => String(g.vendor || '').toUpperCase() === '1002');
+    if (primaryAmd && cp.vram && cp.vram.ramGb) {
+      const v = cp.vram;
+      const vText = v.vramGb != null
+        ? t('RAM totale : {ram} Go · VRAM allouée : {vram} Go · conseillé : {rec} Go dans le BIOS ou le logiciel constructeur', { ram: v.ramGb, vram: v.vramGb, rec: v.recommendedGb })
+        : t('RAM totale : {ram} Go · VRAM conseillée : {rec} Go (ou Auto)', { ram: v.ramGb, rec: v.recommendedGb });
+      infoRow(s, v.status === 'low' ? t('VRAM AMD unifiée · faible') : v.status === 'high' ? t('VRAM AMD unifiée · élevée') : t('VRAM AMD unifiée'), vText);
+    }
+
+    h2(s, 'i-cpu', t('Optimisation Windows Console (réversible)'));
+    const w = cp.windows || {};
+    const flipTweak = async (name, value, key) => {
+      busy(t('Application du réglage Windows…'));
+      try {
+        const r = await api.post('/api/console-perf/tweak', { name, value });
+        toast(r && r.reboot ? t('Réglage enregistré (redémarrage requis pour prendre effet)') : t('Réglage Windows appliqué'));
+      } catch (e) { toast(e.message, { error: true }); }
+      busy(null);
+      rerender(key);
+    };
+    if (w.gameMode !== null) s.append(switchRow({
+      title: t('Mode Jeu Windows'), key: 'cp-gamemode', on: !!w.gameMode,
+      desc: t('Stabilise la cadence d’images et bloque Windows Update pendant les parties'),
+      onToggle: v => flipTweak('gameMode', v, 'cp-gamemode'),
+    }));
+    if (w.windowedOpt !== null) s.append(switchRow({
+      title: t('Optimisations jeux fenêtrés (Flip Model)'), key: 'cp-winopt', on: !!w.windowedOpt,
+      desc: t('Réduit la latence d’affichage et active le VRR / Auto HDR dans les jeux sans bordure'),
+      onToggle: v => flipTweak('windowedOpt', v, 'cp-winopt'),
+    }));
+    if (w.hags !== null) s.append(switchRow({
+      title: t('Planification GPU matérielle (HAGS)'), key: 'cp-hags', on: !!w.hags,
+      desc: t('Délègue la file GPU au pilote (droits administrateur + redémarrage requis)'),
+      onToggle: v => flipTweak('hags', v, 'cp-hags'),
+    }));
+    s.append(switchRow({
+      title: t('Désactiver MPO (Multi-Plane Overlay)'), key: 'cp-mpo', on: !!w.mpoDisabled,
+      desc: t('Utile sur AMD en cas de micro-saccades ou scintillements VRR en fenêtré (redémarrage requis)'),
+      onToggle: v => flipTweak('mpoDisabled', v, 'cp-mpo'),
+    }));
+    const vbsOn = w.vbs === true || w.hvci === true;
+    actionRow(s, 'i-lock',
+      vbsOn ? t('Isolation du noyau (VBS / HVCI) : activée (−5 à −12 % FPS)') : t('Isolation du noyau (VBS / HVCI) : désactivée'),
+      vbsOn
+        ? t('Réduit sensiblement les performances brutes sur APU AMD · ouvrir Sécurité Windows pour la désactiver')
+        : t('Déjà désactivée · performances brutes maximales sur APU AMD'),
+      () => api.post('/api/open-settings', { page: 'core-isolation' }).catch(() => {}),
+      'cp-vbs');
+    if (cp.hasBackup) {
+      actionRow(s, 'i-refresh', t('Restaurer les réglages Windows d’origine'),
+        t('Remet tous les réglages Windows modifiés ici dans leur état initial'),
+        async () => {
+          if (!(await confirmDialog(t('Restaurer les réglages Windows ?'), t('Les réglages sauvegardés avant vos modifications seront rétablis.'), t('Restaurer')))) return;
+          busy(t('Restauration…'));
+          try {
+            const r = await api.post('/api/console-perf/restore');
+            toast(r && r.reboot ? t('Réglages restaurés (redémarrage recommandé)') : t('Réglages Windows restaurés'));
+          } catch (e) { toast(e.message, { error: true }); }
+          busy(null);
+          rerender('cp-gamemode');
+        }, 'cp-restore');
+    }
+
+    const rz = cp.ryzenadj || {};
+    if (rz.supported) {
+      h2(s, 'i-bolt', t('Contrôle universel APU AMD (RyzenAdj · optionnel)'));
+      if (!rz.installed) {
+        actionRow(s, 'i-download2', t('Installer RyzenAdj (TDP universel, température & horloge iGPU)'),
+          t('Pour Steam Deck Windows, AYANEO, GPD, OneXPlayer, ZOTAC Zone, AOKZOE et mode avancé Ally / Legion Go · GitHub officiel FlyGoat/RyzenAdj'),
+          async () => {
+            const ok = await confirmDialog(
+              t('Installer RyzenAdj ?'),
+              t('RyzenAdj débloque le contrôle des watts (et Auto-TDP), la limite thermique et le verrouillage de fréquence iGPU sur tous les APU AMD.<br><br><b>Important</b> : RyzenAdj utilise un pilote bas niveau (WinRing0) pouvant entrer en conflit avec certains anti-triches noyau (Vanguard, ACE). Sur ROG Ally et Legion Go, le contrôle WMI constructeur reste toujours utilisé en priorité pour le TDP.'),
+              t('Installer'),
+            );
+            if (!ok) return;
+            busy(t('Téléchargement de RyzenAdj depuis GitHub…'));
+            try {
+              await api.post('/api/ryzenadj/install');
+              toast(t('RyzenAdj installé · TDP universel, Auto-TDP et réglages iGPU disponibles'));
+            } catch (e) { toast(e.message, { error: true }); }
+            busy(null);
+            rerender('rz-install');
+          }, 'rz-install');
+      } else {
+        infoRow(s, t('Limite thermique APU (tctl-temp)'),
+          t('Empêche l’APU AMD de dépasser cette température sans throttling brutal'),
+          segmented([[75, '75 °C'], [80, '80 °C'], [85, '85 °C'], [90, '90 °C']].map(([value, label]) => ({ value, label })),
+            rz.lastTemp ?? '', async v => {
+              try { await api.post('/api/ryzenadj/temp', { tempC: +v }); toast(t('Limite thermique appliquée ({t} °C)', { t: v })); }
+              catch (e) { toast(e.message, { error: true }); }
+            }, 'rz-temp'));
+        infoRow(s, t('Verrouillage horloge iGPU'),
+          t('Stabilise les 1 % lows sur les jeux à 40–60 i/s (comme SteamOS) · Auto par défaut'),
+          segmented([[0, t('Auto')], [1400, '1400'], [1600, '1600'], [1800, '1800'], [2000, '2000'], [2200, '2200']].map(([value, label]) => ({ value, label })),
+            rz.lastGpuClock ?? 0, async v => {
+              try {
+                await api.post('/api/ryzenadj/gpu-clock', { mhz: +v });
+                toast(+v > 0 ? t('Horloge iGPU fixée à {mhz} MHz', { mhz: v }) : t('Horloge iGPU remise en automatique'));
+              } catch (e) { toast(e.message, { error: true }); }
+            }, 'rz-gpuclk'));
+        actionRow(s, 'i-trash', t('Désinstaller RyzenAdj ({v})', { v: esc(rz.version || 'installé') }),
+          t('Supprime entièrement RyzenAdj de KaneMode'),
+          async () => {
+            if (!(await confirmDialog(t('Désinstaller RyzenAdj ?'), t('Le dossier RyzenAdj sera supprimé de KaneMode.'), t('Désinstaller'), true))) return;
+            try { await api.post('/api/ryzenadj/uninstall'); toast(t('RyzenAdj désinstallé')); }
+            catch (e) { toast(e.message, { error: true }); }
+            rerender('rz-install');
+          }, 'rz-uninstall');
+      }
     }
   },
   async boot(s) {

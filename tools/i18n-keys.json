@@ -194,6 +194,12 @@
  "{m} min": [
   "ui/js/statusbar.js"
  ],
+ "{mb} Mo de RAM libérés ({avail} Mo disponibles)": [
+  "ui/js/pages/settings.js"
+ ],
+ "{mb} Mo libérés ({n} fichiers supprimés)": [
+  "ui/js/pages/settings.js"
+ ],
  "{min} à {max} W, les trois limites égales": [
   "ui/js/pages/settings.js"
  ],
@@ -959,6 +965,9 @@
  "Application du profil…": [
   "ui/js/pages/settings.js"
  ],
+ "Application du réglage Windows…": [
+  "ui/js/pages/settings.js"
+ ],
  "Application Windows introuvable": [
   "host/launch.ps1"
  ],
@@ -1229,6 +1238,9 @@
  "Aussi réglable dans Apparence": [
   "ui/js/pages/settings.js"
  ],
+ "Auto": [
+  "ui/js/pages/settings.js"
+ ],
  "Auto-TDP": [
   "ui/js/widget.js"
  ],
@@ -1283,6 +1295,9 @@
  "Automatique (manettes directes)": [
   "ui/js/pages/game.js"
  ],
+ "Automatique (profil en cours)": [
+  "ui/js/pages/game.js"
+ ],
  "Automatique (réglage général)": [
   "ui/js/pages/game.js"
  ],
@@ -1294,6 +1309,9 @@
  ],
  "Autorisation absente de cette version de KaneMode": [
   "host/lib/sunshine-games.js"
+ ],
+ "Autorisation administrateur refusée ou échec du réglage": [
+  "host/lib/amd-perf.js"
  ],
  "Autorisation incomplète": [
   "host/server.js"
@@ -1349,6 +1367,9 @@
  ],
  "Barre du haut": [
   "ui/js/pages/settings.js"
+ ],
+ "Bascule l’écran avant l’ouverture du jeu puis restaure la résolution d’origine à la fermeture. En 720p ou 900p sur console portable, le gain d’images/s est massif.": [
+  "ui/js/pages/game.js"
  ],
  "Basculer avec clic droit (R3)": [
   "ui/js/pages/game.js"
@@ -1451,6 +1472,12 @@
  "Boost IPS Pilote désactivé ({list})": [
   "ui/js/pages/settings.js"
  ],
+ "Boost OFF": [
+  "ui/js/pages/game.js"
+ ],
+ "Boost ON": [
+  "ui/js/pages/game.js"
+ ],
  "Boutique": [
   "ui/js/pages/game.js",
   "ui/js/pages/search.js",
@@ -1513,6 +1540,12 @@
  ],
  "Bruine": [
   "ui/js/statusbar.js"
+ ],
+ "Budget CPU / GPU (APU AMD)": [
+  "ui/js/pages/game.js"
+ ],
+ "Budget CPU / GPU (APU AMD) : {a}": [
+  "ui/js/pages/game.js"
  ],
  "build compatible (ancienne méthode)": [
   "ui/js/pages/settings.js"
@@ -2023,6 +2056,9 @@
  "Contraste élevé": [
   "ui/js/pages/settings.js"
  ],
+ "Contrôle universel APU AMD (RyzenAdj · optionnel)": [
+  "ui/js/pages/settings.js"
+ ],
  "Coop canapé, À finir, Rétro…": [
   "ui/js/pages/game.js"
  ],
@@ -2049,6 +2085,12 @@
  ],
  "Couvert": [
   "ui/js/statusbar.js"
+ ],
+ "CPU (10)": [
+  "ui/js/pages/settings.js"
+ ],
+ "CPU/GPU équilibré": [
+  "ui/js/pages/game.js"
  ],
  "Ctrl + Alt + S sur le jeu en cours": [
   "ui/js/widget.js"
@@ -2101,14 +2143,22 @@
  "Déjà ajouté": [
   "ui/js/pages/add.js"
  ],
+ "Déjà désactivée · performances brutes maximales sur APU AMD": [
+  "ui/js/pages/settings.js"
+ ],
  "Délai avant masquage": [
   "ui/js/personalization-settings.js"
  ],
  "Délai dépassé": [
+  "host/lib/amd-perf.js",
   "host/lib/emu-store.js"
  ],
  "Délai réseau dépassé": [
+  "host/lib/ryzenadj.js",
   "host/lib/upscalers.js"
+ ],
+ "Délègue la file GPU au pilote (droits administrateur + redémarrage requis)": [
+  "ui/js/pages/settings.js"
  ],
  "Démarrage": [
   "ui/js/pages/settings.js"
@@ -2236,11 +2286,23 @@
  "Désactiver et nettoyer les fichiers": [
   "ui/js/pages/game.js"
  ],
+ "Désactiver MPO (Multi-Plane Overlay)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Désinstaller": [
+  "ui/js/pages/settings.js"
+ ],
  "Désinstaller (via Steam)": [
   "ui/js/pages/game.js"
  ],
  "Désinstaller {name} ?": [
   "ui/js/pages/game.js"
+ ],
+ "Désinstaller RyzenAdj ?": [
+  "ui/js/pages/settings.js"
+ ],
+ "Désinstaller RyzenAdj ({v})": [
+  "ui/js/pages/settings.js"
  ],
  "Détaillé : températures, fréquences et consommation": [
   "ui/js/qam.js"
@@ -2418,6 +2480,9 @@
  "Effets allégés": [
   "ui/js/pages/settings.js"
  ],
+ "Empêche l’APU AMD de dépasser cette température sans throttling brutal": [
+  "ui/js/pages/settings.js"
+ ],
  "Empêcher le verrouillage automatique de Windows": [
   "ui/js/pages/settings.js"
  ],
@@ -2504,7 +2569,7 @@
  "Énergie": [
   "ui/js/pages/settings.js"
  ],
- "énergie batterie puissance tdp turbo veille verrouillage": [
+ "énergie batterie puissance tdp turbo veille verrouillage epp vram shaders ryzenadj booster ram vbs mpo hags": [
   "ui/js/pages/search.js"
  ],
  "Enregistré": [
@@ -2559,6 +2624,12 @@
   "ui/js/pages/settings.js",
   "ui/js/qam.js",
   "ui/js/statusbar.js"
+ ],
+ "Équilibré (40)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Équilibré (Boost ON · EPP 40)": [
+  "ui/js/pages/game.js"
  ],
  "Équilibré + Frame Gen (59 %)": [
   "ui/js/pages/game.js"
@@ -2623,6 +2694,9 @@
  ],
  "Extraction 7-Zip échouée : {a}": [
   "host/lib/upscalers.js"
+ ],
+ "Extraction impossible : {a}": [
+  "host/lib/ryzenadj.js"
  ],
  "Extraction impossible ({a}). Installez 7-Zip ou utilisez Windows 11.": [
   "host/lib/upscalers.js"
@@ -2797,6 +2871,12 @@
  "Game Bar et multitâche (manettes non-Xbox)": [
   "ui/js/pages/settings.js"
  ],
+ "Game Booster & Mémoire (APU AMD)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Game Booster temps réel": [
+  "ui/js/pages/settings.js"
+ ],
  "Général ({n} i/s)": [
   "ui/js/pages/game.js"
  ],
@@ -2828,8 +2908,14 @@
  "GitHub limite les vérifications : réessayez dans une heure": [
   "host/lib/update.js"
  ],
+ "GPU (75)": [
+  "ui/js/pages/settings.js"
+ ],
  "GPU AMD illisible": [
   "native/KaneMode.Amd/Amd.cpp"
+ ],
+ "GPU Haute Performance automatique": [
+  "ui/js/pages/settings.js"
  ],
  "GPU Intel illisible": [
   "native/KaneMode.Gpu/Intel.cpp"
@@ -2899,6 +2985,18 @@
   "ui/js/statusbar.js"
  ],
  "Horloge": [
+  "ui/js/pages/settings.js"
+ ],
+ "Horloge iGPU fixe (RyzenAdj)": [
+  "ui/js/pages/game.js"
+ ],
+ "Horloge iGPU fixe (RyzenAdj) : {a}": [
+  "ui/js/pages/game.js"
+ ],
+ "Horloge iGPU fixée à {mhz} MHz": [
+  "ui/js/pages/settings.js"
+ ],
+ "Horloge iGPU remise en automatique": [
   "ui/js/pages/settings.js"
  ],
  "Hors de l’app, l’hôte s’arrête et cette page se ferme.": [
@@ -3031,6 +3129,12 @@
  "Inchangé": [
   "ui/js/pages/settings.js"
  ],
+ "Inchangée": [
+  "ui/js/pages/game.js"
+ ],
+ "Inchangée (résolution actuelle)": [
+  "ui/js/pages/game.js"
+ ],
  "Inclure le clic du pavé tactile (PS4 / PS5)": [
   "ui/js/pages/settings.js"
  ],
@@ -3051,6 +3155,9 @@
  ],
  "Infos": [
   "ui/js/pages/emulation.js"
+ ],
+ "Inscrit chaque jeu lancé en mode Haute Performance dans Windows DirectX": [
+  "ui/js/pages/settings.js"
  ],
  "Installateur KaneMode-Setup sur GitHub": [
   "ui/js/pages/settings.js"
@@ -3190,6 +3297,12 @@
  "Installer OptiScaler (FSR 3.1 & Frame Gen par jeu)": [
   "ui/js/pages/settings.js"
  ],
+ "Installer RyzenAdj ?": [
+  "ui/js/pages/settings.js"
+ ],
+ "Installer RyzenAdj (TDP universel, température & horloge iGPU)": [
+  "ui/js/pages/settings.js"
+ ],
  "Installés": [
   "ui/js/pages/library.js"
  ],
@@ -3225,6 +3338,12 @@
  ],
  "irrégulière": [
   "ui/js/pages/game.js"
+ ],
+ "Isolation du noyau (VBS / HVCI) : activée (−5 à −12 % FPS)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Isolation du noyau (VBS / HVCI) : désactivée": [
+  "ui/js/pages/settings.js"
  ],
  "Jamais": [
   "ui/js/pages/settings.js"
@@ -3496,6 +3615,9 @@
  "Le dossier « {n} » est supprimé du dossier des mods. Votre archive d’origine n’est pas touchée.": [
   "ui/js/pages/emulation.js"
  ],
+ "Le dossier RyzenAdj sera supprimé de KaneMode.": [
+  "ui/js/pages/settings.js"
+ ],
  "Le jeu est déjà sur ce disque": [
   "host/lib/storage-move.js"
  ],
@@ -3604,6 +3726,12 @@
  "Les réglages d’image et de performance de l’émulateur, sans rien d’imposé par KaneMode. Ce que vous changez dans l’émulateur (Ouvrir … seul) reste. Les mods restent actifs.": [
   "ui/js/pages/emulation.js"
  ],
+ "Les réglages sauvegardés avant vos modifications seront rétablis.": [
+  "ui/js/pages/settings.js"
+ ],
+ "Les shaders seront recompilés proprement au prochain lancement des jeux.": [
+  "ui/js/pages/settings.js"
+ ],
  "Les vendeurs de clés comme Instant Gaming ne sont pas des bibliothèques de jeux : après activation, leurs jeux sont importés depuis Steam, Epic, Ubisoft ou la boutique indiquée sur la clé.": [
   "ui/js/accounts-settings.js"
  ],
@@ -3611,6 +3739,9 @@
   "ui/js/pages/settings.js"
  ],
  "Les visuels posés dans Steam par SGDBoop ou Steam ROM Manager (dossier <code>grid</code>) sont repris automatiquement.": [
+  "ui/js/pages/settings.js"
+ ],
+ "Libérer la RAM maintenant": [
   "ui/js/pages/settings.js"
  ],
  "Licence Dolby": [
@@ -3670,6 +3801,12 @@
  ],
  "Limite réglée": [
   "ui/js/qam.js"
+ ],
+ "Limite thermique appliquée ({t} °C)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Limite thermique APU (tctl-temp)": [
+  "ui/js/pages/settings.js"
  ],
  "Lissé": [
   "ui/js/pages/emulation.js"
@@ -3835,6 +3972,9 @@
   "ui/js/pages/settings.js"
  ],
  "Mémoire": [
+  "ui/js/pages/settings.js"
+ ],
+ "Mémoire déjà propre ({avail} Mo disponibles)": [
   "ui/js/pages/settings.js"
  ],
  "Mémoriser Console portable ou TV pour cet écran": [
@@ -4010,6 +4150,9 @@
  "Mode jeu": [
   "ui/index.html"
  ],
+ "Mode Jeu Windows": [
+  "ui/js/pages/settings.js"
+ ],
  "Mode mémorisé pour la batterie": [
   "ui/js/qam.js"
  ],
@@ -4167,6 +4310,15 @@
  "Netteté non réglable sur ce pilote Intel": [
   "native/KaneMode.Gpu/Intel.cpp"
  ],
+ "Nettoyage de la mémoire…": [
+  "ui/js/pages/settings.js"
+ ],
+ "Nettoyage du cache de shaders AMD…": [
+  "ui/js/pages/settings.js"
+ ],
+ "Nettoyage immédiat de la mémoire en veille (Standby List & Working Set)": [
+  "ui/js/pages/settings.js"
+ ],
  "Niveau, source, limite de charge": [
   "ui/js/qam.js"
  ],
@@ -4287,6 +4439,12 @@
  ],
  "Onglet": [
   "ui/js/statusbar.js"
+ ],
+ "Optimisation Windows Console (réversible)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Optimisations jeux fenêtrés (Flip Model)": [
+  "ui/js/pages/settings.js"
  ],
  "Options": [
   "ui/js/pages/emulation.js"
@@ -4497,6 +4655,9 @@
  "Paquet introuvable pour cette version": [
   "host/lib/update.js"
  ],
+ "Paquet Windows introuvable sur FlyGoat/RyzenAdj": [
+  "host/lib/ryzenadj.js"
+ ],
  "par défaut": [
   "ui/js/pages/emulation.js"
  ],
@@ -4696,6 +4857,9 @@
  "Piste personnalisée retirée": [
   "ui/js/pages/game.js"
  ],
+ "Planification GPU matérielle (HAGS)": [
+  "ui/js/pages/settings.js"
+ ],
  "Plateformes": [
   "ui/js/pages/store.js"
  ],
@@ -4750,6 +4914,9 @@
  "Pour revenir à KaneMode : maintenez <b>Select + Start</b> ou <b>Échap</b> 5 secondes. 8 secondes : quitter complètement, le jeu repartira du début.": [
   "ui/js/pages/game.js"
  ],
+ "Pour Steam Deck Windows, AYANEO, GPD, OneXPlayer, ZOTAC Zone, AOKZOE et mode avancé Ally / Legion Go · GitHub officiel FlyGoat/RyzenAdj": [
+  "ui/js/pages/settings.js"
+ ],
  "Pour tous les jeux de cette console, sauf ceux qui ont leurs propres réglages.": [
   "ui/js/pages/emulation.js"
  ],
@@ -4789,6 +4956,27 @@
  "Prime Video": [
   "ui/js/pages/add.js"
  ],
+ "Priorité CPU": [
+  "ui/js/pages/game.js"
+ ],
+ "Priorité CPU / Émulation (Boost ON · EPP 10)": [
+  "ui/js/pages/game.js"
+ ],
+ "Priorité CPU / GPU (EPP)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Priorité GPU": [
+  "ui/js/pages/game.js"
+ ],
+ "Priorité GPU (75) : libère des watts pour la puce graphique AMD · Priorité CPU (10) : émulation": [
+  "ui/js/pages/settings.js"
+ ],
+ "Priorité GPU (Boost OFF · EPP 75)": [
+  "ui/js/pages/game.js"
+ ],
+ "Priorité haute sur le jeu et mise en veille (EcoQoS) des navigateurs et tâches de fond pendant la partie, tout est restauré à la fermeture": [
+  "ui/js/pages/settings.js"
+ ],
  "Processeur": [
   "ui/js/hud.js",
   "ui/js/pages/settings.js"
@@ -4823,6 +5011,9 @@
  ],
  "Profil console": [
   "ui/js/widget.js"
+ ],
+ "Profil CPU/GPU invalide": [
+  "host/server.js"
  ],
  "Profil d’énergie": [
   "ui/js/widget.js"
@@ -4924,6 +5115,9 @@
  "Puissance GPU": [
   "ui/js/widget.js"
  ],
+ "Purger la RAM avant chaque jeu": [
+  "ui/js/pages/settings.js"
+ ],
  "Qualité de l’image": [
   "ui/js/pages/emulation.js"
  ],
@@ -4966,6 +5160,12 @@
  ],
  "Radeon Super Resolution non prise en charge": [
   "native/KaneMode.Amd/Amd.cpp"
+ ],
+ "RAM totale : {ram} Go · VRAM allouée : {vram} Go · conseillé : {rec} Go dans le BIOS ou le logiciel constructeur": [
+  "ui/js/pages/settings.js"
+ ],
+ "RAM totale : {ram} Go · VRAM conseillée : {rec} Go (ou Auto)": [
+  "ui/js/pages/settings.js"
  ],
  "Rangées de l’accueil et de l’émulation": [
   "ui/js/pages/settings.js"
@@ -5107,6 +5307,12 @@
  "Réduire les animations": [
   "ui/js/pages/settings.js"
  ],
+ "Réduit la latence d’affichage et active le VRR / Auto HDR dans les jeux sans bordure": [
+  "ui/js/pages/settings.js"
+ ],
+ "Réduit sensiblement les performances brutes sur APU AMD · ouvrir Sécurité Windows pour la désactiver": [
+  "ui/js/pages/settings.js"
+ ],
  "Referme la fenêtre qui propose d’installer Armoury Crate quand on appuie sur ces boutons": [
   "ui/js/pages/settings.js"
  ],
@@ -5119,11 +5325,20 @@
  "Réglage des sticks enregistré": [
   "ui/js/pages/game.js"
  ],
+ "Réglage enregistré (redémarrage requis pour prendre effet)": [
+  "ui/js/pages/settings.js"
+ ],
  "Réglage enregistré pour {name}": [
   "ui/js/pages/game.js"
  ],
  "Réglage enregistré pour {name} (doublons en jeu désactivés)": [
   "ui/js/pages/game.js"
+ ],
+ "Réglage inconnu : {a}": [
+  "host/lib/amd-perf.js"
+ ],
+ "Réglage Windows appliqué": [
+  "ui/js/pages/settings.js"
  ],
  "Réglages": [
   "ui/js/pages/emulation.js"
@@ -5162,11 +5377,17 @@
   "ui/js/pages/search.js",
   "ui/js/qam.js"
  ],
+ "Réglages restaurés (redémarrage recommandé)": [
+  "ui/js/pages/settings.js"
+ ],
  "Réglages système indisponibles": [
   "host/lib/syscontrol.js"
  ],
  "Réglages système interrompus": [
   "host/lib/syscontrol.js"
+ ],
+ "Réglages Windows restaurés": [
+  "ui/js/pages/settings.js"
  ],
  "Règle d’un coup Windows, le processeur et le profil de la console · les réglages suivants le précisent": [
   "ui/js/pages/settings.js"
@@ -5206,6 +5427,9 @@
  ],
  "Remappings personnalisés effacés": [
   "ui/js/pages/game.js"
+ ],
+ "Remet tous les réglages Windows modifiés ici dans leur état initial": [
+  "ui/js/pages/settings.js"
  ],
  "Remplaçant libre de Lossless Scaling": [
   "ui/js/widget.js"
@@ -5269,7 +5493,14 @@
  "Résolution": [
   "ui/js/widget.js"
  ],
+ "Résolution au lancement": [
+  "ui/js/pages/game.js"
+ ],
+ "Résolution au lancement : {a}": [
+  "ui/js/pages/game.js"
+ ],
  "Résolution invalide": [
+  "host/server.js",
   "host/syscontrol.ps1"
  ],
  "Résolution non proposée par l'écran : {a}": [
@@ -5278,8 +5509,20 @@
  "Ressenti": [
   "ui/js/statusbar.js"
  ],
+ "Restauration…": [
+  "ui/js/pages/settings.js"
+ ],
+ "Restaurer": [
+  "ui/js/pages/settings.js"
+ ],
  "Restaurer dans la bibliothèque": [
   "ui/js/pages/game.js"
+ ],
+ "Restaurer les réglages Windows ?": [
+  "ui/js/pages/settings.js"
+ ],
+ "Restaurer les réglages Windows d’origine": [
+  "ui/js/pages/settings.js"
  ],
  "Résultats": [
   "ui/js/pages/search.js"
@@ -5425,6 +5668,18 @@
  ],
  "RSR n’est pas exposé par le pilote graphique actuel sur cet écran. <b>Anti-Lag</b>, <b>OptiScaler (FSR 3.1 par jeu)</b> et <b>Magpie</b> ci-dessous fonctionnent indépendamment de RSR, sans génération d’images globale forcée.": [
   "ui/js/pages/settings.js"
+ ],
+ "RyzenAdj débloque le contrôle des watts (et Auto-TDP), la limite thermique et le verrouillage de fréquence iGPU sur tous les APU AMD.<br><br><b>Important</b> : RyzenAdj utilise un pilote bas niveau (WinRing0) pouvant entrer en conflit avec certains anti-triches noyau (Vanguard, ACE). Sur ROG Ally et Legion Go, le contrôle WMI constructeur reste toujours utilisé en priorité pour le TDP.": [
+  "ui/js/pages/settings.js"
+ ],
+ "RyzenAdj désinstallé": [
+  "ui/js/pages/settings.js"
+ ],
+ "RyzenAdj installé · TDP universel, Auto-TDP et réglages iGPU disponibles": [
+  "ui/js/pages/settings.js"
+ ],
+ "RyzenAdj n’est pas installé.": [
+  "host/lib/ryzenadj.js"
  ],
  "Sa description se dévoile une fois débloqué.": [
   "ui/js/pages/game.js"
@@ -5637,6 +5892,12 @@
  "Spotify": [
   "ui/js/pages/add.js"
  ],
+ "Stabilise la cadence d’images et bloque Windows Update pendant les parties": [
+  "ui/js/pages/settings.js"
+ ],
+ "Stabilise les 1 % lows sur les jeux à 40–60 i/s (comme SteamOS) · Auto par défaut": [
+  "ui/js/pages/settings.js"
+ ],
  "Start": [
   "ui/js/pages/settings.js"
  ],
@@ -5741,6 +6002,12 @@
  "Super Resolution": [
   "ui/js/widget.js"
  ],
+ "Supprime DxCache / VkCache / GLCache : utile en cas de saccades après une mise à jour de pilote AMD": [
+  "ui/js/pages/settings.js"
+ ],
+ "Supprime entièrement RyzenAdj de KaneMode": [
+  "ui/js/pages/settings.js"
+ ],
  "Supprime la copie partielle et conserve le jeu d’origine intact": [
   "ui/js/pages/settings.js"
  ],
@@ -5778,6 +6045,9 @@
  ],
  "Sur secteur": [
   "ui/js/pages/settings.js"
+ ],
+ "Sur un APU AMD où processeur et GPU partagent les watts, couper le CPU Boost et relever l’EPP laisse plus de puissance au GPU (+10 à +20 % d’images/s et −10 °C sur la majorité des jeux 3D).": [
+  "ui/js/pages/game.js"
  ],
  "Sur une {a}, préférez les pilotes graphiques proposés par {b} ({c}) : ils sont réglés pour la console (consommation, écran, boutons). La version générique d’AMD est indiquée sans notification.": [
   "ui/js/pages/settings.js"
@@ -5827,6 +6097,9 @@
  "Téléchargement de Magpie depuis GitHub…": [
   "ui/js/pages/settings.js"
  ],
+ "Téléchargement de RyzenAdj depuis GitHub…": [
+  "ui/js/pages/settings.js"
+ ],
  "Téléchargement déjà en cours": [
   "host/lib/update.js"
  ],
@@ -5844,6 +6117,7 @@
  ],
  "Téléchargement refusé (HTTP {a})": [
   "host/lib/emu-store.js",
+  "host/lib/ryzenadj.js",
   "host/lib/upscalers.js"
  ],
  "Télécharger la version {a}": [
@@ -6069,6 +6343,9 @@
  "Upscaling plein écran ultra-léger sur ROG Ally X et PC (AMD & NVIDIA) · GitHub officiel Blinue/Magpie": [
   "ui/js/pages/settings.js"
  ],
+ "Utile sur AMD en cas de micro-saccades ou scintillements VRR en fenêtré (redémarrage requis)": [
+  "ui/js/pages/settings.js"
+ ],
  "Utilisée ({a}) · passe par l’API officielle · A pour la remplacer": [
   "ui/js/pages/settings.js"
  ],
@@ -6140,6 +6417,12 @@
  "Vérifier les pilotes graphiques": [
   "ui/js/pages/settings.js"
  ],
+ "Verrouillage horloge iGPU": [
+  "ui/js/pages/settings.js"
+ ],
+ "Verrouiller la fréquence du GPU AMD lisse les micro-saccades (1 % lows) sur les jeux à 40–60 i/s, puis revient en automatique à la fermeture.": [
+  "ui/js/pages/game.js"
+ ],
  "Vers le disque {letter} · {free} libres{warn}": [
   "ui/js/pages/game.js"
  ],
@@ -6161,6 +6444,9 @@
  "version du {day}": [
   "ui/js/pages/settings.js"
  ],
+ "Vide la mémoire en veille avant l’ouverture d’un jeu : évite le swap SSD et les saccades sur consoles 16 Go": [
+  "ui/js/pages/settings.js"
+ ],
  "Vidéo de démarrage enregistrée": [
   "ui/js/pages/settings.js"
  ],
@@ -6171,13 +6457,20 @@
   "ui/js/pages/settings.js"
  ],
  "Vider": [
-  "ui/js/pages/emulation.js"
+  "ui/js/pages/emulation.js",
+  "ui/js/pages/settings.js"
  ],
  "Vider le cache": [
   "ui/js/pages/emulation.js"
  ],
  "Vider le cache ?": [
   "ui/js/pages/emulation.js"
+ ],
+ "Vider le cache de shaders AMD ?": [
+  "ui/js/pages/settings.js"
+ ],
+ "Vider le cache de shaders AMD ({mb} Mo · {n} fichiers)": [
+  "ui/js/pages/settings.js"
  ],
  "ViGEmBus et HidHide, gratuits, depuis leur page officielle · une autorisation de Windows à accepter, une seule fois": [
   "ui/js/pages/settings.js"
@@ -6265,6 +6558,15 @@
  ],
  "Vous pouvez garder uniquement les validations et notifications": [
   "ui/js/personalization-settings.js"
+ ],
+ "VRAM AMD unifiée": [
+  "ui/js/pages/settings.js"
+ ],
+ "VRAM AMD unifiée · élevée": [
+  "ui/js/pages/settings.js"
+ ],
+ "VRAM AMD unifiée · faible": [
+  "ui/js/pages/settings.js"
  ],
  "Vue des tâches": [
   "ui/js/pages/settings.js"

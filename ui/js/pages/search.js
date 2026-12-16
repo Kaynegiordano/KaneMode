@@ -20,7 +20,7 @@ const SECTION_WORDS = {
   emulation: t('roms émulateurs bios consoles'), stream: t('streaming pc sunshine diffusion'),
   look: t('thème ambiance couleurs langue police animations profils démarrage vidéo intro taille'),
   home: t('accueil rangées épingles tuile reprise'), media: t('son audio casque dolby hdr écran sons volume'),
-  pad: t('manette boutons accès rapide raccourcis mode souris'), energy: t('énergie batterie puissance tdp turbo veille verrouillage'),
+  pad: t('manette boutons accès rapide raccourcis mode souris'), energy: t('énergie batterie puissance tdp turbo veille verrouillage epp vram shaders ryzenadj booster ram vbs mpo hags'),
   access: t('accessibilité taille texte'), system: t('système mises à jour version pilotes bios asus stockage disque espace mode xbox'),
 };
 /** Rubriques et actions qui répondent à la recherche (texte déjà normalisé). */

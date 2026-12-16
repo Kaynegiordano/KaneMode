@@ -426,6 +426,16 @@ export async function removeFromLibrary(g) {
 // fréquence). L'hôte les applique à chaque lancement ; à la fermeture du jeu, les réglages d'avant
 // reviennent. Les images/s mesurées sur cette console (pilote AMD) sont rappelées par mode.
 const PERF_NAMES = { eco: t('Économie'), balanced: t('Équilibré'), performance: t('Performance'), custom: t('Personnalisé') };
+const CPU_PRESET_NAMES = {
+  gpu: () => t('Priorité GPU (Boost OFF · EPP 75)'),
+  balanced: () => t('Équilibré (Boost ON · EPP 40)'),
+  cpu: () => t('Priorité CPU / Émulation (Boost ON · EPP 10)'),
+};
+const CPU_PRESET_SHORT = {
+  gpu: () => t('Priorité GPU'),
+  balanced: () => t('CPU/GPU équilibré'),
+  cpu: () => t('Priorité CPU'),
+};
 /** « 52 i/s en Performance · 41 i/s en Équilibré » : moyennes mesurées sur cette console. */
 const measured = modes => modes.map(m => t('{n} i/s en {mode}', { n: m.avg, mode: PERF_NAMES[m.mode] || m.mode })).join(' · ');
 async function gamePerfDialog(g) {
@@ -435,12 +445,23 @@ async function gamePerfDialog(g) {
   const MODES = [['eco', t('Économie')], ['balanced', t('Équilibré')], ['performance', t('Performance')]];
   const mode = modes[g.id] || null;
   const fps = Number.isFinite(limits[g.id]) ? limits[g.id] : null;
+  const res = stats.res || null;
+  const cpu = stats.cpu || null;
   const atdpMap = (atdpInfo && atdpInfo.games) || {};
   const gameAtdp = Object.hasOwn(atdpMap, g.id) ? atdpMap[g.id] : null;
   const atdpLabel = v => (v === null ? (atdpInfo && atdpInfo.enabled ? t('Général ({n} i/s)', { n: atdpInfo.targetFps || 60 }) : t('Suivre le réglage général'))
     : v === 0 ? t('Désactivé pour ce jeu') : t('Cible {n} i/s', { n: v }));
   const hzNote = hz => (hz && hz !== stats.screen ? ' · ' + t('écran {hz} Hz', { hz }) : '');
   const fpsLabel = v => (v === null ? t('Limite générale') : v === 0 ? t('Sans limite') : t('{n} i/s', { n: v }) + hzNote(stats.refresh));
+  const resLabel = r => (!r ? t('Inchangée') : r.size + (r.rsr ? ' + RSR' : ''));
+  const cpuLabel = c => {
+    if (!c) return t('Automatique');
+    const parts = [];
+    if (c.preset && CPU_PRESET_SHORT[c.preset]) parts.push(CPU_PRESET_SHORT[c.preset]());
+    else if (typeof c.boost === 'boolean') parts.push(c.boost ? t('Boost ON') : t('Boost OFF'));
+    if (c.gpuClock) parts.push(`${c.gpuClock} MHz`);
+    return parts.length ? parts.join(' · ') : t('Automatique');
+  };
   const mark = on => (on ? ' ✓' : '');
   const seen = stats.modes && stats.modes.length ? '<br>' + t('Mesuré sur cette console : {list}.', { list: esc(measured(stats.modes)) }) : '';
   const choice = await dialog({
@@ -449,6 +470,8 @@ async function gamePerfDialog(g) {
     buttons: [
       { label: t('Mode de performance : {a}', { a: mode ? MODES.find(m => m[0] === mode)[1] : t('Mode en cours') }), value: 'mode', icon: 'i-cpu' },
       ...(!g.streamHost ? [{ label: t('Auto-TDP dynamique : {a}', { a: atdpLabel(gameAtdp) }), value: 'autotdp', icon: 'i-bolt' }] : []),
+      ...(!g.streamHost && g.source !== 'kaneplay' ? [{ label: t('Résolution au lancement : {a}', { a: resLabel(res) }), value: 'res', icon: 'i-view' }] : []),
+      ...(!g.streamHost && g.source !== 'kaneplay' ? [{ label: t('Budget CPU / GPU (APU AMD) : {a}', { a: cpuLabel(cpu) }), value: 'cpu', icon: 'i-cpu' }] : []),
       // La limite du pilote graphique vaut pour les jeux de cette machine, pas pour un jeu streamé
       ...(!g.streamHost ? [{ label: t('Limite d’images : {a}', { a: fpsLabel(fps) }), value: 'fps', icon: 'i-clock' }] : []),
       ...(!g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Manette du jeu : {a}…', { a: padModeLabel(g) }), value: 'pad', icon: 'i-gamepad' }] : []),
@@ -460,7 +483,63 @@ async function gamePerfDialog(g) {
   if (choice === 'pad') return gamePadDialog(g);
   if (choice === 'upscaler') return gameUpscalerDialog(g);
   const body = { id: g.id };
-  if (choice === 'autotdp') {
+  if (choice === 'res') {
+    const avail = Array.isArray(stats.resolutions) && stats.resolutions.length
+      ? stats.resolutions.slice(0, 8)
+      : ['1920x1080', '1600x900', '1440x810', '1280x720'];
+    const pick = await dialog({
+      title: t('Résolution au lancement'),
+      text: t('Bascule l’écran avant l’ouverture du jeu puis restaure la résolution d’origine à la fermeture. En 720p ou 900p sur console portable, le gain d’images/s est massif.'),
+      buttons: [
+        { label: t('Inchangée (résolution actuelle)') + mark(!res), value: 'none' },
+        ...avail.map(sz => ({ label: sz + mark(res && res.size === sz && !res.rsr), value: 'r:' + sz })),
+        ...(stats.rsrSupported ? avail.filter(sz => sz !== stats.currentRes).slice(0, 4).map(sz => ({
+          label: `${sz} + AMD RSR` + mark(res && res.size === sz && res.rsr),
+          value: 'rsr:' + sz,
+        })) : []),
+        { label: t('Retour'), value: null },
+      ],
+    });
+    if (pick) {
+      if (pick === 'none') body.res = null;
+      else if (pick.startsWith('rsr:')) body.res = { size: pick.slice(4), rsr: true };
+      else if (pick.startsWith('r:')) body.res = { size: pick.slice(2), rsr: false };
+    }
+  } else if (choice === 'cpu') {
+    const pick = await dialog({
+      title: t('Budget CPU / GPU (APU AMD)'),
+      text: t('Sur un APU AMD où processeur et GPU partagent les watts, couper le CPU Boost et relever l’EPP laisse plus de puissance au GPU (+10 à +20 % d’images/s et −10 °C sur la majorité des jeux 3D).'),
+      buttons: [
+        { label: t('Automatique (profil en cours)') + mark(!cpu), value: 'auto' },
+        { label: CPU_PRESET_NAMES.gpu() + mark(cpu && cpu.preset === 'gpu'), value: 'p:gpu', primary: true },
+        { label: CPU_PRESET_NAMES.balanced() + mark(cpu && cpu.preset === 'balanced'), value: 'p:balanced' },
+        { label: CPU_PRESET_NAMES.cpu() + mark(cpu && cpu.preset === 'cpu'), value: 'p:cpu' },
+        ...(stats.ryzenadjInstalled ? [{ label: t('Horloge iGPU fixe (RyzenAdj) : {a}', { a: cpu && cpu.gpuClock ? `${cpu.gpuClock} MHz` : t('Automatique') }), value: 'gpuclk' }] : []),
+        { label: t('Retour'), value: null },
+      ],
+    });
+    if (pick === 'auto') body.cpu = null;
+    else if (pick && pick.startsWith('p:')) {
+      const p = pick.slice(2);
+      body.cpu = { preset: p, ...(cpu && cpu.gpuClock ? { gpuClock: cpu.gpuClock } : {}) };
+    } else if (pick === 'gpuclk') {
+      const clk = await dialog({
+        title: t('Horloge iGPU fixe (RyzenAdj)'),
+        text: t('Verrouiller la fréquence du GPU AMD lisse les micro-saccades (1 % lows) sur les jeux à 40–60 i/s, puis revient en automatique à la fermeture.'),
+        buttons: [
+          { label: t('Automatique') + mark(!(cpu && cpu.gpuClock)), value: '0' },
+          ...[1200, 1400, 1600, 1800, 2000, 2200].map(m => ({ label: `${m} MHz` + mark(cpu && cpu.gpuClock === m), value: String(m) })),
+          { label: t('Retour'), value: null },
+        ],
+      });
+      if (clk != null) {
+        const mhz = +clk;
+        const next = { ...(cpu || {}) };
+        if (mhz > 0) next.gpuClock = mhz; else delete next.gpuClock;
+        body.cpu = Object.keys(next).length ? next : null;
+      }
+    }
+  } else if (choice === 'autotdp') {
     const pick = await dialog({
       title: t('Auto-TDP dynamique du jeu'),
       text: t('Ajuste automatiquement les watts de la console en direct pour tenir la cible d’images/s tout en économisant la batterie sur les scènes légères.'),
@@ -520,10 +599,11 @@ async function gamePerfDialog(g) {
 async function paintPerfButton(btn, g) {
   if (!btn || !g) return;
   try {
-    const [modes, limits, atdpInfo, opti] = await Promise.all([
+    const [modes, limits, atdpInfo, stats, opti] = await Promise.all([
       api.get('/api/game-mode').catch(() => ({})),
       api.get('/api/game-fps').catch(() => ({})),
       api.get('/api/auto-tdp').catch(() => ({ games: {} })),
+      api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}`).catch(() => ({})),
       !g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay'
         ? api.get(`/api/upscalers/game?id=${encodeURIComponent(g.id)}`).catch(() => null)
         : Promise.resolve(null),
@@ -537,6 +617,8 @@ async function paintPerfButton(btn, g) {
     const parts = [];
     if (mode && PERF_NAMES[mode]) parts.push(PERF_NAMES[mode]);
     if (atdp > 0) parts.push(t('Auto-TDP {n} i/s', { n: atdp }));
+    if (stats && stats.res && stats.res.size) parts.push(stats.res.size + (stats.res.rsr ? '+RSR' : ''));
+    if (stats && stats.cpu && stats.cpu.preset && CPU_PRESET_SHORT[stats.cpu.preset]) parts.push(CPU_PRESET_SHORT[stats.cpu.preset]());
     if (fps != null) parts.push(fps === 0 ? t('Sans limite') : t('{n} i/s', { n: fps }));
     if (optiOn) parts.push('OptiScaler');
     const val = btn.querySelector('.btn-perf-txt b');

@@ -55,6 +55,7 @@ const server=http.createServer(async(req,res)=>{
     if(p==='/api/storage/move') return json({phase:'idle'});
     if(p==='/api/game-music') return json({available:false});
     if(p==='/api/cloud-console') return json({items:[]});
+    if(p==='/api/console-perf') return json({windows:{gameMode:true,windowedOpt:true,hags:true,mpoDisabled:false,hvci:false,vbs:false},vram:{ramGb:24,vramGb:8,status:'ok',recommendedGb:8},shaderCache:{present:true,files:42,mb:128.4},prefs:{ramCleanOnLaunch:true,gameBooster:true,gpuHighPerf:true},hasBackup:false,ryzenadj:{supported:true,installed:false}});
     if(p==='/api/sys') return json(sysState);
     if(p==='/api/net') return json({type:'ethernet',online:true});
     return json({});

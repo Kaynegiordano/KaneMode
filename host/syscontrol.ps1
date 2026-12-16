@@ -178,6 +178,7 @@ namespace KaneMode {
     static Guid Sub = new Guid("54533251-82be-4824-96c1-47b60b740d00");
     public static Guid MaxState = new Guid("bc5038f7-23e0-4960-96da-33abaf5935ec");
     public static Guid Boost = new Guid("be337238-0d82-4146-a960-4f3749d470c7");
+    public static Guid Epp = new Guid("36687f9e-e3a5-4dbf-b1dc-15eb381c6863");
     static Guid Scheme() {
       IntPtr p;
       if (PowerGetActiveScheme(IntPtr.Zero, out p) != 0) throw new InvalidOperationException("Mode de gestion introuvable");
@@ -348,6 +349,141 @@ namespace KaneMode {
     }
   }
 
+  // ---- Optimisation RAM (Standby List + Working Set) : évite le swap SSD sur consoles 16 Go unifiées
+  public static class MemClean {
+    [StructLayout(LayoutKind.Sequential)]
+    struct MEMORYSTATUSEX {
+      public uint dwLength, dwMemoryLoad;
+      public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct LUID { public uint LowPart; public int HighPart; }
+    [StructLayout(LayoutKind.Sequential)] struct LUID_AND_ATTRIBUTES { public LUID Luid; public uint Attributes; }
+    [StructLayout(LayoutKind.Sequential)] struct TOKEN_PRIVILEGES { public uint PrivilegeCount; public LUID_AND_ATTRIBUTES Privileges; }
+    [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX s);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr proc, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool LookupPrivilegeValue(string sys, string name, out LUID luid);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TOKEN_PRIVILEGES newState, uint len, IntPtr prev, IntPtr retLen);
+    [DllImport("ntdll.dll")] static extern int NtSetSystemInformation(int infoClass, ref int info, int length);
+    [DllImport("psapi.dll")] static extern bool EmptyWorkingSet(IntPtr hProcess);
+
+    static long AvailMb() {
+      MEMORYSTATUSEX m = new MEMORYSTATUSEX();
+      m.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+      return GlobalMemoryStatusEx(ref m) ? (long)(m.ullAvailPhys / (1024UL * 1024UL)) : 0;
+    }
+    static bool TryPurgeStandby() {
+      IntPtr tok = IntPtr.Zero;
+      try {
+        if (OpenProcessToken(GetCurrentProcess(), 0x28 /* ADJUST_PRIVILEGES | QUERY */, out tok)) {
+          LUID luid;
+          if (LookupPrivilegeValue(null, "SeProfileSingleProcessPrivilege", out luid)) {
+            TOKEN_PRIVILEGES tp = new TOKEN_PRIVILEGES();
+            tp.PrivilegeCount = 1;
+            tp.Privileges.Luid = luid;
+            tp.Privileges.Attributes = 2; // SE_PRIVILEGE_ENABLED
+            AdjustTokenPrivileges(tok, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+          }
+        }
+      } catch { } finally { if (tok != IntPtr.Zero) CloseHandle(tok); }
+      int cmd = 4; // MemoryPurgeStandbyList
+      return NtSetSystemInformation(80 /* SystemMemoryListInformation */, ref cmd, 4) == 0;
+    }
+    public static long[] Clean(string skipName) {
+      long before = AvailMb();
+      bool standby = false;
+      try { standby = TryPurgeStandby(); } catch { }
+      int myPid = System.Diagnostics.Process.GetCurrentProcess().Id;
+      int mySession = System.Diagnostics.Process.GetCurrentProcess().SessionId;
+      int trimmed = 0;
+      string skip = (skipName ?? "").ToLowerInvariant();
+      foreach (var p in System.Diagnostics.Process.GetProcesses()) {
+        try {
+          if (p.Id == myPid || p.SessionId != mySession) continue;
+          string n = p.ProcessName.ToLowerInvariant();
+          if (n == "kanemode" || n == "dwm" || n == "csrss" || n == "audiodg" || n == "explorer" || (skip.Length > 0 && n == skip)) continue;
+          IntPtr h = OpenProcess(0x0500 /* QUERY_INFORMATION | SET_QUOTA */, false, p.Id);
+          if (h == IntPtr.Zero) continue;
+          try { if (EmptyWorkingSet(h)) trimmed++; } finally { CloseHandle(h); }
+        } catch { } finally { p.Dispose(); }
+      }
+      long after = AvailMb();
+      long freed = after > before ? (after - before) : 0;
+      return new long[] { before, after, freed, standby ? 1 : 0, trimmed };
+    }
+  }
+
+  // ---- Game Booster : priorité du jeu + EcoQoS sur les tâches de fond, restauré en fin de partie
+  public static class Booster {
+    [StructLayout(LayoutKind.Sequential)]
+    struct POWER_THROTTLING { public uint Version, ControlMask, StateMask; }
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] static extern uint GetPriorityClass(IntPtr h);
+    [DllImport("kernel32.dll")] static extern bool SetPriorityClass(IntPtr h, uint cls);
+    [DllImport("kernel32.dll")] static extern bool SetProcessInformation(IntPtr h, int infoClass, ref POWER_THROTTLING info, int size);
+
+    static readonly System.Collections.Generic.Dictionary<int, uint> Saved = new System.Collections.Generic.Dictionary<int, uint>();
+    static readonly string[] BgNames = new string[] {
+      "msedge", "chrome", "firefox", "opera", "brave", "steamwebhelper", "epicwebhelper",
+      "searchindexer", "onedrive", "widgets", "widgetservice", "phoneexperiencehost", "ms-teams", "teams"
+    };
+
+    static void SetEco(IntPtr h, bool on) {
+      POWER_THROTTLING pt = new POWER_THROTTLING { Version = 1, ControlMask = 1, StateMask = on ? 1u : 0u };
+      SetProcessInformation(h, 4 /* ProcessPowerThrottling */, ref pt, Marshal.SizeOf(typeof(POWER_THROTTLING)));
+    }
+    public static int[] Apply(string gameProcName) {
+      int bgCount = 0, gameCount = 0;
+      int mySession = System.Diagnostics.Process.GetCurrentProcess().SessionId;
+      string target = (gameProcName ?? "").ToLowerInvariant();
+      if (target.EndsWith(".exe")) target = target.Substring(0, target.Length - 4);
+      foreach (var p in System.Diagnostics.Process.GetProcesses()) {
+        try {
+          if (p.SessionId != mySession) continue;
+          string n = p.ProcessName.ToLowerInvariant();
+          bool isTarget = target.Length > 0 && n == target;
+          bool isBg = !isTarget && Array.IndexOf(BgNames, n) >= 0;
+          if (!isTarget && !isBg) continue;
+          IntPtr h = OpenProcess(0x0600 /* SET_INFORMATION | QUERY_INFORMATION */, false, p.Id);
+          if (h == IntPtr.Zero) continue;
+          try {
+            if (!Saved.ContainsKey(p.Id)) {
+              uint prev = GetPriorityClass(h);
+              if (prev != 0) Saved[p.Id] = prev;
+            }
+            if (isTarget) {
+              SetEco(h, false);
+              if (SetPriorityClass(h, 0x8000 /* ABOVE_NORMAL */)) gameCount++;
+            } else {
+              SetEco(h, true);
+              if (SetPriorityClass(h, 0x4000 /* BELOW_NORMAL */)) bgCount++;
+            }
+          } finally { CloseHandle(h); }
+        } catch { } finally { p.Dispose(); }
+      }
+      return new int[] { gameCount, bgCount };
+    }
+    public static int Restore() {
+      int restored = 0;
+      var keys = new System.Collections.Generic.List<int>(Saved.Keys);
+      foreach (int pid in keys) {
+        uint prev = Saved[pid];
+        IntPtr h = OpenProcess(0x0200 /* SET_INFORMATION */, false, pid);
+        if (h != IntPtr.Zero) {
+          try {
+            SetEco(h, false);
+            if (SetPriorityClass(h, prev)) restored++;
+          } catch { } finally { CloseHandle(h); }
+        }
+      }
+      Saved.Clear();
+      return restored;
+    }
+  }
+
   // ---- ASUS (ROG Ally, Ally X, Xbox Ally) : peripherique ACPI « ATKACPI », comme G-Helper
   public static class Asus {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -488,7 +624,11 @@ function Get-State {
     try { $s.hdr = [KaneMode.Hdr]::State() } catch { $s.hdr = -1 }
     try { $s.radios = @(Get-Radios | ForEach-Object { [ordered]@{ kind = "$($_.Kind)"; on = "$($_.State)" -eq 'On' } }) } catch { $s.radios = @() }
     try { $s.vendor = Vendor-State } catch { $s.vendor = $null }
-    try { $s.cpu = [ordered]@{ maxAc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::MaxState, $true); maxDc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::MaxState, $false); boostAc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::Boost, $true); boostDc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::Boost, $false) } } catch { $s.cpu = $null }
+    try {
+        $eppAc = $null; $eppDc = $null
+        try { $eppAc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::Epp, $true); $eppDc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::Epp, $false) } catch { }
+        $s.cpu = [ordered]@{ maxAc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::MaxState, $true); maxDc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::MaxState, $false); boostAc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::Boost, $true); boostDc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::Boost, $false); eppAc = $eppAc; eppDc = $eppDc }
+    } catch { $s.cpu = $null }
     $s
 }
 
@@ -607,6 +747,33 @@ function Run($c) {
             $v = if ($c.value) { 2 } else { 0 }
             [KaneMode.Cpu]::Write([KaneMode.Cpu]::Boost, [uint32]$v)
             return @{ boost = [KaneMode.Cpu]::Read([KaneMode.Cpu]::Boost, $true) -ne 0; verified = $true }
+        }
+        'epp' {
+            # Energy Performance Preference (0 = priorité CPU max, 70-85 = priorité iGPU sur APU AMD)
+            $v = [Math]::Max(0, [Math]::Min(100, [int]$c.value))
+            [KaneMode.Cpu]::Write([KaneMode.Cpu]::Epp, [uint32]$v)
+            return @{ epp = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::Epp, $true); verified = $true }
+        }
+        'ramclean' {
+            $skip = if ($c.skip) { "$($c.skip)" } else { '' }
+            $r = [KaneMode.MemClean]::Clean($skip)
+            return @{ availBeforeMb = [int]$r[0]; availAfterMb = [int]$r[1]; freedMb = [int]$r[2]; standbyPurged = ($r[3] -eq 1); trimmed = [int]$r[4] }
+        }
+        'gameboost' {
+            if ($c.on) {
+                $target = if ($c.targetName) { "$($c.targetName)" } else { '' }
+                if ($c.targetPath -and (Test-Path "$($c.targetPath)")) {
+                    try {
+                        $reg = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+                        if (-not (Test-Path $reg)) { New-Item -Path $reg -Force | Out-Null }
+                        New-ItemProperty -Path $reg -Name "$($c.targetPath)" -Value 'GpuPreference=2;' -PropertyType String -Force | Out-Null
+                    } catch { }
+                }
+                $r = [KaneMode.Booster]::Apply($target)
+                return @{ active = $true; boosted = [int]$r[0]; throttled = [int]$r[1] }
+            }
+            $n = [KaneMode.Booster]::Restore()
+            return @{ active = $false; restored = [int]$n }
         }
         'live' {
             # Mesures en direct pour l'accès rapide : fréquence réelle, charge, puissance sur batterie

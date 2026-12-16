@@ -5,7 +5,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const SCRIPT = path.join(__dirname, '..', 'syscontrol.ps1');
-const ALLOWED = ['state', 'live', 'policy', 'resolution', 'volume', 'mute', 'brightness', 'powermode', 'refresh', 'hdr', 'hdrstate', 'net', 'procs', 'procpaths', 'steamapp', 'radio', 'vendor', 'tdp', 'cpumax', 'boost', 'chargelimit'];
+const ALLOWED = ['state', 'live', 'policy', 'resolution', 'volume', 'mute', 'brightness', 'powermode', 'refresh', 'hdr', 'hdrstate', 'net', 'procs', 'procpaths', 'steamapp', 'radio', 'vendor', 'tdp', 'cpumax', 'boost', 'epp', 'ramclean', 'gameboost', 'chargelimit'];
 
 /** Constructeur dont on sait piloter les profils : d'après la console reconnue. */
 const vendorOf = handheld => (!handheld ? '' : /^rog-/.test(handheld.id) ? 'asus' : /^legion-/.test(handheld.id) ? 'lenovo' : '');
@@ -83,6 +83,7 @@ function create(getVendor) {
     await step('tdp', profile.tdp);
     await step('cpumax', profile.cpuMax);
     await step('boost', profile.boost);
+    await step('epp', profile.epp);
     await step('refresh', profile.refresh);
     await step('brightness', profile.brightness);
     cache = null;

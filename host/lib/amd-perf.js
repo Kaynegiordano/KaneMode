@@ -1,0 +1,318 @@
+// Optimisation Windows pour consoles portables AMD (et PC Windows) :
+//  - Diagnostic & bascule réversible : Mode Jeu Windows, Optimisations fenêtrées (Flip Model),
+//    HAGS, MPO, détection VBS / Isolation du noyau (Memory Integrity) ;
+//  - Maintenance AMD : taille et nettoyage du cache de shaders (DxCache / VkCache / GLCache),
+//    lecture de la VRAM allouée (UMA) avec recommandation selon 16 Go / 24 Go+ ;
+//  - Profils CPU/GPU par jeu (CPU Boost + EPP + horloge iGPU optionnelle) pour privilégier l'iGPU
+//    sur les APU AMD à enveloppe de watts partagée.
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFile, spawn } = require('child_process');
+
+// Profils CPU/GPU prêts pour les jeux sur APU AMD (EPP : 0 = CPU max, 75 = priorité iGPU)
+const CPU_GPU_PRESETS = {
+  gpu: { id: 'gpu', boost: false, epp: 75, powerBias: 'gpu' },
+  balanced: { id: 'balanced', boost: true, epp: 40, powerBias: 'balanced' },
+  cpu: { id: 'cpu', boost: true, epp: 10, powerBias: 'cpu' },
+};
+
+const SHADER_DIRS = ['DxCache', 'Dx9Cache', 'VkCache', 'GLCache', 'DxcCache'];
+
+const DEFAULT_PREFS = {
+  ramCleanOnLaunch: true,
+  gameBooster: true,
+  gpuHighPerf: true,
+};
+
+function normalizePrefs(raw = {}) {
+  return {
+    ramCleanOnLaunch: raw.ramCleanOnLaunch !== false,
+    gameBooster: raw.gameBooster !== false,
+    gpuHighPerf: raw.gpuHighPerf !== false,
+  };
+}
+
+function normalizeGameCpu(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const preset = Object.hasOwn(CPU_GPU_PRESETS, raw.preset) ? raw.preset : null;
+  const boost = typeof raw.boost === 'boolean' ? raw.boost : (preset ? CPU_GPU_PRESETS[preset].boost : null);
+  const epp = Number.isInteger(raw.epp) && raw.epp >= 0 && raw.epp <= 100
+    ? raw.epp
+    : (preset ? CPU_GPU_PRESETS[preset].epp : null);
+  const gpuClock = Number.isInteger(raw.gpuClock) && raw.gpuClock >= 600 && raw.gpuClock <= 3200 ? raw.gpuClock : null;
+  if (!preset && boost == null && epp == null && gpuClock == null) return null;
+  return { preset, boost, epp, gpuClock };
+}
+
+function normalizeGameRes(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    if (!/^\d{3,5}x\d{3,5}$/.test(raw)) return null;
+    return { size: raw, rsr: false };
+  }
+  if (typeof raw === 'object' && typeof raw.size === 'string' && /^\d{3,5}x\d{3,5}$/.test(raw.size)) {
+    return { size: raw.size, rsr: !!raw.rsr };
+  }
+  return null;
+}
+
+/** Recommandation VRAM (UMA) adaptée aux consoles portables AMD à mémoire unifiée. */
+function recommendVram(totalRamGb, vramMb) {
+  const ramGb = Math.round(Number(totalRamGb) || 0);
+  const vramGb = vramMb != null && vramMb > 0 ? Math.round((vramMb / 1024) * 10) / 10 : null;
+  if (!ramGb) return { ramGb: 0, vramGb, status: 'unknown', recommendedGb: null };
+  if (ramGb <= 16) {
+    // 16 Go partagés (ROG Ally Z1E, Legion Go, Steam Deck, AYANEO 16 Go) : 4 à 6 Go ou Auto
+    const recommendedGb = 6;
+    let status = 'ok';
+    if (vramGb != null && vramGb < 2) status = 'low';
+    else if (vramGb != null && vramGb > 6.5) status = 'high';
+    return { ramGb, vramGb, status, recommendedGb };
+  }
+  // 24–32 Go partagés (ROG Ally X 24 Go, consoles 32 Go) : 8 Go idéal
+  const recommendedGb = 8;
+  let status = 'ok';
+  if (vramGb != null && vramGb < 4) status = 'low';
+  else if (vramGb != null && vramGb > 12) status = 'high';
+  return { ramGb, vramGb, status, recommendedGb };
+}
+
+function shaderCacheDirs(localAppData = process.env.LOCALAPPDATA || '') {
+  if (!localAppData) return [];
+  const base = path.join(localAppData, 'AMD');
+  return SHADER_DIRS.map(d => path.join(base, d)).filter(d => fs.existsSync(d));
+}
+
+function walkDirStats(dir) {
+  let files = 0, bytes = 0;
+  const stack = [dir];
+  while (stack.length) {
+    const cur = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const full = path.join(cur, e.name);
+      if (e.isDirectory()) stack.push(full);
+      else if (e.isFile()) {
+        files++;
+        try { bytes += fs.statSync(full).size; } catch { /* ignoré */ }
+      }
+    }
+  }
+  return { files, bytes };
+}
+
+function shaderCacheInfo(localAppData = process.env.LOCALAPPDATA || '') {
+  const dirs = shaderCacheDirs(localAppData);
+  let files = 0, bytes = 0;
+  for (const d of dirs) {
+    const s = walkDirStats(d);
+    files += s.files;
+    bytes += s.bytes;
+  }
+  return { present: dirs.length > 0, dirs, files, bytes, mb: Math.round((bytes / (1024 * 1024)) * 10) / 10 };
+}
+
+function clearShaderCache(localAppData = process.env.LOCALAPPDATA || '') {
+  const dirs = shaderCacheDirs(localAppData);
+  let removed = 0, skipped = 0, freedBytes = 0;
+  for (const root of dirs) {
+    const stack = [root];
+    while (stack.length) {
+      const cur = stack.pop();
+      let entries;
+      try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch { continue; }
+      for (const e of entries) {
+        const full = path.join(cur, e.name);
+        if (e.isDirectory()) stack.push(full);
+        else if (e.isFile()) {
+          let sz = 0;
+          try { sz = fs.statSync(full).size; } catch { /* ignoré */ }
+          try {
+            fs.rmSync(full, { force: true });
+            removed++;
+            freedBytes += sz;
+          } catch {
+            skipped++;
+          }
+        }
+      }
+    }
+  }
+  return {
+    removed,
+    skipped,
+    freedMb: Math.round((freedBytes / (1024 * 1024)) * 10) / 10,
+    after: shaderCacheInfo(localAppData),
+  };
+}
+
+function runPsInline(script, { elevated = false, timeout = 15000 } = {}) {
+  return new Promise((resolve, reject) => {
+    if (!elevated) {
+      execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true, timeout }, (err, out, serr) => {
+        if (err) return reject(new Error((serr || err.message || '').trim() || 'Échec PowerShell'));
+        resolve(String(out || '').trim());
+      });
+      return;
+    }
+    const enc = Buffer.from(script, 'utf16le').toString('base64');
+    const launcher = `$p = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -PassThru -Wait -ArgumentList '-NoProfile -ExecutionPolicy Bypass -EncodedCommand ${enc}'; exit $p.ExitCode`;
+    const p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', launcher], { windowsHide: true });
+    const t = setTimeout(() => { try { p.kill(); } catch { /* ignoré */ } reject(new Error('Délai dépassé')); }, timeout);
+    p.on('close', code => {
+      clearTimeout(t);
+      if (code === 0) resolve('');
+      else reject(new Error('Autorisation administrateur refusée ou échec du réglage'));
+    });
+    p.on('error', e => { clearTimeout(t); reject(e); });
+  });
+}
+
+function create({ dataDir, readConfig, writeConfig }) {
+  const backupFile = path.join(dataDir, 'console-tweaks-backup.json');
+  const readBackup = () => { try { return JSON.parse(fs.readFileSync(backupFile, 'utf8')); } catch { return {}; } };
+  const saveBackup = obj => {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(backupFile, JSON.stringify(obj, null, 2));
+  };
+
+  function prefs() {
+    return normalizePrefs((readConfig() || {}).consolePerf);
+  }
+  function setPrefs(patch = {}) {
+    const c = readConfig();
+    c.consolePerf = normalizePrefs({ ...(c.consolePerf || {}), ...patch });
+    writeConfig(c);
+    return c.consolePerf;
+  }
+
+  async function inspectWindows() {
+    const ps = `
+$ErrorActionPreference = 'SilentlyContinue'
+$gm = (Get-ItemProperty 'HKCU:\\Software\\Microsoft\\GameBar' -Name AutoGameModeEnabled).AutoGameModeEnabled
+$dx = (Get-ItemProperty 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences' -Name DirectXUserGlobalSettings).DirectXUserGlobalSettings
+$hags = (Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers' -Name HwSchMode).HwSchMode
+$mpo = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm' -Name OverlayTestMode).OverlayTestMode
+$hvci = (Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity' -Name Enabled).Enabled
+$vbs = $null
+try { $dg = Get-CimInstance -Namespace root\\Microsoft\\Windows\\DeviceGuard -ClassName Win32_DeviceGuard; if ($dg) { $vbs = [int]$dg.VirtualizationBasedSecurityStatus } } catch {}
+$vramMb = $null
+$gpuName = $null
+try {
+  $amd = Get-ItemProperty 'HKLM:\\SYSTEM\\ControlSet001\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' | Where-Object { $_.DriverDesc -match 'AMD|Radeon' } | Select-Object -First 1
+  if ($amd) {
+    $gpuName = "$($amd.DriverDesc)"
+    $raw = $amd.'HardwareInformation.qwMemorySize'
+    if ($raw -is [byte[]]) { $vramMb = [int]([BitConverter]::ToUInt64($raw, 0) / 1MB) }
+    elseif ($raw -gt 0) { $vramMb = [int]([uint64]$raw / 1MB) }
+  }
+} catch {}
+[ordered]@{
+  gameMode = if ($null -eq $gm) { $true } else { [int]$gm -ne 0 }
+  windowedOpt = if ($dx -and "$dx" -match 'SwapEffectUpgradeEnable=0') { $false } elseif ($dx -and "$dx" -match 'SwapEffectUpgradeEnable=1') { $true } else { $true }
+  hags = if ($null -eq $hags) { $null } else { [int]$hags -eq 2 }
+  mpoDisabled = if ($null -eq $mpo) { $false } else { [int]$mpo -eq 5 }
+  hvci = if ($null -eq $hvci) { $null } else { [int]$hvci -ne 0 }
+  vbs = if ($null -eq $vbs) { $null } else { $vbs -eq 2 }
+  vramMb = $vramMb
+  gpuName = $gpuName
+} | ConvertTo-Json -Compress
+`;
+    let win = { gameMode: null, windowedOpt: null, hags: null, mpoDisabled: false, hvci: null, vbs: null, vramMb: null, gpuName: null };
+    try {
+      const out = await runPsInline(ps);
+      if (out) win = { ...win, ...JSON.parse(out) };
+    } catch { /* fallback partiel */ }
+
+    const totalRamGb = Math.round(os.totalmem() / (1024 ** 3));
+    return {
+      windows: win,
+      vram: recommendVram(totalRamGb, win.vramMb),
+      shaderCache: shaderCacheInfo(),
+      prefs: prefs(),
+      hasBackup: Object.keys(readBackup()).length > 0,
+    };
+  }
+
+  async function setTweak(name, value) {
+    const cur = (await inspectWindows()).windows;
+    const backup = readBackup();
+    const recordOriginal = (k, orig) => {
+      if (!Object.hasOwn(backup, k)) { backup[k] = orig; saveBackup(backup); }
+    };
+    const on = !!value;
+    if (name === 'gameMode') {
+      recordOriginal('gameMode', cur.gameMode);
+      await runPsInline(`$p='HKCU:\\Software\\Microsoft\\GameBar'; if(!(Test-Path $p)){New-Item $p -Force|Out-Null}; New-ItemProperty -Path $p -Name AutoGameModeEnabled -Value ${on ? 1 : 0} -PropertyType DWord -Force | Out-Null`);
+      return { ok: true, reboot: false, state: await inspectWindows() };
+    }
+    if (name === 'windowedOpt') {
+      recordOriginal('windowedOpt', cur.windowedOpt);
+      await runPsInline(`
+$p='HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences'
+if(!(Test-Path $p)){New-Item $p -Force|Out-Null}
+$cur = (Get-ItemProperty $p -Name DirectXUserGlobalSettings -ErrorAction SilentlyContinue).DirectXUserGlobalSettings
+$s = if ($cur) { "$cur" } else { '' }
+$s = $s -replace 'SwapEffectUpgradeEnable=[01];?', ''
+$s = "SwapEffectUpgradeEnable=${on ? 1 : 0};" + $s
+New-ItemProperty -Path $p -Name DirectXUserGlobalSettings -Value $s -PropertyType String -Force | Out-Null
+`);
+      return { ok: true, reboot: false, state: await inspectWindows() };
+    }
+    if (name === 'hags') {
+      recordOriginal('hags', cur.hags);
+      await runPsInline(`New-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers' -Name HwSchMode -Value ${on ? 2 : 1} -PropertyType DWord -Force | Out-Null`, { elevated: true });
+      return { ok: true, reboot: true, state: await inspectWindows() };
+    }
+    if (name === 'mpoDisabled') {
+      recordOriginal('mpoDisabled', cur.mpoDisabled);
+      const cmd = on
+        ? `New-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm' -Name OverlayTestMode -Value 5 -PropertyType DWord -Force | Out-Null`
+        : `Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm' -Name OverlayTestMode -ErrorAction SilentlyContinue`;
+      await runPsInline(cmd, { elevated: true });
+      return { ok: true, reboot: true, state: await inspectWindows() };
+    }
+    throw new Error(`Réglage inconnu : ${name}`);
+  }
+
+  async function restoreTweaks() {
+    const backup = readBackup();
+    const keys = Object.keys(backup);
+    if (!keys.length) return { ok: true, restored: [], reboot: false, state: await inspectWindows() };
+    let reboot = false;
+    const restored = [];
+    for (const k of keys) {
+      if (backup[k] == null) continue;
+      const r = await setTweak(k, backup[k]);
+      restored.push(k);
+      if (r.reboot) reboot = true;
+    }
+    try { fs.rmSync(backupFile, { force: true }); } catch { /* ignoré */ }
+    return { ok: true, restored, reboot, state: await inspectWindows() };
+  }
+
+  return {
+    prefs,
+    setPrefs,
+    inspectWindows,
+    setTweak,
+    restoreTweaks,
+    shaderCacheInfo,
+    clearShaderCache,
+  };
+}
+
+module.exports = {
+  CPU_GPU_PRESETS,
+  DEFAULT_PREFS,
+  normalizePrefs,
+  normalizeGameCpu,
+  normalizeGameRes,
+  recommendVram,
+  shaderCacheInfo,
+  clearShaderCache,
+  create,
+};
