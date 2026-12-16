@@ -3,7 +3,7 @@
 // (pilote AMD, voir server.js), affichées sur la fiche du jeu et dans « Performance du jeu ».
 'use strict';
 
-const MODES = ['eco', 'balanced', 'performance', 'custom'];
+const MODES = ['eco', 'balanced', 'performance', 'custom', 'fps_max', 'boost_720p', 'battery_45', 'native'];
 const SAVE_EVERY = 60e3;
 
 /**

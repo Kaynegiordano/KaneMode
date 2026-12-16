@@ -868,6 +868,11 @@ const BUILDERS = {
 
     h2(s, 'i-bolt', t('Game Booster & Mémoire (APU AMD)'));
     s.append(switchRow({
+      title: t('Priorité GPU automatique sur les jeux 3D (APU AMD)'), key: 'cp-auto-gpu', on: prefs.autoGpuPriority !== false,
+      desc: t('Coupe CPU Boost et règle EPP à 75 automatiquement au lancement des jeux PC sur console AMD (hors émulation) pour donner plus de watts à l’iGPU'),
+      onToggle: v => savePrefs({ autoGpuPriority: v }),
+    }));
+    s.append(switchRow({
       title: t('Purger la RAM avant chaque jeu'), key: 'cp-ram-launch', on: prefs.ramCleanOnLaunch !== false,
       desc: t('Vide la mémoire en veille avant l’ouverture d’un jeu : évite le swap SSD et les saccades sur consoles 16 Go'),
       onToggle: v => savePrefs({ ramCleanOnLaunch: v }),

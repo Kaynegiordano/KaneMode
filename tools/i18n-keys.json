@@ -38,6 +38,9 @@
  " (espace insuffisant)": [
   "ui/js/pages/game.js"
  ],
+ " (min {low})": [
+  "ui/js/pages/game.js"
+ ],
  " (moteur compilé : engine\\out)": [
   "ui/js/pages/settings.js"
  ],
@@ -269,6 +272,9 @@
   "ui/js/pages/settings.js"
  ],
  "{n} i/s en {mode}": [
+  "ui/js/pages/game.js"
+ ],
+ "{n} i/s{low} en {mode}": [
   "ui/js/pages/game.js"
  ],
  "{n} installations lancées": [
@@ -1451,6 +1457,12 @@
  "Boost court (quelques secondes)": [
   "ui/js/qam.js"
  ],
+ "Boost extrême": [
+  "ui/js/pages/game.js"
+ ],
+ "Boost extrême (720p + Max FPS)": [
+  "ui/js/pages/game.js"
+ ],
  "Boost IPS Pilote": [
   "ui/js/qam.js",
   "ui/js/widget.js"
@@ -1726,6 +1738,9 @@
   "ui/js/qam.js"
  ],
  "Choisissez un profil pour maximiser les IPS avec moins de vraies images (AMD ROG Ally X & NVIDIA). Réversible en un clic.": [
+  "ui/js/pages/game.js"
+ ],
+ "Choisissez un profil prêt à jouer en un clic : tout est appliqué au lancement puis remis à la normale à la fermeture.": [
   "ui/js/pages/game.js"
  ],
  "Choisissez une archive .zip, .7z ou .rar": [
@@ -2076,6 +2091,9 @@
  ],
  "coupé": [
   "ui/js/widget.js"
+ ],
+ "Coupe CPU Boost et règle EPP à 75 automatiquement au lancement des jeux PC sur console AMD (hors émulation) pour donner plus de watts à l’iGPU": [
+  "ui/js/pages/settings.js"
  ],
  "Coupée": [
   "ui/js/widget.js"
@@ -2796,6 +2814,18 @@
  ],
  "Flou": [
   "ui/js/pages/settings.js"
+ ],
+ "Fluide & Autonomie": [
+  "ui/js/pages/game.js"
+ ],
+ "Fluide & Autonomie (40–45 i/s · Auto-TDP)": [
+  "ui/js/pages/game.js"
+ ],
+ "Fluidité max": [
+  "ui/js/pages/game.js"
+ ],
+ "Fluidité max (+FPS · 900p + Priorité GPU)": [
+  "ui/js/pages/game.js"
  ],
  "Fonction {a} inconnue": [
   "host/lib/gpuctl.js"
@@ -4667,6 +4697,9 @@
  "Par défaut": [
   "ui/js/pages/game.js"
  ],
+ "Par défaut (tout automatique)": [
+  "ui/js/pages/game.js"
+ ],
  "Paramètres": [
   "ui/index.html",
   "ui/js/i18n.js",
@@ -4789,6 +4822,9 @@
   "ui/js/qam.js",
   "ui/js/statusbar.js",
   "ui/js/widget.js"
+ ],
+ "Performance · {name}": [
+  "ui/js/pages/game.js"
  ],
  "Performance + Frame Gen (recommandé portable · 50 %)": [
   "ui/js/pages/game.js"
@@ -4977,6 +5013,9 @@
  "Priorité GPU (Boost OFF · EPP 75)": [
   "ui/js/pages/game.js"
  ],
+ "Priorité GPU automatique sur les jeux 3D (APU AMD)": [
+  "ui/js/pages/settings.js"
+ ],
  "Priorité haute sur le jeu et mise en veille (EcoQoS) des navigateurs et tâches de fond pendant la partie, tout est restauré à la fermeture": [
   "ui/js/pages/settings.js"
  ],
@@ -4998,6 +5037,9 @@
  ],
  "Processeur sans limite": [
   "ui/js/qam.js"
+ ],
+ "Profil « {p} » activé pour {name}{res}": [
+  "ui/js/pages/game.js"
  ],
  "Profil « {toLowerCase} » appliqué": [
   "ui/js/pages/settings.js"
@@ -5037,6 +5079,7 @@
   "ui/js/qam.js"
  ],
  "Profil inconnu": [
+  "host/server.js",
   "host/syscontrol.ps1"
  ],
  "Profil manette réinitialisé": [
@@ -5123,6 +5166,12 @@
  ],
  "Qualité de l’image": [
   "ui/js/pages/emulation.js"
+ ],
+ "Qualité native": [
+  "ui/js/pages/game.js"
+ ],
+ "Qualité native (résolution d’origine)": [
+  "ui/js/pages/game.js"
  ],
  "Qualité sans Frame Gen (67 %)": [
   "ui/js/pages/game.js"
@@ -5358,6 +5407,12 @@
  "Réglages audio Windows": [
   "ui/js/dolby-settings.js"
  ],
+ "Réglages avancés · {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Réglages avancés (OptiScaler, FPS, manette…)": [
+  "ui/js/pages/game.js"
+ ],
  "Réglages choisis pour cette machine (PC à carte dédiée ou ROG Ally X) et, pour les jeux connus, pour le jeu.": [
   "ui/js/pages/emulation.js"
  ],
@@ -5375,6 +5430,9 @@
  ],
  "Réglages détaillés": [
   "ui/js/qam.js"
+ ],
+ "Réglages par défaut remis pour {name}": [
+  "ui/js/pages/game.js"
  ],
  "Réglages rapides": [
   "ui/js/pages/search.js",

@@ -24,6 +24,7 @@ const DEFAULT_PREFS = {
   ramCleanOnLaunch: true,
   gameBooster: true,
   gpuHighPerf: true,
+  autoGpuPriority: true,
 };
 
 function normalizePrefs(raw = {}) {
@@ -31,7 +32,88 @@ function normalizePrefs(raw = {}) {
     ramCleanOnLaunch: raw.ramCleanOnLaunch !== false,
     gameBooster: raw.gameBooster !== false,
     gpuHighPerf: raw.gpuHighPerf !== false,
+    autoGpuPriority: raw.autoGpuPriority !== false,
   };
+}
+
+const GAME_PRESET_IDS = ['fps_max', 'boost_720p', 'battery_45', 'native'];
+
+function parseSize(sz) {
+  const m = /^(\d{3,5})x(\d{3,5})$/.exec(String(sz || ''));
+  return m ? { w: +m[1], h: +m[2], sz: `${+m[1]}x${+m[2]}` } : null;
+}
+
+/** Choisit la meilleure résolution cible disponible sur l'écran (ex. 1600x900 ou 1280x720). */
+function pickTargetRes(resolutions, currentRes, targetH) {
+  const cur = parseSize(currentRes);
+  const list = (Array.isArray(resolutions) ? resolutions : []).map(parseSize).filter(Boolean);
+  if (!list.length) return null;
+  // Si l'écran est déjà en 720p/800p (<= 1280 px de large) ou sous la cible, inutile de changer
+  if (cur && (cur.w <= 1280 || cur.h <= targetH + 40)) return null;
+  const exact = list.find(r => r.h === targetH && (!cur || r.w < cur.w));
+  if (exact) return exact.sz;
+  const near = list
+    .filter(r => (!cur || r.h < cur.h) && r.h >= targetH - 120 && r.h <= targetH + 120)
+    .sort((a, b) => Math.abs(a.h - targetH) - Math.abs(b.h - targetH))[0];
+  return near ? near.sz : null;
+}
+
+/** Construit l'ensemble des réglages d'un profil 1 clic adapté à l'écran et au GPU de la console. */
+function buildGamePreset(presetId, { resolutions = [], currentRes = null, rsrSupported = false, limits = [] } = {}) {
+  if (presetId === 'default' || presetId == null) {
+    return { preset: null, mode: null, res: null, cpu: null, fps: null, refresh: null, autoTdp: null };
+  }
+  if (presetId === 'fps_max') {
+    const size = pickTargetRes(resolutions, currentRes, 900) || pickTargetRes(resolutions, currentRes, 720);
+    return {
+      preset: 'fps_max',
+      mode: 'performance',
+      res: size ? { size, rsr: !!rsrSupported } : null,
+      cpu: { preset: 'gpu', boost: false, epp: 75, gpuClock: null },
+      fps: 0,
+      refresh: null,
+      autoTdp: 0,
+    };
+  }
+  if (presetId === 'boost_720p') {
+    const size = pickTargetRes(resolutions, currentRes, 720);
+    return {
+      preset: 'boost_720p',
+      mode: 'performance',
+      res: size ? { size, rsr: !!rsrSupported } : null,
+      cpu: { preset: 'gpu', boost: false, epp: 75, gpuClock: null },
+      fps: 0,
+      refresh: null,
+      autoTdp: 0,
+    };
+  }
+  if (presetId === 'battery_45') {
+    const size = pickTargetRes(resolutions, currentRes, 900);
+    const list = Array.isArray(limits) ? limits : [];
+    const pick = list.find(l => l.fps === 40) || list.find(l => l.fps === 45) || list.find(l => l.fps === 48) || { fps: 40, hz: null };
+    const autoTarget = [40, 45].includes(pick.fps) ? pick.fps : 40;
+    return {
+      preset: 'battery_45',
+      mode: 'balanced',
+      res: size ? { size, rsr: !!rsrSupported } : null,
+      cpu: { preset: 'gpu', boost: false, epp: 75, gpuClock: null },
+      fps: pick.fps,
+      refresh: pick.hz || null,
+      autoTdp: autoTarget,
+    };
+  }
+  if (presetId === 'native') {
+    return {
+      preset: 'native',
+      mode: 'balanced',
+      res: null,
+      cpu: null,
+      fps: null,
+      refresh: null,
+      autoTdp: null,
+    };
+  }
+  return null;
 }
 
 function normalizeGameCpu(raw) {
@@ -308,9 +390,11 @@ New-ItemProperty -Path $p -Name DirectXUserGlobalSettings -Value $s -PropertyTyp
 module.exports = {
   CPU_GPU_PRESETS,
   DEFAULT_PREFS,
+  GAME_PRESET_IDS,
   normalizePrefs,
   normalizeGameCpu,
   normalizeGameRes,
+  buildGamePreset,
   recommendVram,
   shaderCacheInfo,
   clearShaderCache,

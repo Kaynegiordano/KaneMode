@@ -637,7 +637,9 @@ async function keepPerf(reason) {
           return;
         }
         console.log(`Mode ${c.perfMode} rétabli : la console était passée en profil ${pol.vendor}`);
-        await sysctl.apply(p);
+        // Ne pas écraser le profil CPU/GPU (Boost OFF / EPP) propre au jeu en cours
+        const applyP = gameCpuState.id && gameCpuState.id === fpsScope.game ? { ...p, boost: undefined, epp: undefined } : p;
+        await sysctl.apply(applyP);
       } else if (acChanged || reason) {
         // Même profil : la puissance est remise (le secteur change celle du profil Turbo)
         if (reason) console.log(`Mode ${c.perfMode} : puissance remise (${reason})`);
@@ -1139,7 +1141,10 @@ setInterval(async () => {
     const st = await gfx.state();
     if (!st || !st.available || st.vendor !== 'amd') return;
     const live = await gfx.live();
-    if (live && live.fps > 0) fpsStats.record(id, config().perfMode, live.fps);
+    if (live && live.fps > 0) {
+      const c = config();
+      fpsStats.record(id, (c.gamePresets || {})[id] || c.perfMode, live.fps);
+    }
   } catch { /* pilote occupé : mesure suivante */ }
   finally { fpsSampler.busy = false; }
 }, 5000);
@@ -2224,19 +2229,27 @@ const routes = {
         keeperQuiet();
       } catch (err) { console.error('Mode du jeu :', err.message); }
     }
-    // Budget CPU/GPU par jeu (CPU Boost, EPP et horloge iGPU RyzenAdj optionnelle)
-    if (r.ok && isLocalGame && gcpu) {
+    // Budget CPU/GPU par jeu (ou priorité GPU automatique sur APU AMD pour les jeux PC 3D hors émulation)
+    let effectiveCpu = gcpu;
+    if (!effectiveCpu && isLocalGame && cperf.autoGpuPriority && e.source !== 'rom') {
+      const dev = await device.info().catch(() => null);
+      const gpus = (dev && dev.gpus) || [];
+      const isAmdApu = gpus.some(g => String(g.vendor || '').toUpperCase() === '1002')
+        && !gpus.some(g => String(g.vendor || '').toUpperCase() === '10DE');
+      if (isAmdApu) effectiveCpu = { ...amdPerfLib.CPU_GPU_PRESETS.gpu, gpuClock: null };
+    }
+    if (r.ok && isLocalGame && effectiveCpu) {
       try {
         const stCpu = (await sysctl.state(true)).cpu;
         const prevBoost = stCpu ? (stCpu.boostAc !== 0) : null;
         const prevEpp = stCpu && Number.isInteger(stCpu.eppAc) ? stCpu.eppAc : null;
         let hadGpuClock = false;
-        if (typeof gcpu.boost === 'boolean') await sysctl.call('boost', { value: gcpu.boost });
-        if (Number.isInteger(gcpu.epp)) await sysctl.call('epp', { value: gcpu.epp });
-        if (gcpu.gpuClock && ryzenadj.isReady()) {
-          await ryzenadj.applyGpuClock(gcpu.gpuClock).then(() => { hadGpuClock = true; }).catch(() => {});
-        } else if (gcpu.preset && amdPerfLib.CPU_GPU_PRESETS[gcpu.preset] && ryzenadj.isReady()) {
-          await ryzenadj.applyPowerBias(amdPerfLib.CPU_GPU_PRESETS[gcpu.preset].powerBias).catch(() => {});
+        if (typeof effectiveCpu.boost === 'boolean') await sysctl.call('boost', { value: effectiveCpu.boost });
+        if (Number.isInteger(effectiveCpu.epp)) await sysctl.call('epp', { value: effectiveCpu.epp });
+        if (effectiveCpu.gpuClock && ryzenadj.isReady()) {
+          await ryzenadj.applyGpuClock(effectiveCpu.gpuClock).then(() => { hadGpuClock = true; }).catch(() => {});
+        } else if (effectiveCpu.preset && amdPerfLib.CPU_GPU_PRESETS[effectiveCpu.preset] && ryzenadj.isReady()) {
+          await ryzenadj.applyPowerBias(amdPerfLib.CPU_GPU_PRESETS[effectiveCpu.preset].powerBias).catch(() => {});
         }
         Object.assign(gameCpuState, {
           id,
@@ -2244,12 +2257,12 @@ const routes = {
           prevEpp: gameCpuState.id ? gameCpuState.prevEpp : prevEpp,
           hadGpuClock: gameCpuState.hadGpuClock || hadGpuClock,
         });
-        console.log(`Profil CPU/GPU appliqué pour ${e.name} (Boost=${gcpu.boost}, EPP=${gcpu.epp}${hadGpuClock ? `, iGPU=${gcpu.gpuClock} MHz` : ''})`);
+        console.log(`Profil CPU/GPU appliqué pour ${e.name} (Boost=${effectiveCpu.boost}, EPP=${effectiveCpu.epp}${hadGpuClock ? `, iGPU=${effectiveCpu.gpuClock} MHz` : ''})`);
       } catch (err) { console.error('Profil CPU/GPU du jeu :', err.message); }
     }
     // Game Booster temps réel : priorité du jeu + EcoQoS sur les tâches de fond + GPU Haute Performance Windows
     if (r.ok && isLocalGame && cperf.gameBooster) {
-      const targetExe = (e.launch && e.launch.kind === 'exe' && e.launch.target) || (e.exe && /\.exe$/i.test(e.exe) ? e.exe : '');
+      const targetExe = upscalersLib.resolveGameExe(e) || '';
       const targetName = targetExe ? path.basename(targetExe, path.extname(targetExe)) : '';
       const targetPath = cperf.gpuHighPerf && targetExe && fs.existsSync(targetExe) ? targetExe : '';
       clearGameBoostTimers();
@@ -2260,7 +2273,7 @@ const routes = {
         sysctl.call('gameboost', { on: true, targetName, targetPath }).catch(() => {});
       };
       runBoost();
-      for (const delay of [2500, 7500]) gameBoostState.timers.push(setTimeout(runBoost, delay));
+      for (const delay of [2500, 7500, 15000]) gameBoostState.timers.push(setTimeout(runBoost, delay));
     }
     // Armoury Crate SE applique ses profils par jeu au lancement : le mode choisi et la limite d'images sont remis ensuite
     if (r.ok && !b.dry) {
@@ -2692,6 +2705,43 @@ const routes = {
   'POST /api/game-mode': async (req, res) => {
     const b = await readBody(req);
     if (typeof b.id !== 'string' || !b.id) return json(res, 400, { error: 'Jeu inconnu' });
+    // Profil 1 clic (Fluidité max, Boost extrême 720p, Fluide & Autonomie, Qualité native, ou Par défaut)
+    if (Object.hasOwn(b, 'preset')) {
+      const [sysSt, gfxSt] = await Promise.all([sysctl.state().catch(() => null), gfx.state().catch(() => null)]);
+      const scr = sysSt && sysSt.refresh;
+      const resInfo = sysSt && sysSt.resolution;
+      const built = amdPerfLib.buildGamePreset(b.preset, {
+        resolutions: resInfo && Array.isArray(resInfo.available) ? resInfo.available : [],
+        currentRes: resInfo ? resInfo.current : null,
+        rsrSupported: !!(gfxSt && gfxSt.available && gfxSt.vendor === 'amd' && gfxSt.rsr),
+        limits: framePacing.alignedLimits(scr && scr.available, scr && scr.current),
+      });
+      if (!built) return json(res, 400, { error: 'Profil inconnu' });
+      const c = config();
+      const setOrDel = (key, val) => {
+        const obj = { ...(c[key] || {}) };
+        if (val == null) delete obj[b.id]; else obj[b.id] = val;
+        c[key] = obj;
+      };
+      setOrDel('gamePresets', built.preset);
+      setOrDel('gameModes', built.mode);
+      setOrDel('gameRes', built.res);
+      setOrDel('gameCpu', built.cpu);
+      setOrDel('gameFps', built.fps);
+      setOrDel('gameRefresh', built.refresh);
+      setOrDel('gameAutoTdp', built.autoTdp);
+      writeJson(FILES.config, c);
+      if (fpsScope.game === b.id && !fpsScope.front) applyFpsScope().catch(() => {});
+      const entry = allEntries(false).byId.get(b.id);
+      const sync = entry ? perfGuard.syncConfig(entry, {
+        mode: built.mode,
+        fps: Number.isFinite(built.fps) ? built.fps : null,
+        refresh: built.refresh,
+        opti: upscalers.gameStatus(entry),
+        hdr: (c.gameHdr || {})[b.id] || null,
+      }) : { modified: [], restored: [] };
+      return json(res, 200, { id: b.id, ...built, cleaned: sync.modified, restored: sync.restored });
+    }
     if (b.mode != null && !PERF_MODES.includes(b.mode)) return json(res, 400, { error: 'Mode inconnu' });
     // fps : limite d'images du jeu (0 : sans limite, null : la limite générale) ; absent : inchangée
     const hasFps = Object.hasOwn(b, 'fps');
@@ -2708,6 +2758,12 @@ const routes = {
     const normCpu = hasCpu ? amdPerfLib.normalizeGameCpu(b.cpu) : null;
     if (hasCpu && b.cpu != null && !normCpu) return json(res, 400, { error: 'Profil CPU/GPU invalide' });
     const c = config();
+    // Un réglage manuel personnalisé retire l'étiquette de profil 1 clic
+    if (c.gamePresets && Object.hasOwn(c.gamePresets, b.id)) {
+      const gp = { ...c.gamePresets };
+      delete gp[b.id];
+      c.gamePresets = gp;
+    }
     if (Object.hasOwn(b, 'mode')) {
       const m = { ...(c.gameModes || {}) };
       if (b.mode == null) delete m[b.id]; else m[b.id] = b.mode;
@@ -2750,6 +2806,7 @@ const routes = {
     }) : { modified: [], restored: [] };
     json(res, 200, {
       id: b.id,
+      preset: (c.gamePresets || {})[b.id] ?? null,
       mode: (c.gameModes || {})[b.id] ?? null,
       fps: (c.gameFps || {})[b.id] ?? null,
       refresh: (c.gameRefresh || {})[b.id] ?? null,
@@ -2767,6 +2824,7 @@ const routes = {
     // Limites accordées à l'écran (« Performance du jeu ») : fréquences proposées et celle en cours
     const out = {
       ...fpsStats.summary(id),
+      preset: (c.gamePresets || {})[id] ?? null,
       refresh: (c.gameRefresh || {})[id] ?? null,
       res: (c.gameRes || {})[id] ?? null,
       cpu: (c.gameCpu || {})[id] ?? null,

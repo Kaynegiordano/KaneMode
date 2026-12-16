@@ -425,7 +425,10 @@ export async function removeFromLibrary(g) {
 // Performance propre à un jeu : mode de performance et limite d'images (accordée à l'écran, avec sa
 // fréquence). L'hôte les applique à chaque lancement ; à la fermeture du jeu, les réglages d'avant
 // reviennent. Les images/s mesurées sur cette console (pilote AMD) sont rappelées par mode.
-const PERF_NAMES = { eco: t('Économie'), balanced: t('Équilibré'), performance: t('Performance'), custom: t('Personnalisé') };
+const PERF_NAMES = {
+  eco: t('Économie'), balanced: t('Équilibré'), performance: t('Performance'), custom: t('Personnalisé'),
+  fps_max: t('Fluidité max'), boost_720p: t('Boost extrême'), battery_45: t('Fluide & Autonomie'), native: t('Qualité native'),
+};
 const CPU_PRESET_NAMES = {
   gpu: () => t('Priorité GPU (Boost OFF · EPP 75)'),
   balanced: () => t('Équilibré (Boost ON · EPP 40)'),
@@ -436,9 +439,63 @@ const CPU_PRESET_SHORT = {
   balanced: () => t('CPU/GPU équilibré'),
   cpu: () => t('Priorité CPU'),
 };
-/** « 52 i/s en Performance · 41 i/s en Équilibré » : moyennes mesurées sur cette console. */
-const measured = modes => modes.map(m => t('{n} i/s en {mode}', { n: m.avg, mode: PERF_NAMES[m.mode] || m.mode })).join(' · ');
+/** « 61 i/s (min 52) en Fluidité max · 38 i/s (min 29) en Équilibré » : moyennes mesurées sur cette console. */
+const measured = modes => modes.map(m => {
+  const low = m.low && m.low < m.avg ? t(' (min {low})', { low: m.low }) : '';
+  return t('{n} i/s{low} en {mode}', { n: m.avg, low, mode: PERF_NAMES[m.mode] || m.mode });
+}).join(' · ');
+
+/** Menu simple en 1 clic sur la fiche du jeu (les réglages détaillés restent sous « Réglages avancés… »). */
 async function gamePerfDialog(g) {
+  const [modes, limits, stats, atdpInfo] = await Promise.all([
+    api.get('/api/game-mode').catch(() => ({})),
+    api.get('/api/game-fps').catch(() => ({})),
+    api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}&limits=1`).catch(() => ({ modes: [], limits: [] })),
+    api.get('/api/auto-tdp').catch(() => ({ games: {} })),
+  ]);
+  const preset = stats.preset || null;
+  const mode = modes[g.id] || null;
+  const fps = Number.isFinite(limits[g.id]) ? limits[g.id] : null;
+  const atdpMap = (atdpInfo && atdpInfo.games) || {};
+  const gameAtdp = Object.hasOwn(atdpMap, g.id) ? atdpMap[g.id] : null;
+  const hasCustom = !!(preset || mode || fps != null || stats.res || stats.cpu || gameAtdp != null);
+  const mark = on => (on ? ' ✓' : '');
+  const seen = stats.modes && stats.modes.length ? '<br>' + t('Mesuré sur cette console : {list}.', { list: esc(measured(stats.modes)) }) : '';
+
+  // Pour un jeu streamé, pas de profils locaux 900p/720p : on ouvre directement les réglages
+  if (g.streamHost || g.source === 'kaneplay') return gamePerfAdvancedDialog(g);
+
+  const choice = await dialog({
+    title: t('Performance · {name}', { name: g.name }),
+    text: t('Choisissez un profil prêt à jouer en un clic : tout est appliqué au lancement puis remis à la normale à la fermeture.') + seen,
+    buttons: [
+      { label: t('Fluidité max (+FPS · 900p + Priorité GPU)') + mark(preset === 'fps_max'), value: 'p:fps_max', icon: 'i-bolt', primary: !preset || preset === 'fps_max' },
+      { label: t('Boost extrême (720p + Max FPS)') + mark(preset === 'boost_720p'), value: 'p:boost_720p', icon: 'i-bolt' },
+      { label: t('Fluide & Autonomie (40–45 i/s · Auto-TDP)') + mark(preset === 'battery_45'), value: 'p:battery_45', icon: 'i-battery' },
+      { label: t('Qualité native (résolution d’origine)') + mark(preset === 'native'), value: 'p:native', icon: 'i-view' },
+      ...(hasCustom ? [{ label: t('Par défaut (tout automatique)'), value: 'p:default', icon: 'i-refresh' }] : []),
+      { label: t('Réglages avancés (OptiScaler, FPS, manette…)'), value: 'advanced', icon: 'i-settings' },
+      { label: t('Fermer'), value: null },
+    ],
+  });
+  if (!choice) return;
+  if (choice === 'advanced') return gamePerfAdvancedDialog(g);
+  if (choice.startsWith('p:')) {
+    const pick = choice.slice(2);
+    try {
+      const r = await api.post('/api/game-mode', { id: g.id, preset: pick === 'default' ? null : pick });
+      paintPerfButton($('#page-game [data-key="game-perf"]'), g);
+      if (pick === 'default') {
+        toast(t('Réglages par défaut remis pour {name}', { name: g.name }));
+      } else {
+        const resNote = r && r.res && r.res.size ? ` (${r.res.size}${r.res.rsr ? ' + RSR' : ''})` : '';
+        toast(t('Profil « {p} » activé pour {name}{res}', { p: PERF_NAMES[pick] || pick, name: g.name, res: resNote }));
+      }
+    } catch (e) { toast(e.message, { error: true }); }
+  }
+}
+
+async function gamePerfAdvancedDialog(g) {
   const [modes, limits, stats, atdpInfo] = await Promise.all([api.get('/api/game-mode').catch(() => ({})), api.get('/api/game-fps').catch(() => ({})),
     api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}&limits=1`).catch(() => ({ modes: [], limits: [] })),
     api.get('/api/auto-tdp').catch(() => ({ games: {} }))]);
@@ -465,7 +522,7 @@ async function gamePerfDialog(g) {
   const mark = on => (on ? ' ✓' : '');
   const seen = stats.modes && stats.modes.length ? '<br>' + t('Mesuré sur cette console : {list}.', { list: esc(measured(stats.modes)) }) : '';
   const choice = await dialog({
-    title: t('Performance du jeu'),
+    title: t('Réglages avancés · {name}', { name: g.name }),
     text: t('Appliqué à chaque lancement de {name}. Les éventuels réglages doublons en jeu et dans le pilote sont désactivés automatiquement ; à la fermeture, vos réglages reviennent.', { name: esc(g.name) }) + seen,
     buttons: [
       { label: t('Mode de performance : {a}', { a: mode ? MODES.find(m => m[0] === mode)[1] : t('Mode en cours') }), value: 'mode', icon: 'i-cpu' },
@@ -476,7 +533,7 @@ async function gamePerfDialog(g) {
       ...(!g.streamHost ? [{ label: t('Limite d’images : {a}', { a: fpsLabel(fps) }), value: 'fps', icon: 'i-clock' }] : []),
       ...(!g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Manette du jeu : {a}…', { a: padModeLabel(g) }), value: 'pad', icon: 'i-gamepad' }] : []),
       ...(!g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Mise à l’échelle (OptiScaler FSR / FG)…'), value: 'upscaler', icon: 'i-bolt' }] : []),
-      { label: t('Fermer'), value: null },
+      { label: t('Retour'), value: null },
     ],
   });
   if (!choice) return;
@@ -593,7 +650,7 @@ async function gamePerfDialog(g) {
     }
     catch (e) { toast(e.message, { error: true }); return; }
   }
-  return gamePerfDialog(g);
+  return gamePerfAdvancedDialog(g);
 }
 
 async function paintPerfButton(btn, g) {
@@ -615,12 +672,17 @@ async function paintPerfButton(btn, g) {
     const atdp = Object.hasOwn(atdpMap, g.id) ? atdpMap[g.id] : null;
     const optiOn = !!(opti && opti.enabled);
     const parts = [];
-    if (mode && PERF_NAMES[mode]) parts.push(PERF_NAMES[mode]);
-    if (atdp > 0) parts.push(t('Auto-TDP {n} i/s', { n: atdp }));
-    if (stats && stats.res && stats.res.size) parts.push(stats.res.size + (stats.res.rsr ? '+RSR' : ''));
-    if (stats && stats.cpu && stats.cpu.preset && CPU_PRESET_SHORT[stats.cpu.preset]) parts.push(CPU_PRESET_SHORT[stats.cpu.preset]());
-    if (fps != null) parts.push(fps === 0 ? t('Sans limite') : t('{n} i/s', { n: fps }));
-    if (optiOn) parts.push('OptiScaler');
+    if (stats && stats.preset && PERF_NAMES[stats.preset]) {
+      parts.push(PERF_NAMES[stats.preset]);
+      if (optiOn) parts.push('OptiScaler');
+    } else {
+      if (mode && PERF_NAMES[mode]) parts.push(PERF_NAMES[mode]);
+      if (atdp > 0) parts.push(t('Auto-TDP {n} i/s', { n: atdp }));
+      if (stats && stats.res && stats.res.size) parts.push(stats.res.size + (stats.res.rsr ? '+RSR' : ''));
+      if (stats && stats.cpu && stats.cpu.preset && CPU_PRESET_SHORT[stats.cpu.preset]) parts.push(CPU_PRESET_SHORT[stats.cpu.preset]());
+      if (fps != null) parts.push(fps === 0 ? t('Sans limite') : t('{n} i/s', { n: fps }));
+      if (optiOn) parts.push('OptiScaler');
+    }
     const val = btn.querySelector('.btn-perf-txt b');
     if (val) val.textContent = parts.length ? parts.join(' · ') : t('Mode en cours');
     btn.classList.toggle('on', parts.length > 0);

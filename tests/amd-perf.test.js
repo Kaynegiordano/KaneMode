@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const amdPerf = require('../host/lib/amd-perf');
 const ryzenadj = require('../host/lib/ryzenadj');
+const upscalers = require('../host/lib/upscalers');
 
 test('amd-perf normalise correctement les profils CPU/GPU et résolutions par jeu', () => {
   assert.deepEqual(amdPerf.normalizeGameCpu({ preset: 'gpu' }), { preset: 'gpu', boost: false, epp: 75, gpuClock: null });
@@ -68,4 +69,58 @@ test('ryzenadj sélectionne l’archive win64 et borne les limites TDP / tempér
 
   assert.deepEqual(ryzenadj.buildGpuClockArgs(1600).args, ['--gfx-clk=1600']);
   assert.deepEqual(ryzenadj.buildGpuClockArgs(0).args, ['--min-gfxclk-freq=0', '--max-gfxclk-freq=0']);
+});
+
+test('buildGamePreset génère les profils 1 clic adaptés à l’écran (1080p Ally et 800p Deck)', () => {
+  const ally = {
+    resolutions: ['1920x1080', '1600x900', '1280x720'],
+    currentRes: '1920x1080',
+    rsrSupported: true,
+    limits: [{ fps: 30, hz: 120 }, { fps: 40, hz: 120 }, { fps: 60, hz: 120 }],
+  };
+  const max = amdPerf.buildGamePreset('fps_max', ally);
+  assert.equal(max.preset, 'fps_max');
+  assert.equal(max.mode, 'performance');
+  assert.deepEqual(max.res, { size: '1600x900', rsr: true });
+  assert.equal(max.cpu.preset, 'gpu');
+  assert.equal(max.cpu.boost, false);
+  assert.equal(max.cpu.epp, 75);
+
+  const b720 = amdPerf.buildGamePreset('boost_720p', ally);
+  assert.deepEqual(b720.res, { size: '1280x720', rsr: true });
+
+  const bat = amdPerf.buildGamePreset('battery_45', ally);
+  assert.equal(bat.fps, 40);
+  assert.equal(bat.autoTdp, 40);
+  assert.equal(bat.refresh, 120);
+
+  const deck = amdPerf.buildGamePreset('fps_max', {
+    resolutions: ['1280x800', '1280x720'],
+    currentRes: '1280x800',
+    rsrSupported: false,
+  });
+  assert.equal(deck.res, null); // déjà en 800p : pas de baisse inutile
+
+  const reset = amdPerf.buildGamePreset(null, ally);
+  assert.equal(reset.preset, null);
+  assert.equal(reset.mode, null);
+  assert.equal(reset.res, null);
+});
+
+test('resolveGameExe trouve le vrai .exe d’un jeu Steam/Unreal pour Game Booster', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'km-exe-'));
+  try {
+    const bin = path.join(tmp, 'Game', 'Binaries', 'Win64');
+    fs.mkdirSync(bin, { recursive: true });
+    const exe = path.join(bin, 'MyRpg-Win64-Shipping.exe');
+    fs.writeFileSync(exe, 'EXE');
+    const found = upscalers.resolveGameExe({
+      id: 'steam:123',
+      launch: { kind: 'uri', target: 'steam://rungameid/123' },
+      installDir: tmp,
+    });
+    assert.equal(found, exe);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

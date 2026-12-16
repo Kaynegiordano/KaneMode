@@ -126,28 +126,37 @@ function isProcessRunning(exeName) {
   });
 }
 
-/** Trouve le dossier contenant l'exécutable principal d'un jeu PC (gère aussi Unreal Binaries/Win64). */
-function resolveGameDir(game) {
+/** Trouve l'exécutable principal d'un jeu PC (gère aussi Steam/Epic et Unreal Binaries/Win64). */
+function resolveGameExe(game) {
   if (!game) return null;
-  for (const cand of [game.exe, game.target, game.launch]) {
+  const launchTarget = game.launch && game.launch.kind === 'exe' ? game.launch.target : null;
+  for (const cand of [game.exe, launchTarget, game.target, game.launch]) {
     if (typeof cand === 'string' && /\.exe$/i.test(cand) && fs.existsSync(cand)) {
-      return path.dirname(cand);
+      return cand;
     }
   }
   const root = [game.installDir, game.dir, game.folder].find(d => typeof d === 'string' && fs.existsSync(d));
   if (!root) return null;
   // Jeux Unreal Engine : le véritable .exe est souvent dans <Jeu>\Binaries\Win64\*-Win64-Shipping.exe
   const shipping = findFileRecursive(root, name => /-Win64-Shipping\.exe$/i.test(name), 3);
-  if (shipping) return path.dirname(shipping);
-  // Sinon, plus gros .exe à la racine (hors uninstall/crash/redist)
+  if (shipping) return shipping;
+  // Sinon, plus gros .exe à la racine (hors uninstall/crash/redist/anticheat)
   try {
     const exes = fs.readdirSync(root, { withFileTypes: true })
-      .filter(e => e.isFile() && /\.exe$/i.test(e.name) && !/(unins|crash|redist|setup|helper|updater|eos|easyanticheat)/i.test(e.name))
+      .filter(e => e.isFile() && /\.exe$/i.test(e.name) && !/(unins|crash|redist|setup|helper|updater|eos|easyanticheat|battleye|vc_redist)/i.test(e.name))
       .map(e => ({ full: path.join(root, e.name), size: fs.statSync(path.join(root, e.name)).size }))
       .sort((a, b) => b.size - a.size);
-    if (exes.length) return path.dirname(exes[0].full);
+    if (exes.length) return exes[0].full;
   } catch { /* dossier illisible */ }
-  return root;
+  return null;
+}
+
+/** Trouve le dossier contenant l'exécutable principal d'un jeu PC (gère aussi Unreal Binaries/Win64). */
+function resolveGameDir(game) {
+  const exe = resolveGameExe(game);
+  if (exe) return path.dirname(exe);
+  if (!game) return null;
+  return [game.installDir, game.dir, game.folder].find(d => typeof d === 'string' && fs.existsSync(d)) || null;
 }
 
 /** Génère un OptiScaler.ini calibré pour maximiser les IPS sur AMD (ROG Ally X) et NVIDIA. */
@@ -394,6 +403,7 @@ module.exports = {
   create,
   parseSha256Sums,
   pickReleaseAsset,
+  resolveGameExe,
   resolveGameDir,
   buildOptiScalerIni,
 };
