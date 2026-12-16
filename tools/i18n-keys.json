@@ -1766,6 +1766,9 @@
  "Classiques": [
   "ui/js/personalization-settings.js"
  ],
+ "Clavier": [
+  "ui/js/pages/search.js"
+ ],
  "Clavier virtuel": [
   "ui/js/main.js",
   "ui/js/pages/settings.js",
@@ -4429,6 +4432,7 @@
   "ui/js/pages/emulation.js",
   "ui/js/pages/home.js",
   "ui/js/pages/library.js",
+  "ui/js/pages/search.js",
   "ui/js/pages/store.js",
   "ui/js/widget.js"
  ],

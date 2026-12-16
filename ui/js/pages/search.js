@@ -2,7 +2,7 @@
 // et au-dessus les rubriques des Paramètres et les actions qui répondent au texte tapé.
 import { t, tn } from '../i18n.js';
 import { el, esc, icon, lib, normName, sourceOf, sfx } from '../core.js';
-import { definePage, focusIn, focused, nav, go, hooks, actions } from '../nav.js';
+import { definePage, focusIn, focused, nav, go, hooks, actions, renderHints } from '../nav.js';
 import { qamShortcuts } from '../qam.js';
 import { SECTIONS } from './settings.js';
 import { gameCard } from '../cards.js';
@@ -51,9 +51,33 @@ definePage('search', {
   libBound: true,
   title: () => t('Rechercher'),
   q: '',
-  render() {
+  kbOpen: true,
+  setKbOpen(open) {
+    this.kbOpen = !!open;
+    this.el.classList.toggle('kb-hidden', !this.kbOpen);
+    if (this.dock) {
+      this.dock.inert = !this.kbOpen;
+      this.dock.setAttribute('aria-hidden', String(!this.kbOpen));
+    }
+    renderHints();
+  },
+  showKeyboard(key = 'k1-0') {
+    if (!this.dock) return;
+    this.setKbOpen(true);
+    focusIn(this.dock, key, { scroll: false });
+  },
+  showResults() {
+    if (!this.results || !this.results.querySelector('[data-nav]')) return false;
+    this.setKbOpen(false);
+    focusIn(this.results);
+    return true;
+  },
+  render(params, opts) {
     const root = this.el;
     this.field = textField(t('Rechercher un jeu, un réglage, une action…'), 'i-search');
+    this.field.addEventListener('click', () => {
+      if (!this.kbOpen) { sfx('move'); this.showKeyboard('k1-0'); }
+    });
     this.count = el('div', 'row-title');
     this.results = el('div', 'results');
     this.results.dataset.zone = 'content';
@@ -62,14 +86,20 @@ definePage('search', {
     dock.append(keyboard({
       onChar: c => this.set(this.q + c),
       onBackspace: () => this.set(this.q.slice(0, -1)),
-      onSubmit: () => focusIn(this.results),
+      onSubmit: () => this.showResults(),
       submitLabel: t('Résultats'),
     }));
     dock.querySelector('[data-key="k1-0"]').dataset.autofocus = '';
     root.replaceChildren(this.field, this.count, this.results, dock);
     // Propriété (et non méthode) : le moteur de navigation l'appelle sans contexte.
-    this.typing = typingHandler(() => this.q, v => this.set(v), () => focusIn(this.results));
+    this.typing = typingHandler(() => this.q, v => this.set(v), () => this.showResults());
+    const wasKbOpen = this.kbOpen;
+    this.kbOpen = true;
     this.set(this.q);
+    const keepResults = opts && opts.refresh
+      ? !wasKbOpen && !!this.results.querySelector('[data-nav]')
+      : !!(params && params.focus && this.results.querySelector(`[data-key="${CSS.escape(params.focus)}"]`));
+    this.setKbOpen(!keepResults);
   },
   set(v) {
     this.q = v;
@@ -87,46 +117,52 @@ definePage('search', {
       for (const s of extra) row.append(nav(el('div', 'chip-btn', `${icon(s.icon)}<span>${esc(s.label)}<small>${esc(s.sub)}</small></span>`), s.run, s.key));
       this.results.replaceChildren(row, grid);
     } else this.results.replaceChildren(grid);
+    if (!this.kbOpen) {
+      if (this.results.querySelector('[data-nav]')) {
+        if (!focused || !this.results.contains(focused)) focusIn(this.results, null, { scroll: false });
+      } else this.showKeyboard('k1-0');
+    }
   },
   onFocus(t) {
     const g = t.dataset.id && lib.byId(t.dataset.id);
     if (g) setBackground(heroUrl(g));
   },
-  leave() { this.typing = null; },
+  leave() {
+    this.typing = null;
+    this.el.classList.remove('kb-hidden');
+  },
   back() {
+    if (!this.kbOpen && this.dock) {
+      sfx('move');
+      this.showKeyboard('k1-0');
+      return true;
+    }
     if (focused && this.results && this.results.contains(focused) && this.dock) {
-      focusIn(this.dock, 'k1-0', { scroll: false });
+      sfx('move');
+      this.showKeyboard('k1-0');
       return true;
     }
     return false;
   },
   button(k) {
-    if (k === 'x') { this.set(this.q.slice(0, -1)); sfx('key'); return true; }
-    if (k === 'y') { this.set(this.q + ' '); sfx('key'); return true; }
-    if (k === 'rb' && focused && this.dock && this.dock.contains(focused) && this.results && this.results.querySelector('[data-nav]')) {
-      sfx('move');
-      focusIn(this.results);
-      return true;
-    }
-    if (k === 'lb' && focused && this.results && this.results.contains(focused) && this.dock) {
-      sfx('move');
-      focusIn(this.dock, 'k1-0', { scroll: false });
-      return true;
-    }
-    if (k === 'down' && focused && this.results && this.results.contains(focused) && this.dock) {
-      const cy = focused.getBoundingClientRect().top + focused.getBoundingClientRect().height / 2;
-      const moreBelow = [...this.results.querySelectorAll('[data-nav]')].some(e => {
-        const c = e.getBoundingClientRect();
-        return (c.width || c.height) && (c.top + c.height / 2) > cy + 2;
-      });
-      const canScroll = this.results.scrollTop + this.results.clientHeight < this.results.scrollHeight - 4;
-      if (!moreBelow && !canScroll) {
-        sfx('move');
-        focusIn(this.dock, 'k0-4', { scroll: false });
-        return true;
+    if (this.kbOpen) {
+      if (k === 'x') { this.set(this.q.slice(0, -1)); sfx('key'); return true; }
+      if (k === 'y') { this.set(this.q + ' '); sfx('key'); return true; }
+      if (k === 'rb' && focused && this.dock && this.dock.contains(focused)) {
+        if (this.showResults()) { sfx('move'); return true; }
       }
+      return false;
+    }
+    if ((k === 'lb' || k === 'y') && this.dock) {
+      sfx('move');
+      this.showKeyboard('k1-0');
+      return true;
     }
     return false;
   },
-  hints: () => [['rb', t('Résultats')], ['x', t('Effacer')], ['y', t('Espace')], ['a', t('Sélectionner')], ['b', t('Retour')]],
+  hints() {
+    return this.kbOpen
+      ? [['rb', t('Résultats')], ['x', t('Effacer')], ['y', t('Espace')], ['a', t('Sélectionner')], ['b', t('Retour')]]
+      : [['lb', t('Clavier')], ['a', t('Ouvrir')], ['b', t('Clavier')]];
+  },
 });

@@ -612,6 +612,9 @@ h1.game-logo { font-size: clamp(32px, 4vw, 64px); margin: 0; font-weight: 800; l
 #page-search .results { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; scroll-padding: 20px 0; }
 #page-search .row-title { margin-top: 10px; }
 .dock { padding: 14px var(--gutter) 12px; background: linear-gradient(0deg, rgba(8, 10, 14, 0.96) 70%, transparent); }
+#page-search.kb-hidden .dock { display: none; }
+#page-search.kb-hidden .search-field { cursor: pointer; }
+#page-search.kb-hidden .search-field .caret { display: none; }
 
 /* ---------- Clavier virtuel ---------- */
 .kb { display: grid; gap: 8px; max-width: 980px; margin: 0 auto; }

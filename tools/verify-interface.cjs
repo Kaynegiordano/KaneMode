@@ -345,6 +345,14 @@ const server=http.createServer(async(req,res)=>{
       navigation.press('left');
     });
     assert.equal(await page.evaluate(()=>!!navigation.focused?.closest('#page-search .kb') && navigation.focused.dataset.key==='k0-9'),true);
+    await page.locator('#page-search .dock [data-key="ok"]').click();
+    assert.equal(await page.evaluate(()=>!!navigation.focused?.closest('#page-search .results') && document.querySelector('#page-search').classList.contains('kb-hidden') && document.querySelector('#page-search .dock').inert && getComputedStyle(document.querySelector('#page-search .dock')).display==='none'),true);
+    await page.evaluate(()=>{navigation.press('b');});
+    assert.equal(await page.evaluate(()=>!!navigation.focused?.closest('#page-search .kb') && !document.querySelector('#page-search').classList.contains('kb-hidden') && !document.querySelector('#page-search .dock').inert),true);
+    await page.evaluate(()=>{navigation.press('rb');});
+    assert.equal(await page.evaluate(()=>!!navigation.focused?.closest('#page-search .results') && document.querySelector('#page-search').classList.contains('kb-hidden')),true);
+    await page.locator('#page-search .search-field').click();
+    assert.equal(await page.evaluate(()=>!!navigation.focused?.closest('#page-search .kb') && !document.querySelector('#page-search').classList.contains('kb-hidden')),true);
     await page.evaluate(()=>{navigation.press('rb');});
     assert.equal(await page.evaluate(()=>!!navigation.focused?.closest('#page-search .results')),true);
     await page.evaluate(()=>{
@@ -355,7 +363,7 @@ const server=http.createServer(async(req,res)=>{
       window.sendNative({type:'system-osk',open:false});
     });
     assert.equal(await page.evaluate(()=>window._oskBlocked),true);
-    check('Clavier virtuel : navigation strictement confinée aux touches avec bouclage et pause pendant le clavier système');
+    check('Clavier virtuel : confinement, masquage sur Résultats, réouverture (B / champ) et pause clavier système');
     await page.evaluate(()=>navigation.go('home'));await settled();assert.equal(await page.locator('#page-home [data-id="epic:fixture"]').count(),0);
     await page.evaluate(()=>navigation.go('library',{tab:'removed'}));await settled();
     assert.equal(await page.locator('#page-library [data-key="epic:fixture"]').count(),1);
