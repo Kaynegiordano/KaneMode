@@ -5,6 +5,7 @@
     <Compile Include="../../native/KaneMode.App/HidGamepads.cs" Link="HidGamepads.cs" />
     <Compile Include="../../native/KaneMode.App/HidHideControl.cs" Link="HidHideControl.cs" />
     <Compile Include="../../native/KaneMode.App/PadShortcuts.cs" Link="PadShortcuts.cs" />
+    <Compile Include="../../native/KaneMode.App/PadProfiles.cs" Link="PadProfiles.cs" />
     <Compile Include="../../native/KaneMode.App/LaunchBlockerWatcher.cs" Link="LaunchBlockerWatcher.cs" />
   </ItemGroup>
 </Project>

@@ -53,7 +53,7 @@ export const settings = Object.assign({
   btnCC: 'taskview', btnAC: 'gamebar', btnACHold: 'home', blockAsusPrompt: true,
   // Game Bar et multitâche sur les manettes non-Xbox (PS / Home, Mute / Capture, Select + LB / RB)
   padGuideShortcuts: true, padGuideShort: 'gamebar', padGuideLong: 'taskview', padExtraAction: 'taskview', padTouchpadExtra: false, padComboShortcuts: true,
-  homePins: [], homeResume: true, bigArtMode: true, screensaverStyle: 'art', homeDensity: 'comfortable', soundTheme: 'round', soundVolume: 100, soundMoves: true,
+  homePins: [], homeResume: true, bigArtMode: true, screensaverStyle: 'art', homeDensity: 'comfortable', soundTheme: 'round', soundVolume: 100, soundMoves: true, gameMusic: true, gameMusicVolume: 35,
   motionStyle: 'normal', displayMode: 'manual', displayBindings: {}, displayProfiles: {}, immersive: false, immersiveDelay: 6, preventIdleLock: true,
 }, store.get('settings', {}));
 // 3.9.0 : silence de l'interface au premier lancement après mise à jour ; démarrage indépendant.

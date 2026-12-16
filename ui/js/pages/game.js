@@ -6,6 +6,8 @@ import { definePage, nav, go, back, openLayer, closeLayer, topLayer, currentPage
 import { art, badges } from '../cards.js';
 import { dialog, confirmDialog, openKeyboard } from '../widgets.js';
 import { installEmulator, extractGame } from './emulation.js';
+import { pickFile } from './add.js';
+import { playGameMusic, stopGameMusic, toggleMuteGameMusic, isGameMusicMuted } from '../game-music.js';
 
 // ---------- Fond d'écran dynamique ----------
 const layers = $$('.bg-layer');
@@ -64,7 +66,7 @@ export function prepareWallpaper(g) {
 // « Jouer » devient « Reprendre » et un bouton permet de l'arrêter
 export const running = new Set();
 const tracked = g => native.available && g.installed && !g.demo && !g.streamHost && g.type !== 'app';
-const gameRef = g => ({ id: g.id, steamAppId: g.steamAppId || 0, dir: g.trackDir || null, directPads: !!g.directPads, padMode: g.padMode || 'auto' });
+const gameRef = g => ({ id: g.id, steamAppId: g.steamAppId || 0, dir: g.trackDir || null, directPads: !!g.directPads, padMode: g.padMode || 'auto', padProfile: g.padProfile || null });
 function setRunning(id, on) {
   if (running.has(id) === !!on) return;
   on ? running.add(id) : running.delete(id);
@@ -207,11 +209,12 @@ export async function launch(g, opts = {}) {
     },
   });
   launching = { g, layer };
+  stopGameMusic({ immediate: true });
   let waitForGame = false;
   try {
     const fgMsg = g.streamHost || g.source === 'kaneplay'
       ? { id: g.id, window: KANEPLAY_WINDOW }
-      : { id: g.id, directPads: !!g.directPads, padMode: g.padMode || 'auto' };
+      : { id: g.id, directPads: !!g.directPads, padMode: g.padMode || 'auto', padProfile: g.padProfile || null };
     native.send('foreground', fgMsg); // relevé des fenêtres avant le lancement, puis passage de la main
     let r = await api.post('/api/launch', { id: g.id, fresh: !!opts.fresh, emuOnly: !!opts.emuOnly, stream: !!opts.stream });
     // Premier jeu d'une console : son émulateur s'installe ici, puis le jeu démarre
@@ -373,6 +376,8 @@ async function options(g) {
       ...(!g.demo && g.type === 'game' && g.installed && !g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Mise à l’échelle (OptiScaler)…'), value: 'upscaler', icon: 'i-bolt' }] : []),
       ...(!g.demo && !g.streamHost && g.source !== 'kaneplay' ? [{ label: t('HDR du jeu…'), value: 'hdr', icon: 'i-hdr' }] : []),
       ...(!g.demo ? [{ label: t('Visuels (SteamGridDB, image perso)…'), value: 'art', icon: 'i-image' }] : []),
+      ...(!g.demo ? [{ label: t('Musique de la fiche…'), value: 'music', icon: 'i-music' }] : []),
+      ...(!g.demo && g.installed && g.installDir && !g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Déplacer vers un autre disque…'), value: 'move-storage', icon: 'i-drive' }] : []),
       ...(steamInstalled ? [{ label: t('Désinstaller (via Steam)'), value: 'uninstall', icon: 'i-trash' }] : []),
       { label: g.type === 'app' ? t('Classer comme jeu') : t('Classer comme application'), value: 'type', icon: 'i-sort' },
       { label: g.hidden ? t('Réafficher dans la bibliothèque') : t('Masquer de la bibliothèque'), value: 'hide', icon: 'i-eye-off' },
@@ -389,6 +394,8 @@ async function options(g) {
   if (choice === 'upscaler') gameUpscalerDialog(g);
   if (choice === 'hdr') gameHdrDialog(g);
   if (choice === 'art') go('artpicker', { id: g.id });
+  if (choice === 'music') gameMusicDialog(g);
+  if (choice === 'move-storage') moveGameStorageDialog(g);
   if (choice === 'uninstall' && (await confirmDialog(t('Désinstaller {name} ?', { name: g.name }), t('Steam va s’ouvrir pour confirmer la désinstallation.'), t('Continuer'), true))) {
     openThing(g, 'uninstall', t('Ouverture de Steam…'));
   }
@@ -538,33 +545,224 @@ async function paintPerfButton(btn, g) {
   } catch { /* hôte indisponible */ }
 }
 
+const PAD_PRESET_NAMES = {
+  default: () => t('Par défaut'),
+  nintendo: () => t('Style Nintendo (A↔B, X↔Y)'),
+  bumper_jump: () => t('Saut sur gâchette (LB↔A, RB↔B)'),
+  southpaw: () => t('Sticks inversés (Gaucher)'),
+  swap_triggers: () => t('Échanger gâchettes (LT↔LB, RT↔RB)'),
+  custom: () => t('Personnalisé'),
+};
+const GYRO_MODE_NAMES = {
+  off: () => t('Désactivé'),
+  lt: () => t('En visant (LT maintenu)'),
+  always: () => t('Toujours actif'),
+  lb: () => t('Bouton LB maintenu'),
+  toggle_rs: () => t('Basculer avec clic droit (R3)'),
+};
+const REMAP_BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'LS', 'RS', 'BACK', 'START', 'UP', 'DOWN', 'LEFT', 'RIGHT'];
+
 function padModeLabel(g) {
   const mode = g.padMode || 'auto';
-  if (mode === 'direct') return t('Manettes directes');
-  if (mode === 'xbox') return t('Manette Xbox virtuelle');
-  return g.autoDirectPads ? t('Automatique (manettes directes)') : t('Automatique');
+  const base = mode === 'direct' ? t('Manettes directes')
+    : mode === 'xbox' ? t('Manette Xbox virtuelle')
+      : g.autoDirectPads ? t('Automatique (directes)') : t('Automatique');
+  const p = g.padProfile;
+  if (!p) return base;
+  const extras = [];
+  if ((p.preset && p.preset !== 'default') || (p.map && Object.keys(p.map).length) || p.swapSticks || p.invertRightY) extras.push(t('Remappé'));
+  if (p.gyroMode && p.gyroMode !== 'off') extras.push(t('Gyro'));
+  return extras.length ? `${base} · ${extras.join(' + ')}` : base;
+}
+
+async function savePadProfile(g, nextProfile) {
+  const clean = nextProfile && (
+    (nextProfile.preset && nextProfile.preset !== 'default') ||
+    (nextProfile.map && Object.keys(nextProfile.map).length > 0) ||
+    nextProfile.swapSticks ||
+    nextProfile.invertRightY ||
+    (nextProfile.gyroMode && nextProfile.gyroMode !== 'off')
+  ) ? nextProfile : null;
+  await api.post('/api/override', { id: g.id, padProfile: clean });
+  g.padProfile = clean;
+  native.send('game-pad-profile', { id: g.id, padProfile: clean });
+  await lib.load();
+  refresh();
 }
 
 async function gamePadDialog(g) {
   const cur = g.padMode || 'auto';
+  const prof = {
+    preset: 'default', swapSticks: false, invertRightY: false,
+    gyroMode: 'off', gyroSensitivity: 1.0, gyroInvertX: false, gyroInvertY: false, gyroDeadzone: 1.2,
+    ...(g.padProfile || {}),
+    map: { ...((g.padProfile && g.padProfile.map) || {}) },
+  };
   const mark = on => (on ? ' ✓' : '');
-  const autoDesc = g.autoDirectPads ? t('Automatique (manettes directes · anti-triche détecté)') : t('Automatique (selon vos réglages généraux)');
-  const pick = await dialog({
-    title: t('Manette du jeu'),
-    text: t('Le mode « Manettes directes » coupe la manette Xbox virtuelle et lève HidHide pendant {name}, en remettant votre vraie manette en Joueur 1 (recommandé pour les jeux à anti-triche comme Infinity Nikki).', { name: esc(g.name) }),
+  const mapCount = Object.keys(prof.map).length;
+  const presetLabel = (PAD_PRESET_NAMES[prof.preset] || PAD_PRESET_NAMES.default)() + (mapCount ? ` (+${mapCount})` : '');
+  const gyroLabel = (GYRO_MODE_NAMES[prof.gyroMode] || GYRO_MODE_NAMES.off)() + (prof.gyroMode !== 'off' ? ` · ${prof.gyroSensitivity}×` : '');
+  const modeLabel = cur === 'direct' ? t('Manettes directes') : cur === 'xbox' ? t('Manette Xbox virtuelle') : (g.autoDirectPads ? t('Automatique (manettes directes)') : t('Automatique'));
+
+  const choice = await dialog({
+    title: t('Manette & Gyro · {name}', { name: g.name }),
+    text: t('Configurez le mode de manette, le remapping des boutons/sticks et le viseur gyroscopique (DualSense, DualShock 4, Switch Pro et capteur intégré ROG Ally) pour ce jeu.'),
     buttons: [
-      { label: autoDesc + mark(cur === 'auto'), value: 'auto', icon: 'i-gamepad' },
-      { label: t('Manettes directes (sans pilote virtuel)') + mark(cur === 'direct'), value: 'direct', icon: 'i-gamepad' },
-      { label: t('Manette Xbox virtuelle (ViGEm + HidHide)') + mark(cur === 'xbox'), value: 'xbox', icon: 'i-gamepad' },
+      { label: t('Mode de manette : {a}', { a: modeLabel }), value: 'mode', icon: 'i-gamepad' },
+      { label: t('Profil de boutons : {a}', { a: presetLabel }), value: 'preset', icon: 'i-sliders' },
+      { label: t('Personnaliser un bouton…') + (mapCount ? ` (${mapCount})` : ''), value: 'custom-btn', icon: 'i-edit' },
+      { label: t('Sticks : {a}', { a: [prof.swapSticks ? t('Inversés') : t('Normaux'), prof.invertRightY ? t('Axe Y droit inversé') : null].filter(Boolean).join(' · ') }), value: 'sticks', icon: 'i-gamepad' },
+      { label: t('Gyroscope (souris) : {a}', { a: gyroLabel }), value: 'gyro', icon: 'i-bolt' },
+      ...(g.padProfile ? [{ label: t('Réinitialiser le profil manette'), value: 'reset', icon: 'i-restart', danger: true }] : []),
       { label: t('Fermer'), value: null },
     ],
   });
-  if (!pick) return;
+  if (!choice) return;
+
   try {
-    await api.post('/api/override', { id: g.id, padMode: pick });
-    await lib.load();
-    refresh();
-    toast(t('Réglage enregistré pour {name}', { name: g.name }));
+    if (choice === 'mode') {
+      const autoDesc = g.autoDirectPads ? t('Automatique (manettes directes · anti-triche détecté)') : t('Automatique (selon vos réglages généraux)');
+      const pick = await dialog({
+        title: t('Mode de manette'),
+        text: t('Le mode « Manettes directes » coupe la manette Xbox virtuelle et lève HidHide pendant {name}, en remettant votre vraie manette en Joueur 1 (recommandé pour les jeux à anti-triche comme Infinity Nikki).', { name: esc(g.name) }),
+        buttons: [
+          { label: autoDesc + mark(cur === 'auto'), value: 'auto', icon: 'i-gamepad' },
+          { label: t('Manettes directes (sans pilote virtuel)') + mark(cur === 'direct'), value: 'direct', icon: 'i-gamepad' },
+          { label: t('Manette Xbox virtuelle (ViGEm + HidHide)') + mark(cur === 'xbox'), value: 'xbox', icon: 'i-gamepad' },
+          { label: t('Retour'), value: null },
+        ],
+      });
+      if (pick) {
+        await api.post('/api/override', { id: g.id, padMode: pick });
+        g.padMode = pick;
+        await lib.load();
+        refresh();
+        toast(t('Réglage enregistré pour {name}', { name: g.name }));
+      }
+      return gamePadDialog(g);
+    }
+
+    if (choice === 'preset') {
+      const pick = await dialog({
+        title: t('Profil de boutons'),
+        text: t('Appliqué automatiquement pendant {name} via la manette virtuelle.', { name: esc(g.name) }),
+        buttons: [
+          ...['default', 'nintendo', 'bumper_jump', 'southpaw', 'swap_triggers'].map(id => ({
+            label: PAD_PRESET_NAMES[id]() + mark(prof.preset === id),
+            value: id,
+            icon: 'i-sliders',
+          })),
+          { label: t('Retour'), value: null },
+        ],
+      });
+      if (pick) {
+        prof.preset = pick;
+        await savePadProfile(g, prof);
+        toast(t('Profil de boutons enregistré'));
+      }
+      return gamePadDialog(g);
+    }
+
+    if (choice === 'custom-btn') {
+      const src = await dialog({
+        title: t('Quel bouton remapper ?'),
+        text: mapCount ? t('Remappings actifs : {list}', { list: Object.entries(prof.map).map(([k, v]) => `${k} → ${v}`).join(', ') }) : t('Choisissez le bouton physique à réaffecter pendant ce jeu.'),
+        buttons: [
+          ...REMAP_BUTTONS.map(b => ({ label: prof.map[b] ? `${b} → ${prof.map[b]}` : b, value: b })),
+          ...(mapCount ? [{ label: t('Effacer tous les remappings personnalisés'), value: '__clear', danger: true }] : []),
+          { label: t('Retour'), value: null },
+        ],
+      });
+      if (src === '__clear') {
+        prof.map = {};
+        await savePadProfile(g, prof);
+        toast(t('Remappings personnalisés effacés'));
+      } else if (src) {
+        const dst = await dialog({
+          title: t('Réaffecter {btn} vers…', { btn: src }),
+          buttons: [
+            { label: t('Normal ({btn})', { btn: src }) + mark(!prof.map[src]), value: '__same' },
+            ...REMAP_BUTTONS.filter(b => b !== src).map(b => ({ label: b + mark(prof.map[src] === b), value: b })),
+            { label: t('Retour'), value: null },
+          ],
+        });
+        if (dst === '__same') delete prof.map[src];
+        else if (dst) prof.map[src] = dst;
+        if (dst) {
+          await savePadProfile(g, prof);
+          toast(dst === '__same' ? t('{btn} rétabli', { btn: src }) : t('{a} → {b} enregistré', { a: src, b: dst }));
+        }
+      }
+      return gamePadDialog(g);
+    }
+
+    if (choice === 'sticks') {
+      const pick = await dialog({
+        title: t('Options des sticks'),
+        buttons: [
+          { label: (prof.swapSticks ? t('Désactiver') : t('Activer')) + ' · ' + t('Échanger stick gauche et stick droit'), value: 'swap' },
+          { label: (prof.invertRightY ? t('Désactiver') : t('Activer')) + ' · ' + t('Inverser l’axe Y du stick droit'), value: 'invY' },
+          { label: t('Retour'), value: null },
+        ],
+      });
+      if (pick === 'swap') prof.swapSticks = !prof.swapSticks;
+      if (pick === 'invY') prof.invertRightY = !prof.invertRightY;
+      if (pick) {
+        await savePadProfile(g, prof);
+        toast(t('Réglage des sticks enregistré'));
+      }
+      return gamePadDialog(g);
+    }
+
+    if (choice === 'gyro') {
+      const pick = await dialog({
+        title: t('Gyroscope (viseur souris)'),
+        text: t('Transforme les mouvements de la manette (DualSense, DualShock 4, Switch Pro) ou de la console (ROG Ally / Ally X) en visée souris fluide en jeu.'),
+        buttons: [
+          ...['off', 'lt', 'always', 'lb', 'toggle_rs'].map(m => ({
+            label: GYRO_MODE_NAMES[m]() + mark(prof.gyroMode === m),
+            value: 'm:' + m,
+            icon: 'i-bolt',
+          })),
+          { label: t('Sensibilité : {s}×', { s: prof.gyroSensitivity }), value: 'sens', icon: 'i-sliders' },
+          { label: t('Inverser l’axe horizontal (X)') + mark(prof.gyroInvertX), value: 'invX' },
+          { label: t('Inverser l’axe vertical (Y)') + mark(prof.gyroInvertY), value: 'invY' },
+          { label: t('Retour'), value: null },
+        ],
+      });
+      if (!pick) return gamePadDialog(g);
+      if (pick.startsWith('m:')) {
+        prof.gyroMode = pick.slice(2);
+        await savePadProfile(g, prof);
+        toast(t('Gyroscope : {m}', { m: GYRO_MODE_NAMES[prof.gyroMode]() }));
+      } else if (pick === 'sens') {
+        const sp = await dialog({
+          title: t('Sensibilité du gyroscope'),
+          buttons: [
+            ...[0.5, 0.75, 1.0, 1.4, 2.0, 2.8].map(s => ({ label: `${s}×` + mark(Math.abs(prof.gyroSensitivity - s) < 0.05), value: String(s) })),
+            { label: t('Retour'), value: null },
+          ],
+        });
+        if (sp) {
+          prof.gyroSensitivity = +sp;
+          if (prof.gyroMode === 'off') prof.gyroMode = 'lt';
+          await savePadProfile(g, prof);
+          toast(t('Sensibilité du gyroscope : {s}×', { s: sp }));
+        }
+      } else if (pick === 'invX') {
+        prof.gyroInvertX = !prof.gyroInvertX;
+        await savePadProfile(g, prof);
+      } else if (pick === 'invY') {
+        prof.gyroInvertY = !prof.gyroInvertY;
+        await savePadProfile(g, prof);
+      }
+      return gamePadDialog(g);
+    }
+
+    if (choice === 'reset') {
+      await savePadProfile(g, null);
+      toast(t('Profil manette réinitialisé'));
+    }
   } catch (e) { toast(e.message, { error: true }); }
 }
 
@@ -722,6 +920,88 @@ async function gameHdrDialog(g) {
   } catch (e) { toast(e.message, { error: true }); }
 }
 
+export async function moveGameStorageDialog(g, onStarted = null) {
+  const drives = await api.get('/api/storage').catch(() => []);
+  const srcDrive = g.installDir ? String(g.installDir).slice(0, 2).toUpperCase() : null;
+  const others = (Array.isArray(drives) ? drives : []).filter(d => d.letter && d.letter.toUpperCase() !== srcDrive);
+  if (!others.length) {
+    toast(t('Un seul disque est disponible sur ce PC'), { error: true });
+    return false;
+  }
+  const size = Number(g.sizeOnDisk || g.size) || 0;
+  const need = size + 512 * 1024 * 1024;
+  const pick = await dialog({
+    title: t('Déplacer « {name} »', { name: g.name }),
+    text: t('Disque actuel : <b>{src}</b>{sz}. KaneMode copie d’abord tous les fichiers, vérifie la taille exacte, puis met à jour le lien (natif pour Steam, jonction NTFS transparente pour les autres boutiques) avant de libérer l’espace.', { src: esc(srcDrive || '?'), sz: size ? ` (${fmt.size(size)})` : '' }),
+    buttons: [
+      ...others.map(d => ({
+        label: t('Vers le disque {letter} · {free} libres{warn}', { letter: d.letter, free: fmt.gb(d.free), warn: d.free < need ? t(' (espace insuffisant)') : '' }),
+        value: d.letter,
+        icon: 'i-drive',
+        primary: d.free >= need,
+      })),
+      { label: t('Annuler'), value: null },
+    ],
+  });
+  if (!pick) return false;
+  const target = others.find(d => d.letter === pick);
+  if (target && target.free < need) {
+    toast(t('Espace insuffisant sur le disque {letter}', { letter: pick }), { error: true });
+    return false;
+  }
+  try {
+    const r = await api.post('/api/storage/move', { id: g.id, targetDrive: pick });
+    toast(t('Déplacement de {name} vers {letter} lancé · suivi dans Paramètres → Stockage', { name: g.name, letter: pick }), { notify: true });
+    if (onStarted) onStarted(r.job);
+    return true;
+  } catch (e) {
+    toast(e.message, { error: true });
+    return false;
+  }
+}
+
+async function gameMusicDialog(g) {
+  const info = await api.get(`/api/game-music?id=${encodeURIComponent(g.id)}`).catch(() => ({ available: false }));
+  const status = info.available
+    ? (info.source === 'custom' ? t('Piste personnalisée : {name}', { name: info.name }) : t('Bande-son détectée : {name}', { name: info.name }))
+    : t('Aucune musique définie pour ce jeu (vous pouvez choisir un fichier .mp3, .wav, .ogg, .m4a ou .flac).');
+  const choice = await dialog({
+    title: t('Musique · {name}', { name: g.name }),
+    text: esc(status),
+    buttons: [
+      { label: t('Choisir un fichier audio sur le disque…'), value: 'pick', icon: 'i-music', primary: true },
+      ...(info.available ? [{ label: isGameMusicMuted() ? t('Rétablir le son sur la fiche') : t('Couper le son sur la fiche'), value: 'mute', icon: 'i-volume' }] : []),
+      ...(info.customPath ? [{ label: t('Retirer la piste personnalisée'), value: 'clear', icon: 'i-trash', danger: true }] : []),
+      { label: t('Fermer'), value: null },
+    ],
+  });
+  if (!choice) return;
+  if (choice === 'mute') {
+    const m = toggleMuteGameMusic();
+    const btn = $('#page-game [data-key="music-mute"]');
+    if (btn) btn.classList.toggle('on', !m);
+    toast(m ? t('Musique de fiche coupée') : t('Musique de fiche rétablie'));
+    return;
+  }
+  if (choice === 'clear') {
+    await api.post('/api/game-music', { id: g.id, path: null });
+    await playGameMusic(g.id);
+    toast(t('Piste personnalisée retirée'));
+    refresh();
+    return;
+  }
+  if (choice === 'pick') {
+    const file = await pickFile('audio', t('Choisir une musique pour {name}', { name: g.name }));
+    if (!file) return;
+    try {
+      await api.post('/api/game-music', { id: g.id, path: file });
+      await playGameMusic(g.id);
+      toast(t('Musique enregistrée pour {name}', { name: g.name }));
+      refresh();
+    } catch (e) { toast(e.message, { error: true }); }
+  }
+}
+
 export async function deleteCustom(g) {
   if (!(await confirmDialog(t('Supprimer « {name} » ?', { name: g.name }), t('L’entrée est retirée de la bibliothèque. Le programme lui-même n’est pas désinstallé.'), t('Supprimer'), true))) return false;
   await api.del('/api/custom?id=' + encodeURIComponent(g.id));
@@ -780,6 +1060,16 @@ definePage('game', {
     const more = el('div', 'btn-icon', icon('i-gear'));
     more.title = t('Propriétés');
     nav(more, () => options(g), 'more');
+    const musicBtn = !g.demo ? el('div', 'btn-icon' + (!isGameMusicMuted() ? ' on' : ''), icon('i-music')) : null;
+    if (musicBtn) {
+      musicBtn.hidden = true;
+      musicBtn.title = t('Musique de la fiche');
+      nav(musicBtn, () => {
+        const m = toggleMuteGameMusic();
+        musicBtn.classList.toggle('on', !m);
+        toast(m ? t('Musique coupée') : t('Musique rétablie'));
+      }, 'music-mute');
+    }
     // Mode de performance par jeu placé directement sur la fiche, juste après l'engrenage des paramètres
     const perfBtn = !g.demo && g.type === 'game'
       ? el('div', 'btn-perf', `${icon('i-bolt')}<span class="btn-perf-txt"><small>${esc(t('Mode performance'))}</small><b>${esc(t('Mode en cours'))}</b></span>`)
@@ -802,6 +1092,7 @@ definePage('game', {
       padStat +
       stat(t('Boutique'), `<span class="pill src" style="--src:${src.color}">${esc(src.label)}${g.shortcut ? t(' · non-Steam') : ''}</span>`));
     bar.append(...[play, stop, fav, more, perfBtn, stats].filter(Boolean));
+    if (musicBtn) stats.before(musicBtn);
     if (isRunning) stats.insertAdjacentHTML('afterbegin', stat(t('État'), t('<span class="now-playing">En cours</span>')));
 
     // Barre d'onglets façon SteamOS (LB / RB) : Aperçu affiche tout par défaut ; les onglets filtrent
@@ -915,7 +1206,17 @@ definePage('game', {
     if (g.romPath) slots.links.append(el('div', 'empty', `ROM : ${esc(g.romPath)}`));
     paintTabs();
     setBackground(heroUrl(g));
+    if (!g.demo) {
+      playGameMusic(g.id).then(info => {
+        if (musicBtn && musicBtn.isConnected && this.g === g) {
+          musicBtn.hidden = !(info && info.available);
+        }
+      }).catch(() => {});
+    } else {
+      stopGameMusic();
+    }
   },
+  leave() { stopGameMusic(); },
   hints() {
     const tabs = this.tabsList && this.tabsList.length > 1 ? [[['lb', 'rb'], t('<span class="label-long">Onglets</span>')]] : [];
     return [...tabs, ['x', t('Favori')], ['a', t('Sélectionner')], ['b', t('Retour')]];

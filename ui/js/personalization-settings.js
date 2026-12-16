@@ -4,6 +4,7 @@ import { $, el, esc, icon, settings, saveSettings, effectiveSettings, setAppeara
 import { nav, openLayer, closeLayer, refresh } from './nav.js';
 import { dialog, segmented, switchRow, openKeyboard } from './widgets.js';
 import { AMBIENCES, DISPLAY_PROFILES, normalizePins, activeDisplayProfile } from './personalization.js';
+import { syncGameMusicSettings } from './game-music.js';
 
 export const ambienceNames = { calm: t('Sobre'), retro: t('Console rétro'), night: t('Nuit') };
 const ambienceDescs = {
@@ -158,6 +159,9 @@ export async function renderPersonalization(s, { h2, infoRow, actionRow, rerende
     infoRow(s, t('Volume de l’interface'), t('Ne modifie pas le volume de Windows ni celui des jeux'), segmented([0, 25, 50, 75, 100].map(value => ({ value, label: value + ' %' })), settings.soundVolume, value => { settings.soundVolume = +value; saveSettings(); }, 'sound-volume'));
     toggle('soundMoves', t('Sons de déplacement'), t('Vous pouvez garder uniquement les validations et notifications'));
     actionRow(s, 'i-volume', t('Écouter les sons'), t('Déplacement, validation, retour et notification au volume choisi'), () => previewSounds(), 'sound-preview');
+    h2(s, 'i-music', t('Musique des fiches de jeu'));
+    s.append(switchRow({ key: 'gameMusic', title: t('Jouer la musique sur la fiche d’un jeu'), desc: t('Piste perso ou bande-son locale du jeu, avec fondu doux à l’ouverture et arrêt au lancement'), on: settings.gameMusic !== false, onToggle: value => { settings.gameMusic = value; saveSettings(); syncGameMusicSettings(); } }));
+    infoRow(s, t('Volume de la musique'), t('Indépendant du volume des jeux'), segmented([15, 35, 55, 80].map(value => ({ value, label: value + ' %' })), settings.gameMusicVolume ?? 35, value => { settings.gameMusicVolume = +value; saveSettings(); syncGameMusicSettings(); }, 'game-music-volume'));
   }
 
   if (parts.includes('immersive')) {

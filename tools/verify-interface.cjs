@@ -51,6 +51,10 @@ const server=http.createServer(async(req,res)=>{
     if(p==='/api/emulation') return json({romRoots:[],emulators:[],systems:[]});
     if(p==='/api/status') return json({version:libraryVersion,entries:games.length});
     if(p==='/api/deals') return json({items:[]});
+    if(p==='/api/storage') return json([]);
+    if(p==='/api/storage/move') return json({phase:'idle'});
+    if(p==='/api/game-music') return json({available:false});
+    if(p==='/api/cloud-console') return json({items:[]});
     if(p==='/api/sys') return json(sysState);
     if(p==='/api/net') return json({type:'ethernet',online:true});
     return json({});

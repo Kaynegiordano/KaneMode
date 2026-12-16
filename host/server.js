@@ -44,6 +44,9 @@ const upscalersLib = require('./lib/upscalers');
 const gamePerfGuardLib = require('./lib/game-perf-guard');
 const autoTdpLib = require('./lib/auto-tdp');
 const storeDiscoveryLib = require('./lib/store-discovery');
+const cloudConsoleLib = require('./lib/cloud-console');
+const gameMusicLib = require('./lib/game-music');
+const storageMoveLib = require('./lib/storage-move');
 
 const PORT = +process.env.PORT || 5173;
 const ROOT = path.join(__dirname, '..');
@@ -58,8 +61,9 @@ const FILES = {
 const ICONS = path.join(DATA, 'icons');
 const ARTCACHE = path.join(DATA, 'artcache');
 const ART = path.join(DATA, 'art');
+const MUSIC = path.join(DATA, 'music');
 const EDGE_PROFILE = path.join(DATA, 'edge-profile');
-for (const d of [DATA, ICONS, ARTCACHE, ART]) fs.mkdirSync(d, { recursive: true });
+for (const d of [DATA, ICONS, ARTCACHE, ART, MUSIC]) fs.mkdirSync(d, { recursive: true });
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -317,6 +321,39 @@ function hasKernelAntiCheatDir(dir) {
   directPadDirCache.set(d, found);
   return found;
 }
+const PAD_PROFILE_PRESETS = new Set(['default', 'nintendo', 'bumper_jump', 'southpaw', 'swap_triggers', 'custom']);
+const PAD_PROFILE_GYRO = new Set(['off', 'lt', 'lb', 'always', 'toggle_rs']);
+const PAD_PROFILE_BUTTONS = new Set(['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'LS', 'RS', 'BACK', 'START', 'UP', 'DOWN', 'LEFT', 'RIGHT']);
+
+function sanitizePadProfile(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const preset = PAD_PROFILE_PRESETS.has(raw.preset) ? raw.preset : 'default';
+  const gyroMode = PAD_PROFILE_GYRO.has(raw.gyroMode) ? raw.gyroMode : 'off';
+  const gyroSensitivity = Number.isFinite(+raw.gyroSensitivity) ? Math.round(Math.min(4, Math.max(0.2, +raw.gyroSensitivity)) * 100) / 100 : 1;
+  const gyroDeadzone = Number.isFinite(+raw.gyroDeadzone) ? Math.round(Math.min(10, Math.max(0, +raw.gyroDeadzone)) * 100) / 100 : 1.2;
+  const map = {};
+  if (raw.map && typeof raw.map === 'object') {
+    for (const [k, v] of Object.entries(raw.map)) {
+      const ks = String(k).toUpperCase(), vs = String(v || '').toUpperCase();
+      if (PAD_PROFILE_BUTTONS.has(ks) && PAD_PROFILE_BUTTONS.has(vs) && ks !== vs) map[ks] = vs;
+    }
+  }
+  const hasMap = Object.keys(map).length > 0;
+  const prof = {
+    preset,
+    ...(hasMap ? { map } : {}),
+    swapSticks: !!raw.swapSticks,
+    invertRightY: !!raw.invertRightY,
+    gyroMode,
+    gyroSensitivity,
+    gyroInvertX: !!raw.gyroInvertX,
+    gyroInvertY: !!raw.gyroInvertY,
+    gyroDeadzone,
+  };
+  const active = preset !== 'default' || hasMap || prof.swapSticks || prof.invertRightY || gyroMode !== 'off';
+  return active ? prof : null;
+}
+
 function autoDirectPads(g, steamId) {
   if (!g || g.demo || g.source === 'rom' || g.source === 'kaneplay' || g.streamHost) return false;
   if (steamId && DIRECT_PAD_STEAM_IDS.has(Number(steamId))) return true;
@@ -333,6 +370,7 @@ function publicEntry(g, st, cfg) {
   const artOv = st.artOverrides[g.id] || {};
   const steamId = g.steamAppId || m.steamId;
   const padMode = ov.padMode === 'xbox' || ov.padMode === 'direct' ? ov.padMode : 'auto';
+  const padProfile = sanitizePadProfile(ov.padProfile);
   const autoDirect = autoDirectPads(g, steamId);
   const directPads = padMode === 'direct' || (padMode === 'auto' && autoDirect);
   const sgdbOn = !!cfg.sgdbAuto;
@@ -351,7 +389,7 @@ function publicEntry(g, st, cfg) {
     lastPlayed: Math.max(g.lastPlayed || 0, played.last || 0), playCount: played.count || 0,
     playtime: (g.playtime || 0) + Math.round(played.minutes || 0),
     sizeOnDisk: g.sizeOnDisk || 0, installDir: str(g.installDir), steamAppId: g.steamAppId || null, trackDir: trackDir(g),
-    padMode, autoDirectPads: autoDirect, directPads,
+    padMode, padProfile, autoDirectPads: autoDirect, directPads,
     streamHost: g.streamHost || null, resumeOnly: !!g.resumeOnly, system: g.system || null, systemName: g.systemName || null, region: g.region || null,
     emulator: g.emulator || null, emulatorId: g.emulatorId || null, core: g.core || null, romPath: g.romPath || null, installEmu: g.installEmu || null, native: !!g.native, archive: g.archive || null, added: g.added || 0,
     launch: g.launch && str(g.launch.target) ? { kind: g.launch.kind, target: g.launch.target, args: str(g.launch.args) || '' } : null,
@@ -1998,6 +2036,11 @@ const routes = {
       if (b.padMode === 'xbox' || b.padMode === 'direct') o.padMode = b.padMode;
       else delete o.padMode;
     }
+    if ('padProfile' in b) {
+      const clean = sanitizePadProfile(b.padProfile);
+      if (clean) o.padProfile = clean;
+      else delete o.padProfile;
+    }
     writeJson(FILES.state, st);
     json(res, 200, { ok: true });
   },
@@ -2380,6 +2423,22 @@ const routes = {
     const target = dealsLib.target(item, installed);
     if (!target) return json(res, 404, { error: 'Offre introuvable : la liste a peut-être changé' });
     json(res, 200, { ...(await run({ kind: 'uri', target })), app: /^(steam|com\.epicgames)/.test(target) });
+  },
+  // Clients de streaming consoles (PS5 Chiaki-ng / PXPlay, Xbox Remote Play / Better xCloud) et Cloud Gaming
+  'GET /api/cloud-console': (req, res) => {
+    const games = allEntries(false).games;
+    json(res, 200, cloudConsoleLib.detectServices({ libraryGames: games }));
+  },
+  'POST /api/cloud-console/open-url': async (req, res) => {
+    const b = await readBody(req);
+    const allowed = new Set([
+      'https://github.com/streetpea/chiaki-ng/releases',
+      'https://streamingdv.com/pxplay',
+      'https://better-xcloud.github.io/',
+    ]);
+    const target = String(b.url || '');
+    if (!allowed.has(target)) return json(res, 400, { error: 'Adresse non autorisée' });
+    json(res, 200, await run({ kind: 'uri', target }));
   },
   // Connexion réseau (icône de la barre du haut) : filaire, Wi-Fi (avec le signal) ou aucune
   'GET /api/net': async (req, res) => {
@@ -2795,14 +2854,95 @@ const routes = {
     json(res, 200, { app: logs.appErrors(), engine: { at: engine.at, errors: engine.errors } });
   },
   'GET /api/storage': (req, res) => {
+    const drives = sys.storage();
     const games = allEntries(false).games.filter(g => g.installed !== false && g.sizeOnDisk > 0 && str(g.installDir));
-    json(res, 200, sys.storage().map(d => ({
+    json(res, 200, drives.map(d => ({
       ...d,
       games: games.filter(g => g.installDir.toUpperCase().startsWith(d.letter)).sort((a, b) => b.sizeOnDisk - a.sizeOnDisk)
-        .map(g => ({ id: g.id, name: g.name, size: g.sizeOnDisk })),
+        .map(g => {
+          const mv = storageMoveLib.inspectMovable(g, drives);
+          return { id: g.id, name: g.name, size: g.sizeOnDisk, source: g.source, installDir: g.installDir, movable: mv.movable };
+        }),
     })));
   },
+  'GET /api/storage/move': (req, res) => json(res, 200, storageMover.status()),
+  'POST /api/storage/move': async (req, res) => {
+    const b = await readBody(req);
+    const g = findEntry(String(b.id || ''));
+    if (!g) return json(res, 404, { error: 'Jeu inconnu' });
+    try {
+      const job = await storageMover.start(g, String(b.targetDrive || ''));
+      json(res, 200, { ok: true, job });
+    } catch (e) { json(res, 400, { error: e.message }); }
+  },
+  'POST /api/storage/move/cancel': (req, res) => json(res, 200, storageMover.cancel()),
+  // Musique d'ambiance sur la fiche de jeu (piste choisie sur le disque ou OST locale)
+  'GET /api/game-music': (req, res, q) => {
+    const id = String(q.get('id') || '');
+    const g = findEntry(id);
+    if (!g || g.demo) return json(res, 200, { available: false });
+    const ov = (state().overrides || {})[id] || {};
+    const resolved = gameMusicLib.resolveGameMusic(g, { overridePath: str(ov.music), musicDir: MUSIC });
+    if (!resolved) return json(res, 200, { available: false, customPath: null });
+    json(res, 200, {
+      available: true,
+      source: resolved.source,
+      name: resolved.name,
+      customPath: resolved.source === 'custom' ? resolved.file : null,
+      url: `/game-music/${encodeURIComponent(id)}?v=${fileRevision(resolved.file)}`,
+    });
+  },
+  'POST /api/game-music': async (req, res) => {
+    const b = await readBody(req);
+    const id = String(b.id || '');
+    if (!id) return json(res, 400, { error: 'Jeu inconnu' });
+    const st = state();
+    const o = st.overrides[id] = { ...(st.overrides[id] || {}) };
+    if (!b.path) {
+      delete o.music;
+    } else {
+      const file = String(b.path);
+      if (!gameMusicLib.isAudioFile(file)) return json(res, 400, { error: 'Fichier audio non reconnu (.mp3, .wav, .ogg, .m4a, .flac)' });
+      o.music = file;
+    }
+    writeJson(FILES.state, st);
+    const g = findEntry(id);
+    const resolved = g ? gameMusicLib.resolveGameMusic(g, { overridePath: str(o.music), musicDir: MUSIC }) : null;
+    json(res, 200, {
+      ok: true,
+      available: !!resolved,
+      source: resolved ? resolved.source : null,
+      name: resolved ? resolved.name : null,
+      customPath: str(o.music),
+      url: resolved ? `/game-music/${encodeURIComponent(id)}?v=${fileRevision(resolved.file)}` : null,
+    });
+  },
 };
+
+const storageMover = storageMoveLib.createMover({
+  getDrives: () => sys.storage(),
+  getSteamRoot: () => {
+    const ud = str(readJson(FILES.library, {}).steamUserdata);
+    return ud ? path.dirname(ud) : null;
+  },
+  isGameRunning: id => fpsScope.gameId === id && !fpsScope.front,
+  updateCustomPath: (id, oldDir, newDir) => {
+    const custom = readJson(FILES.custom, []);
+    const idx = custom.findIndex(c => c.id === id);
+    if (idx < 0 || !custom[idx].launch || !str(custom[idx].launch.target)) return false;
+    const oldTarget = path.resolve(custom[idx].launch.target);
+    const rel = path.relative(oldDir, oldTarget);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) return false;
+    custom[idx] = { ...custom[idx], installDir: newDir, launch: { ...custom[idx].launch, target: path.join(newDir, rel) } };
+    writeJson(FILES.custom, custom);
+    version++;
+    return true;
+  },
+  onComplete: () => {
+    version++;
+    runPs('scan.ps1', ['-DataDir', DATA]).then(() => { libLast = Date.now(); version++; }).catch(() => {});
+  },
+});
 
 http.createServer(async (req, res) => {
   try {
@@ -2835,6 +2975,15 @@ http.createServer(async (req, res) => {
       const v = str(config()[p === '/bootvideo' ? 'bootVideo' : 'bootSound']);
       if (!v || !isFile(v)) { res.writeHead(404); return res.end(); }
       return sendFile(res, v, req);
+    }
+    // Musique de la fiche de jeu (piste choisie ou bande-son locale détectée)
+    if (p.startsWith('/game-music/')) {
+      const id = decodeURIComponent(p.slice('/game-music/'.length));
+      const g = findEntry(id);
+      const ov = (state().overrides || {})[id] || {};
+      const resolved = g ? gameMusicLib.resolveGameMusic(g, { overridePath: str(ov.music), musicDir: MUSIC }) : null;
+      if (!resolved || !isFile(resolved.file)) { res.writeHead(404); return res.end(); }
+      return sendFile(res, resolved.file, req);
     }
     const file = path.join(UI, p === '/' ? 'index.html' : p);
     if (file !== path.join(UI, 'index.html') && !file.startsWith(UI + path.sep)) { res.writeHead(403); return res.end(); }

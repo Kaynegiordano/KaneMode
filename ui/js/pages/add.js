@@ -1,7 +1,7 @@
 // Ajout de jeux / applis hors boutiques : programmes installés, fichiers, liens web.
 // Pages : add (choix), programs (liste), browse (fichiers), details (formulaire).
 import { t, tn } from '../i18n.js';
-import { el, esc, icon, api, lib, store, toast, busy, fmt } from '../core.js';
+import { el, esc, icon, api, lib, store, toast, busy, fmt, native } from '../core.js';
 import { definePage, nav, go, back, focusIn, dropHistory, glyph } from '../nav.js';
 import { art } from '../cards.js';
 import { openKeyboard, dialog, segmented } from '../widgets.js';
@@ -23,13 +23,67 @@ export function pickFile(mode, title) {
 }
 function finishPick(path) { const r = pending; pending = null; if (r) r(path); }
 
-const CLOUD_GAMING = [
-  [t('Xbox Cloud Gaming'), 'https://www.xbox.com/play', 'xbox.com'],
-  ['GeForce NOW', 'https://play.geforcenow.com', 'geforcenow.com'],
-  ['Boosteroid Cloud', 'https://cloud.boosteroid.com', 'boosteroid.com'],
-  ['Amazon Luna', 'https://luna.amazon.fr', 'luna.amazon.fr'],
-  ['PlayStation Plus', 'https://www.playstation.com/fr-fr/ps-plus/', 'playstation.com'],
+const CLOUD_GAMING_FALLBACK = [
+  { id: 'chiaki', kind: 'console', name: 'Chiaki-ng (PS5 / PS4)', subtitle: 'PS5 / PS4 Remote Play', installed: false, exe: null, args: '', url: null, downloadUrl: 'https://github.com/streetpea/chiaki-ng/releases' },
+  { id: 'pxplay', kind: 'console', name: 'PXPlay (PS5 / PS4)', subtitle: 'PS5 / PS4 Remote Play', installed: false, exe: null, args: '', url: null, downloadUrl: 'https://streamingdv.com/pxplay' },
+  { id: 'better-xcloud', kind: 'cloud', name: 'Better xCloud (Xbox)', subtitle: 'Xbox Cloud & Remote Play', installed: false, exe: null, args: '', url: 'https://www.xbox.com/play', guideUrl: 'https://better-xcloud.github.io/' },
+  { id: 'xbox-remote', kind: 'console', name: 'Xbox Remote Play', subtitle: 'xbox.com/play/consoles', installed: false, exe: null, args: '', url: 'https://www.xbox.com/play/consoles', guideUrl: 'https://better-xcloud.github.io/' },
+  { id: 'geforce-now', kind: 'cloud', name: 'GeForce NOW', subtitle: 'geforcenow.com', installed: false, exe: null, args: '', url: 'https://play.geforcenow.com' },
+  { id: 'boosteroid', kind: 'cloud', name: 'Boosteroid Cloud', subtitle: 'boosteroid.com', installed: false, exe: null, args: '', url: 'https://cloud.boosteroid.com' },
+  { id: 'luna', kind: 'cloud', name: 'Amazon Luna', subtitle: 'luna.amazon.fr', installed: false, exe: null, args: '', url: 'https://luna.amazon.fr' },
+  { id: 'ps-plus', kind: 'cloud', name: 'PlayStation Plus', subtitle: 'playstation.com', installed: false, exe: null, args: '', url: 'https://www.playstation.com/fr-fr/ps-plus/' },
 ];
+
+async function pickCloudConsole(svc) {
+  if (svc.id === 'chiaki' || svc.id === 'pxplay') {
+    if (svc.installed && svc.exe) {
+      newDetails({ draft: { name: svc.name, target: svc.exe, args: svc.args || '', type: 'game' } });
+      return;
+    }
+    const choice = await dialog({
+      title: svc.name,
+      text: t('{name} n’a pas été détecté automatiquement sur ce PC. Vous pouvez sélectionner son exécutable s’il est dans un dossier perso, ou ouvrir la page officielle de téléchargement.', { name: esc(svc.name) }),
+      buttons: [
+        { label: t('Choisir l’exécutable sur le disque…'), value: 'browse', icon: 'i-folder', primary: true },
+        { label: t('Ouvrir la page officielle'), value: 'download', icon: 'i-open' },
+        { label: t('Fermer'), value: null },
+      ],
+    });
+    if (choice === 'browse') {
+      const p = await pickFile('exe', t('Choisir {name}', { name: svc.name }));
+      if (p) newDetails({ draft: { name: svc.name, target: p, args: svc.id === 'chiaki' ? '--fullscreen' : '', type: 'game' } });
+    } else if (choice === 'download' && svc.downloadUrl) {
+      native.send('foreground');
+      api.post('/api/cloud-console/open-url', { url: svc.downloadUrl }).then(() => toast(t('Ouverture de la page officielle…'))).catch(e => toast(e.message, { error: true }));
+    }
+    return;
+  }
+  if (svc.id === 'better-xcloud' || svc.id === 'xbox-remote') {
+    const buttons = [];
+    if (svc.exe && svc.args) {
+      buttons.push({ label: t('Ajouter en mode plein écran (fenêtre d’appli)'), value: 'app', icon: 'i-play', primary: true });
+    }
+    buttons.push({ label: t('Ajouter comme lien web ({url})', { url: svc.url }), value: 'web', icon: 'i-globe', primary: !(svc.exe && svc.args) });
+    if (svc.guideUrl) {
+      buttons.push({ label: t('Installer l’extension Better xCloud (site officiel)'), value: 'guide', icon: 'i-open' });
+    }
+    buttons.push({ label: t('Fermer'), value: null });
+    const choice = await dialog({
+      title: svc.name,
+      text: t('Ajoutez {name} à votre bibliothèque. Avec l’extension Better xCloud installée dans Edge ou Chrome, vous profitez du 1080p HQ, du contrôle manette amélioré et du Xbox Remote Play.', { name: esc(svc.name) }),
+      buttons,
+    });
+    if (choice === 'app') newDetails({ draft: { name: svc.name, target: svc.exe, args: svc.args, type: 'game' } });
+    else if (choice === 'web') newDetails({ draft: { name: svc.name, target: svc.url, args: '', type: 'game' } });
+    else if (choice === 'guide') {
+      native.send('foreground');
+      api.post('/api/cloud-console/open-url', { url: svc.guideUrl }).then(() => toast(t('Ouverture du guide Better xCloud…'))).catch(e => toast(e.message, { error: true }));
+    }
+    return;
+  }
+  const target = svc.installed && svc.exe ? svc.exe : svc.url;
+  newDetails({ draft: { name: svc.name, target, args: svc.args || '', type: 'game' } });
+}
 
 const WEB = [
   ['YouTube', 'https://www.youtube.com/tv'], [t('Netflix'), 'https://www.netflix.com'], [t('Twitch'), 'https://www.twitch.tv'],
@@ -57,15 +111,23 @@ definePage('add', {
     }, 'web');
     root.append(choices);
 
-    root.append(el('h2', 'row-title', t('Cloud Gaming & Consoles <small>ajout direct parmi vos jeux</small>')));
+    root.append(el('h2', 'row-title', t('Cloud Gaming & Consoles <small>PS5 (Chiaki / PXPlay), Better xCloud, GeForce NOW…</small>')));
     const crow = el('div', 'row');
-    for (const [name, url, host] of CLOUD_GAMING) {
-      const tile = el('div', 'card tile');
-      tile.append(art({ name, art: {} }, []));
-      tile.querySelector('.gen').insertAdjacentHTML('beforeend', `<small style="position:relative;opacity:.7">${esc(host)}</small>`);
-      crow.append(nav(tile, () => newDetails({ draft: { name, target: url, type: 'game' } }), 'cloud:' + name));
-    }
+    const paintCloudRow = items => {
+      crow.replaceChildren();
+      for (const svc of items) {
+        const tile = el('div', 'card tile');
+        tile.append(art({ name: svc.name, art: {} }, []));
+        const status = svc.inLibrary ? t('Déjà ajouté') : svc.installed ? t('Installé') : svc.url ? t('Web') : t('À installer');
+        tile.querySelector('.gen').insertAdjacentHTML('beforeend', `<small style="position:relative;opacity:.78">${esc(svc.subtitle)} · ${esc(status)}</small>`);
+        crow.append(nav(tile, () => pickCloudConsole(svc), 'cloud:' + svc.id));
+      }
+    };
+    paintCloudRow(CLOUD_GAMING_FALLBACK);
     root.append(crow);
+    api.get('/api/cloud-console').then(r => {
+      if (r && Array.isArray(r.items) && r.items.length && crow.isConnected) paintCloudRow(r.items);
+    }).catch(() => {});
 
     root.append(el('h2', 'row-title', t('Applis web populaires <small>un clic pour les ajouter</small>')));
     const row = el('div', 'row');
@@ -203,7 +265,7 @@ definePage('details', {
         const g = lib.byId(p.editId);
         this.f = { id: g.id, name: g.name, type: g.type, target: g.launch ? g.launch.target : '', args: g.launch ? g.launch.args : '', icon: null, art: {}, current: g };
       } else {
-        this.f = { name: p.draft.name, type: p.draft.type || 'game', target: p.draft.target, args: '', icon: p.draft.icon || null, art: {} };
+        this.f = { name: p.draft.name, type: p.draft.type || 'game', target: p.draft.target, args: p.draft.args || '', icon: p.draft.icon || null, art: {} };
       }
     }
     this.draw(p.focus);

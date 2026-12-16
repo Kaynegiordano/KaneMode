@@ -44,12 +44,13 @@ public partial class MainWindow : Window
     private IntPtr _displayPowerNotification;
     private readonly ForegroundHandoff _externalOpen = new();
     private long _systemOverlayUntil;
-    private (string Id, HashSet<IntPtr> Before, HashSet<IntPtr> BeforeAll, bool DirectPads, string PadMode)? _preparedLaunch;
-    private void BeginExternalOpen(string? id, bool directPads = false, string padMode = "auto")
+    private (string Id, HashSet<IntPtr> Before, HashSet<IntPtr> BeforeAll, bool DirectPads, string PadMode, PadProfile? PadProfile)? _preparedLaunch;
+    private void BeginExternalOpen(string? id, bool directPads = false, string padMode = "auto", PadProfile? padProfile = null)
     {
         bool isNormalGame = !string.IsNullOrEmpty(id) && !id.StartsWith("launcher:") && !id.StartsWith("rom:");
-        _preparedLaunch = !string.IsNullOrEmpty(id) && !id.StartsWith("launcher:") ? (id, new HashSet<IntPtr>(Native.VisibleWindows()), new HashSet<IntPtr>(Native.VisibleTopAndModalWindows()), directPads, padMode) : null;
+        _preparedLaunch = !string.IsNullOrEmpty(id) && !id.StartsWith("launcher:") ? (id, new HashSet<IntPtr>(Native.VisibleWindows()), new HashSet<IntPtr>(Native.VisibleTopAndModalWindows()), directPads, padMode, padProfile) : null;
         _externalOpen.Begin();
+        _xbox.SetGameProfile(isNormalGame ? padProfile : null);
         _xbox.SetGameLaunching(isNormalGame && !directPads);
         _xbox.Wake();
         // Le mode souris est global : une boutique ou une fenêtre de connexion ne le coupe pas.
@@ -96,7 +97,7 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(this).Handle; HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc); _displayPowerNotification = Native.WatchDisplayPower(_hwnd); };
         // Manettes XInput lues par l'app tant que KaneMode a la main (voir XInputPads), et mode souris
         _pads = new XInputPads(PadFocus) { OverlayInterceptor = (b, lx, ly) => _osk.HandlePad(b, lx, ly) };
-        _xbox = new VirtualXbox(_pads.Hid, XboxUse) { IsXboxExperience = () => Native.FullScreenExperienceActive };
+        _xbox = new VirtualXbox(_pads.Hid, XboxUse, (dx, dy) => Native.Mouse(Native.MOUSE_MOVE, dx, dy, 0)) { IsXboxExperience = () => Native.FullScreenExperienceActive };
         _perf = new PerfOverlay(() => _ready ? _host.Url : null, () => _game is { Seen: true, Cover: false } && Native.GetForegroundWindow() != _hwnd);
         _pads.Changed += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson("{\"type\":\"xpad\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
         _pads.BatteryChanged += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson("{\"type\":\"pad-battery\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
@@ -988,7 +989,7 @@ public partial class MainWindow : Window
                     break;
                 case "foreground":
                     string? title = root.TryGetProperty("window", out var w) ? w.GetString() : null;
-                    if (string.IsNullOrEmpty(title)) { BeginExternalOpen(Text(root, "id"), Flag(root, "directPads"), Text(root, "padMode") ?? "auto"); break; }
+                    if (string.IsNullOrEmpty(title)) { BeginExternalOpen(Text(root, "id"), Flag(root, "directPads"), Text(root, "padMode") ?? "auto", PadProfileOf(root)); break; }
                     _externalOpen.End();
                     if (title == KanePlayTitle)
                     {
@@ -1006,13 +1007,21 @@ public partial class MainWindow : Window
                     // Jeu lancé : écran de lancement par-dessus tout, puis retour ici à sa fermeture.
                     // Le mode souris peut aussi servir dans le jeu ; il reste un choix explicite.
                     _externalOpen.End();
-                    StartGameWatch(Text(root, "id") ?? "", SteamApp(root), Text(root, "dir"), Flag(root, "cover"), name: Text(root, "name"), directPads: Flag(root, "directPads"), padMode: Text(root, "padMode") ?? "auto");
+                    StartGameWatch(Text(root, "id") ?? "", SteamApp(root), Text(root, "dir"), Flag(root, "cover"), name: Text(root, "name"), directPads: Flag(root, "directPads"), padMode: Text(root, "padMode") ?? "auto", padProfile: PadProfileOf(root));
                     break;
                 case "launch-cancel":
                     DropLaunchCover();
                     break;
                 case "game-query":
-                    QueryGame(Text(root, "id") ?? "", SteamApp(root), Text(root, "dir"), Flag(root, "directPads"), Text(root, "padMode") ?? "auto");
+                    QueryGame(Text(root, "id") ?? "", SteamApp(root), Text(root, "dir"), Flag(root, "directPads"), Text(root, "padMode") ?? "auto", PadProfileOf(root));
+                    break;
+                case "game-pad-profile":
+                    if (_game != null && _game.Id == (Text(root, "id") ?? ""))
+                    {
+                        var prof = PadProfileOf(root);
+                        _game.PadProfile = prof;
+                        _xbox.SetGameProfile(prof);
+                    }
                     break;
                 case "game-front":
                     // « Reprendre » : le jeu en cours repasse devant
@@ -1025,7 +1034,7 @@ public partial class MainWindow : Window
                 case "external-cancel":
                     _preparedLaunch = null;
                     _externalOpen.End();
-                    if (_game is not { Cover: true }) _xbox.SetGameLaunching(false);
+                    if (_game is not { Cover: true }) { _xbox.SetGameLaunching(false); if (_game == null) _xbox.SetGameProfile(null); }
                     _xbox.Wake();
                     break;
                 case "idle-protection":
@@ -1126,6 +1135,8 @@ public partial class MainWindow : Window
         o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
     private static int SteamApp(JsonElement o) =>
         o.TryGetProperty("steamAppId", out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) ? n : 0;
+    private static PadProfile? PadProfileOf(JsonElement o) =>
+        o.TryGetProperty("padProfile", out var v) ? PadProfile.FromJson(v) : null;
 
     private void Post(object message)
     {

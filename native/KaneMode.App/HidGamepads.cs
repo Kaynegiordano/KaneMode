@@ -21,7 +21,7 @@ public sealed class HidGamepads : IDisposable
     private readonly XState[] States = new XState[Max];
     private readonly bool[] Connected = new bool[Max];
 
-    public struct XState { public ushort Buttons; public byte Extra; public short LX, LY, RX, RY; public byte LT, RT; public bool HasBattery; public byte Battery; public bool Charging; }
+    public struct XState { public ushort Buttons; public byte Extra; public short LX, LY, RX, RY; public byte LT, RT; public bool HasBattery; public byte Battery; public bool Charging; public bool HasGyro; public float GyroYaw, GyroPitch; }
     private readonly PadKind[] _kind = new PadKind[Max];
     public bool SonyConnected { get { lock (_lock) return Enumerable.Range(0, Max).Any(i => DualShockReports.IsSony(_kind[i]) && Connected[i]); } }
     /// <summary>Manette non-Xbox lue en HID (PlayStation, Nintendo).</summary>

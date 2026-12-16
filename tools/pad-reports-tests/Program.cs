@@ -100,6 +100,39 @@ Assert("Smart Launch : erreur #32770 détectée", LaunchBlockerWatcher.Classify(
 Assert("Smart Launch : grande fenêtre Steam principale ignorée", LaunchBlockerWatcher.Classify("steamwebhelper", "SDL_app", "Steam", true, 1920, 1080) == null);
 Assert("Smart Launch : vraie fenêtre de jeu ignorée", LaunchBlockerWatcher.Classify("Hades2", "SDL_app", "Hades II", true, 1920, 1080) == null);
 
+// Gyroscope décodé (DualSense, DualShock 4, Switch Pro)
+var ds5Gyro = R(0x01, 128, 128, 128, 128, 0, 0, 1, 0x08, 0x00, 0x00);
+BitConverter.GetBytes((short)320).CopyTo(ds5Gyro, 16);  // GX = +20 deg/s (pitch)
+BitConverter.GetBytes((short)-480).CopyTo(ds5Gyro, 18); // GY = -30 -> yaw = +30 deg/s
+DualShockReports.TryRead(PadKind.DualSense, false, ds5Gyro, out var ds5g);
+Assert("DualSense USB : gyroscope décodé (+30 lacet, +20 tangage)", ds5g.HasGyro && Math.Abs(ds5g.GyroYaw - 30f) < 0.1f && Math.Abs(ds5g.GyroPitch - 20f) < 0.1f);
+
+var ds4Gyro = R(0x01, 128, 128, 128, 128, 0x08, 0x00, 0, 0, 0);
+BitConverter.GetBytes((short)160).CopyTo(ds4Gyro, 13);  // GX = +10 deg/s
+BitConverter.GetBytes((short)-320).CopyTo(ds4Gyro, 15); // GY = -20 -> yaw = +20 deg/s
+DualShockReports.TryRead(PadKind.DualShock4, false, ds4Gyro, out var ds4g);
+Assert("DualShock 4 USB : gyroscope décodé (+20 lacet, +10 tangage)", ds4g.HasGyro && Math.Abs(ds4g.GyroYaw - 20f) < 0.1f && Math.Abs(ds4g.GyroPitch - 10f) < 0.1f);
+
+// Remapping de boutons & sticks par jeu
+var nintendoProf = new PadProfile { Preset = "nintendo", InvertRightY = true };
+var remapped = PadProfile.ApplyRemap(new PadProfile.RemapState(PadProfile.A | PadProfile.X, 0, 0, 1000, 2000, 3000, 4000), nintendoProf);
+Assert("Remapping Nintendo : A→B, X→Y et axe Y droit inversé", remapped.Buttons == (PadProfile.B | PadProfile.Y) && remapped.RY == -4000 && remapped.LX == 1000);
+
+var customProf = new PadProfile { Preset = "default", Map = new() { ["LB"] = "A", ["LT"] = "RB" }, SwapSticks = true };
+var remapped2 = PadProfile.ApplyRemap(new PadProfile.RemapState(PadProfile.LB, 200, 0, 100, 200, 300, 400), customProf);
+Assert("Remapping perso : LB→A, LT→RB et sticks échangés", remapped2.Buttons == (PadProfile.A | PadProfile.RB) && remapped2.LT == 0 && remapped2.LX == 300 && remapped2.RX == 100);
+
+// Gyro-souris : zone morte, mode LT maintenu et bascule R3
+var gm = new GyroMouse();
+var gyroProf = new PadProfile { GyroMode = "lt", GyroSensitivity = 1.5, GyroDeadzone = 1.5 };
+Assert("Gyro mode LT : inactif sans gâchette, actif LT >= 40", !gm.IsActive(gyroProf, 0, 10) && gm.IsActive(gyroProf, 0, 180));
+var (g0x, g0y) = gm.Step(0.8f, 0.5f, true, 1000, gyroProf);
+Assert("Gyro zone morte : micro-dérive filtrée", g0x == 0 && g0y == 0);
+var (g1x, g1y) = gm.Step(60f, 30f, true, 1020, gyroProf);
+Assert("Gyro mouvement : lacet droite → +X, tangage haut → -Y", g1x > 0 && g1y < 0);
+var toggleProf = new PadProfile { GyroMode = "toggle_rs" };
+Assert("Gyro bascule R3 : s'active au 1er clic, se coupe au 2e", gm.IsActive(toggleProf, PadProfile.RS, 0) && gm.IsActive(toggleProf, 0, 0) && !gm.IsActive(toggleProf, PadProfile.RS, 0));
+
 Console.WriteLine(fails == 0 ? "Décodage : tout passe" : $"Décodage : {fails} échec(s)");
 
 if (args.Contains("live"))

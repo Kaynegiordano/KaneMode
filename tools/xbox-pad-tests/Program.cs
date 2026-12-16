@@ -58,6 +58,8 @@ Check(VirtualXbox.PickVirtualSlot(
 // Mode direct automatique avec une seule manette Xbox (ROG Ally X seule en mode portable)
 Check(!VirtualXbox.NeedsVirtualController(new[] { new HidGamepads.PadDevice(0, @"HID\VID_0B05&PID_1B4C&MI_05&IG_00\1", PadKind.XInput, Builtin: true, Bluetooth: false) }, builtinOff: false),
     "ROG Ally X seule (manette intégrée XInput unique) : accès direct en Joueur 1 sans manette virtuelle ni HidHide");
+Check(VirtualXbox.NeedsVirtualController(new[] { new HidGamepads.PadDevice(0, @"HID\VID_0B05&PID_1B4C&MI_05&IG_00\1", PadKind.XInput, Builtin: true, Bluetooth: false) }, builtinOff: false, hasRemap: true),
+    "ROG Ally X seule avec remapping par jeu actif : manette virtuelle activée pour appliquer le profil");
 Check(VirtualXbox.NeedsVirtualController(new[] { new HidGamepads.PadDevice(0, @"HID\VID_054C&PID_0CE6\1", PadKind.DualSense, Builtin: false, Bluetooth: true) }, builtinOff: false),
     "DualSense seule : manette Xbox virtuelle requise");
 Check(VirtualXbox.NeedsVirtualController(new[]

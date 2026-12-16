@@ -35,6 +35,9 @@
  " (envoyé)": [
   "ui/js/widget.js"
  ],
+ " (espace insuffisant)": [
+  "ui/js/pages/game.js"
+ ],
  " (moteur compilé : engine\\out)": [
   "ui/js/pages/settings.js"
  ],
@@ -91,6 +94,9 @@
  ],
  "{a} · installé : {b}": [
   "host/server.js"
+ ],
+ "{a} → {b} enregistré": [
+  "ui/js/pages/game.js"
  ],
  "{a} ajouté à la bibliothèque": [
   "ui/js/pages/settings.js"
@@ -154,6 +160,9 @@
  ],
  "{a}Tri : {label}": [
   "ui/js/pages/library.js"
+ ],
+ "{btn} rétabli": [
+  "ui/js/pages/game.js"
  ],
  "{current} Hz": [
   "ui/js/widget.js"
@@ -367,6 +376,9 @@
  "{name} est prêt": [
   "ui/js/pages/emulation.js"
  ],
+ "{name} n’a pas été détecté automatiquement sur ce PC. Vous pouvez sélectionner son exécutable s’il est dans un dossier perso, ou ouvrir la page officielle de téléchargement.": [
+  "ui/js/pages/add.js"
+ ],
  "{name} n’est pas installé sur ce PC": [
   "ui/js/pages/game.js"
  ],
@@ -420,6 +432,9 @@
  ],
  "{p} · intégré à KaneMode, sur tous les émulateurs": [
   "ui/js/pages/emulation.js"
+ ],
+ "{pct} % ({done} / {tot})": [
+  "ui/js/pages/settings.js"
  ],
  "{refresh} Hz": [
   "ui/js/widget.js"
@@ -627,6 +642,9 @@
  "À débloquer": [
   "ui/js/pages/game.js"
  ],
+ "À installer": [
+  "ui/js/pages/add.js"
+ ],
  "à jour": [
   "ui/js/pages/emulation.js"
  ],
@@ -652,9 +670,6 @@
  ],
  "accessibilité taille texte": [
   "ui/js/pages/search.js"
- ],
- "Accessible partout par-dessus les jeux et lanceurs via Select + Y, l’accès rapide ou le widget Game Bar, sans voler le focus.": [
-  "ui/js/whatsnew.js"
  ],
  "Accueil": [
   "ui/index.html",
@@ -719,6 +734,9 @@
  "Active la faible latence et la mise à l’échelle NIS sans activer Smooth Motion global par défaut": [
   "ui/js/pages/settings.js"
  ],
+ "Activer": [
+  "ui/js/pages/game.js"
+ ],
  "Activer les sons": [
   "ui/js/personalization-settings.js"
  ],
@@ -746,6 +764,9 @@
  ],
  "Adresse": [
   "ui/js/pages/add.js"
+ ],
+ "Adresse non autorisée": [
+  "host/server.js"
  ],
  "Adresse ou lien": [
   "ui/js/pages/add.js"
@@ -796,8 +817,14 @@
  "Ajouter comme jeux": [
   "ui/js/pages/add.js"
  ],
+ "Ajouter comme lien web ({url})": [
+  "ui/js/pages/add.js"
+ ],
  "Ajouter des jeux": [
   "ui/js/pages/emulation.js"
+ ],
+ "Ajouter en mode plein écran (fenêtre d’appli)": [
+  "ui/js/pages/add.js"
  ],
  "Ajouter la sélection": [
   "ui/js/pages/add.js"
@@ -820,6 +847,9 @@
  ],
  "Ajoutés récemment": [
   "ui/js/pages/emulation.js"
+ ],
+ "Ajoutez {name} à votre bibliothèque. Avec l’extension Better xCloud installée dans Edge ou Chrome, vous profitez du 1080p HQ, du contrôle manette amélioré et du Xbox Remote Play.": [
+  "ui/js/pages/add.js"
  ],
  "Ajoutez vos jeux, KaneMode s’occupe du reste": [
   "ui/js/pages/emulation.js"
@@ -871,15 +901,22 @@
  "Animations": [
   "ui/js/personalization-settings.js"
  ],
+ "Annulation demandée…": [
+  "ui/js/pages/settings.js"
+ ],
  "Annuler": [
   "ui/index.html",
   "ui/js/dolby-settings.js",
   "ui/js/main.js",
   "ui/js/pages/add.js",
   "ui/js/pages/artpicker.js",
+  "ui/js/pages/game.js",
   "ui/js/personalization-settings.js",
   "ui/js/statusbar.js",
   "ui/js/widgets.js"
+ ],
+ "Annuler le déplacement en cours": [
+  "ui/js/pages/settings.js"
  ],
  "Annuler les modifications": [
   "ui/js/pages/artpicker.js"
@@ -936,6 +973,9 @@
   "ui/js/pages/add.js"
  ],
  "Appliqué à chaque lancement de {name}. Les éventuels réglages doublons en jeu et dans le pilote sont désactivés automatiquement ; à la fermeture, vos réglages reviennent.": [
+  "ui/js/pages/game.js"
+ ],
+ "Appliqué automatiquement pendant {name} via la manette virtuelle.": [
   "ui/js/pages/game.js"
  ],
  "Appliqué tout seul au lancement du jeu.": [
@@ -1042,6 +1082,9 @@
  ],
  "Aucun (pixels d’origine)": [
   "ui/js/pages/emulation.js"
+ ],
+ "Aucun déplacement annulable en cours": [
+  "host/lib/storage-move.js"
  ],
  "Aucun écran HDR pour l’instant. Ces réglages servent dès qu’une TV ou un écran HDR est branché.": [
   "ui/js/pages/settings.js"
@@ -1156,6 +1199,9 @@
  "Aucune mise à jour téléchargée": [
   "host/lib/update.js"
  ],
+ "Aucune musique définie pour ce jeu (vous pouvez choisir un fichier .mp3, .wav, .ogg, .m4a ou .flac).": [
+  "ui/js/pages/game.js"
+ ],
  "Aucune notification pour l’instant": [
   "ui/js/statusbar.js"
  ],
@@ -1196,8 +1242,7 @@
   "ui/js/qam.js"
  ],
  "Auto-TDP dynamique": [
-  "ui/js/qam.js",
-  "ui/js/whatsnew.js"
+  "ui/js/qam.js"
  ],
  "Auto-TDP dynamique : {a}": [
   "ui/js/pages/game.js"
@@ -1219,6 +1264,9 @@
  ],
  "Automatique : selon la manette utilisée": [
   "ui/js/pages/settings.js"
+ ],
+ "Automatique (directes)": [
+  "ui/js/pages/game.js"
  ],
  "Automatique (format du jeu)": [
   "ui/js/pages/emulation.js"
@@ -1280,6 +1328,15 @@
  "Averses de neige": [
   "ui/js/statusbar.js"
  ],
+ "Axe Y droit inversé": [
+  "ui/js/pages/game.js"
+ ],
+ "Bande-son ambiante avec fondu doux sur chaque fiche de jeu, et déplacement sécurisé des jeux entre disques (natif Steam ou jonction NTFS transparente).": [
+  "ui/js/whatsnew.js"
+ ],
+ "Bande-son détectée : {name}": [
+  "ui/js/pages/game.js"
+ ],
  "Bannière": [
   "ui/js/pages/artpicker.js",
   "ui/js/pages/emulation.js"
@@ -1292,6 +1349,9 @@
  ],
  "Barre du haut": [
   "ui/js/pages/settings.js"
+ ],
+ "Basculer avec clic droit (R3)": [
+  "ui/js/pages/game.js"
  ],
  "Batterie": [
   "ui/js/monitor.js",
@@ -1306,8 +1366,7 @@
   "ui/js/statusbar.js"
  ],
  "Batterie des manettes": [
-  "ui/index.html",
-  "ui/js/whatsnew.js"
+  "ui/index.html"
  ],
  "Batterie faible": [
   "ui/js/statusbar.js"
@@ -1399,7 +1458,9 @@
  ],
  "Boutique · Pour vous": [
   "ui/index.html",
-  "ui/js/pages/search.js",
+  "ui/js/pages/search.js"
+ ],
+ "Boutique · Pour vous & accueil épuré": [
   "ui/js/whatsnew.js"
  ],
  "Boutique du jeu inconnue": [
@@ -1422,6 +1483,9 @@
  ],
  "Bouton d’alimentation, écran, veille du système": [
   "ui/js/pages/settings.js"
+ ],
+ "Bouton LB maintenu": [
+  "ui/js/pages/game.js"
  ],
  "Bouton Mute (DualSense) / Capture (Switch)": [
   "ui/js/pages/settings.js"
@@ -1462,6 +1526,9 @@
  "c’est déjà fait": [
   "ui/js/pages/settings.js"
  ],
+ "Calcul de la taille…": [
+  "ui/js/pages/settings.js"
+ ],
  "Capture": [
   "ui/js/pages/settings.js"
  ],
@@ -1483,6 +1550,9 @@
  ],
  "Ce jeu n’a pas besoin d’être décompressé": [
   "host/server.js"
+ ],
+ "Ce jeu ne peut pas être déplacé automatiquement": [
+  "host/lib/storage-move.js"
  ],
  "Ce jeu ne peut pas être retiré de la bibliothèque": [
   "host/lib/library-removal.js"
@@ -1544,6 +1614,9 @@
   "ui/js/pages/add.js",
   "ui/js/pages/artpicker.js"
  ],
+ "Choisir {name}": [
+  "ui/js/pages/add.js"
+ ],
  "Choisir ce dossier": [
   "ui/js/pages/add.js"
  ],
@@ -1552,6 +1625,9 @@
  ],
  "Choisir l’archive…": [
   "ui/js/pages/emulation.js"
+ ],
+ "Choisir l’exécutable sur le disque…": [
+  "ui/js/pages/add.js"
  ],
  "Choisir la sortie audio et vérifier sa configuration": [
   "ui/js/dolby-settings.js"
@@ -1574,6 +1650,9 @@
  "Choisir un dossier de jeux": [
   "ui/js/pages/emulation.js"
  ],
+ "Choisir un fichier audio sur le disque…": [
+  "ui/js/pages/game.js"
+ ],
  "Choisir un programme": [
   "ui/js/pages/add.js"
  ],
@@ -1583,11 +1662,17 @@
  "Choisir une jaquette": [
   "ui/js/personalization-settings.js"
  ],
+ "Choisir une musique pour {name}": [
+  "ui/js/pages/game.js"
+ ],
  "Choisir une ville": [
   "ui/js/statusbar.js"
  ],
  "Choisissez la vidéo plus bas (« Vidéo perso… »)": [
   "ui/js/pages/settings.js"
+ ],
+ "Choisissez le bouton physique à réaffecter pendant ce jeu.": [
+  "ui/js/pages/game.js"
  ],
  "Choisissez le son plus bas (« Son perso… »)": [
   "ui/js/pages/settings.js"
@@ -1680,9 +1765,6 @@
   "ui/js/pages/settings.js",
   "ui/js/widget.js"
  ],
- "Clavier virtuel système": [
-  "ui/js/whatsnew.js"
- ],
  "Clé API personnelle (facultative)": [
   "ui/js/pages/settings.js"
  ],
@@ -1692,7 +1774,7 @@
  "Clé SteamGridDB enregistrée": [
   "ui/js/pages/settings.js"
  ],
- "Cloud Gaming & Consoles <small>ajout direct parmi vos jeux</small>": [
+ "Cloud Gaming & Consoles <small>PS5 (Chiaki / PXPlay), Better xCloud, GeForce NOW…</small>": [
   "ui/js/pages/add.js"
  ],
  "Cocher": [
@@ -1838,6 +1920,9 @@
  "Configurer ce compte": [
   "ui/js/accounts-settings.js"
  ],
+ "Configurez le mode de manette, le remapping des boutons/sticks et le viseur gyroscopique (DualSense, DualShock 4, Switch Pro et capteur intégré ROG Ally) pour ce jeu.": [
+  "ui/js/pages/game.js"
+ ],
  "Confirmer": [
   "ui/js/widget.js",
   "ui/js/widgets.js"
@@ -1913,6 +1998,9 @@
  "Consoles": [
   "ui/js/pages/emulation.js"
  ],
+ "Consoles & Cloud Gaming": [
+  "ui/js/whatsnew.js"
+ ],
  "Consoles portables et PC portables · jamais pendant un jeu": [
   "ui/js/pages/settings.js"
  ],
@@ -1946,6 +2034,9 @@
  ],
  "Coupée": [
   "ui/js/widget.js"
+ ],
+ "Couper le son sur la fiche": [
+  "ui/js/pages/game.js"
  ],
  "Couvert": [
   "ui/js/statusbar.js"
@@ -1998,6 +2089,9 @@
  "Dégradé animé": [
   "ui/js/pages/settings.js"
  ],
+ "Déjà ajouté": [
+  "ui/js/pages/add.js"
+ ],
  "Délai avant masquage": [
   "ui/js/personalization-settings.js"
  ],
@@ -2035,11 +2129,33 @@
  "Densité de l’accueil": [
   "ui/js/personalization-settings.js"
  ],
+ "Déplaçable": [
+  "ui/js/pages/settings.js"
+ ],
+ "Déplacement : {name}": [
+  "ui/js/pages/settings.js"
+ ],
+ "Déplacement annulé": [
+  "host/lib/storage-move.js"
+ ],
+ "Déplacement de {name} vers {letter} lancé · suivi dans Paramètres → Stockage": [
+  "ui/js/pages/game.js"
+ ],
  "Déplacement, validation, retour et notification au volume choisi": [
   "ui/js/personalization-settings.js"
  ],
+ "Déplacer « {name} »": [
+  "ui/js/pages/game.js"
+ ],
+ "Déplacer vers un autre disque…": [
+  "ui/js/pages/game.js",
+  "ui/js/pages/settings.js"
+ ],
  "Déposez chaque jeu dans le dossier de sa console": [
   "ui/js/pages/emulation.js"
+ ],
+ "Dernier déplacement interrompu ({name}) : {err}": [
+  "ui/js/pages/settings.js"
  ],
  "Dernier jeu ajouté": [
   "ui/js/pages/home.js"
@@ -2086,6 +2202,7 @@
  ],
  "Désactivé": [
   "ui/js/dolby-settings.js",
+  "ui/js/pages/game.js",
   "ui/js/pages/settings.js",
   "ui/js/widget.js"
  ],
@@ -2104,6 +2221,9 @@
  "Désactivées : les nouveaux jeux, ajouts et mises à jour ne sont plus notés ici": [
   "ui/js/statusbar.js"
  ],
+ "Désactiver": [
+  "ui/js/pages/game.js"
+ ],
  "Désactiver et nettoyer les fichiers": [
   "ui/js/pages/game.js"
  ],
@@ -2119,7 +2239,7 @@
  "Détecte les jeux de toutes les boutiques et les ROMs{a}": [
   "ui/js/pages/settings.js"
  ],
- "Détection immédiate des fenêtres bloquantes au lancement (UAC, EULA, conflit cloud, anti-triche, redistribuables) avec activation temporaire du mode souris.": [
+ "Détection directe de Chiaki-ng / PXPlay (PS5 / PS4), Better xCloud (Xbox Cloud & Remote Play en plein écran), GeForce NOW, Boosteroid et Amazon Luna.": [
   "ui/js/whatsnew.js"
  ],
  "Développeur": [
@@ -2140,6 +2260,12 @@
  ],
  "Disney+": [
   "ui/js/pages/add.js"
+ ],
+ "Disque actuel : <b>{src}</b>{sz}. KaneMode copie d’abord tous les fichiers, vérifie la taille exacte, puis met à jour le lien (natif pour Steam, jonction NTFS transparente pour les autres boutiques) avant de libérer l’espace.": [
+  "ui/js/pages/game.js"
+ ],
+ "Disque cible invalide": [
+  "host/lib/storage-move.js"
  ],
  "Dolby nécessite une licence valide et une sortie compatible": [
   "ui/js/dolby-settings.js"
@@ -2192,6 +2318,12 @@
  ],
  "du {day}": [
   "ui/js/pages/settings.js"
+ ],
+ "Échanger gâchettes (LT↔LB, RT↔RB)": [
+  "ui/js/pages/game.js"
+ ],
+ "Échanger stick gauche et stick droit": [
+  "ui/js/pages/game.js"
  ],
  "Échap": [
   "ui/js/nav.js"
@@ -2270,6 +2402,9 @@
  ],
  "Effacer la recherche": [
   "ui/js/pages/store.js"
+ ],
+ "Effacer tous les remappings personnalisés": [
+  "ui/js/pages/game.js"
  ],
  "Effets allégés": [
   "ui/js/pages/settings.js"
@@ -2354,6 +2489,9 @@
  "En cours : {w} W régulés pour viser {n} i/s et économiser la batterie": [
   "ui/js/qam.js"
  ],
+ "En visant (LT maintenu)": [
+  "ui/js/pages/game.js"
+ ],
  "Énergie": [
   "ui/js/pages/settings.js"
  ],
@@ -2429,6 +2567,12 @@
   "ui/js/pages/search.js",
   "ui/js/widgets.js"
  ],
+ "Espace insuffisant sur le disque {letter}": [
+  "ui/js/pages/game.js"
+ ],
+ "Espace insuffisant sur le disque cible (prévoyez au moins 512 Mo de marge)": [
+  "host/lib/storage-move.js"
+ ],
  "Espacement entre les rangées et les jaquettes": [
   "ui/js/personalization-settings.js"
  ],
@@ -2493,6 +2637,7 @@
  ],
  "Fermer": [
   "ui/js/main.js",
+  "ui/js/pages/add.js",
   "ui/js/pages/emulation.js",
   "ui/js/pages/game.js",
   "ui/js/pages/settings.js",
@@ -2509,6 +2654,9 @@
  "Fermeture forcée": [
   "ui/js/widget.js"
  ],
+ "Fermez le jeu avant de le déplacer": [
+  "host/lib/storage-move.js"
+ ],
  "Fermez puis rouvrez Playnite pour charger la passerelle KaneMode": [
   "host/lib/accounts.js"
  ],
@@ -2523,6 +2671,9 @@
  ],
  "Fichier": [
   "ui/js/pages/emulation.js"
+ ],
+ "Fichier audio non reconnu (.mp3, .wav, .ogg, .m4a, .flac)": [
+  "host/server.js"
  ],
  "Fichier de lancement introuvable : ": [
   "host/lib/launch.js"
@@ -2550,6 +2701,9 @@
  ],
  "fin de texte manquante": [
   "host/lib/steam-achievements.js"
+ ],
+ "Finalisation et vérification…": [
+  "ui/js/pages/settings.js"
  ],
  "Flou": [
   "ui/js/pages/settings.js"
@@ -2643,6 +2797,9 @@
  "Gérer l’émulation": [
   "ui/js/pages/settings.js"
  ],
+ "Gestion automatique des fenêtres bloquantes au lancement, régulation dynamique des watts vers votre cible d’images/s, clavier virtuel système et batterie des manettes.": [
+  "ui/js/whatsnew.js"
+ ],
  "Gestionnaire gratuit et open source · site officiel": [
   "ui/js/accounts-settings.js"
  ],
@@ -2687,6 +2844,18 @@
  ],
  "Guide": [
   "ui/js/pages/settings.js"
+ ],
+ "Gyro": [
+  "ui/js/pages/game.js"
+ ],
+ "Gyroscope : {m}": [
+  "ui/js/pages/game.js"
+ ],
+ "Gyroscope (souris) : {a}": [
+  "ui/js/pages/game.js"
+ ],
+ "Gyroscope (viseur souris)": [
+  "ui/js/pages/game.js"
  ],
  "HDR au lancement, SDR à la fermeture": [
   "ui/js/pages/settings.js"
@@ -2846,6 +3015,9 @@
  "Inclure le clic du pavé tactile (PS4 / PS5)": [
   "ui/js/pages/settings.js"
  ],
+ "Indépendant du volume des jeux": [
+  "ui/js/personalization-settings.js"
+ ],
  "Indépendants du son de démarrage": [
   "ui/js/personalization-settings.js"
  ],
@@ -2914,6 +3086,7 @@
   "ui/js/pages/emulation.js"
  ],
  "Installé": [
+  "ui/js/pages/add.js",
   "ui/js/pages/settings.js"
  ],
  "installé : {a}": [
@@ -2937,6 +3110,9 @@
  "Installé au premier lancement": [
   "ui/js/pages/emulation.js"
  ],
+ "Installé sur <b>{letter}</b> ({size}).": [
+  "ui/js/pages/settings.js"
+ ],
  "Installer": [
   "ui/js/pages/game.js",
   "ui/js/pages/settings.js"
@@ -2949,6 +3125,9 @@
  ],
  "Installer Dolby Access": [
   "ui/js/dolby-settings.js"
+ ],
+ "Installer l’extension Better xCloud (site officiel)": [
+  "ui/js/pages/add.js"
  ],
  "Installer la mise à jour": [
   "ui/js/pages/settings.js"
@@ -3006,6 +3185,18 @@
  ],
  "Inutile au quotidien · utile seulement si l’accès public venait à changer": [
   "ui/js/pages/settings.js"
+ ],
+ "Inverser l’axe horizontal (X)": [
+  "ui/js/pages/game.js"
+ ],
+ "Inverser l’axe vertical (Y)": [
+  "ui/js/pages/game.js"
+ ],
+ "Inverser l’axe Y du stick droit": [
+  "ui/js/pages/game.js"
+ ],
+ "Inversés": [
+  "ui/js/pages/game.js"
  ],
  "irrégulière": [
   "ui/js/pages/game.js"
@@ -3128,6 +3319,9 @@
  "Jouer": [
   "ui/js/pages/emulation.js",
   "ui/js/pages/home.js"
+ ],
+ "Jouer la musique sur la fiche d’un jeu": [
+  "ui/js/personalization-settings.js"
  ],
  "Jouez": [
   "ui/js/pages/emulation.js"
@@ -3273,6 +3467,9 @@
  ],
  "Le dossier « {n} » est supprimé du dossier des mods. Votre archive d’origine n’est pas touchée.": [
   "ui/js/pages/emulation.js"
+ ],
+ "Le jeu est déjà sur ce disque": [
+  "host/lib/storage-move.js"
  ],
  "Le jeu reçoit une demande de fermeture, comme avec la croix de sa fenêtre : il peut sauvegarder ou demander confirmation.": [
   "ui/js/pages/game.js"
@@ -3520,14 +3717,14 @@
  "Manette : premier appui reçu par {src}": [
   "ui/js/nav.js"
  ],
+ "Manette & Gyro · {name}": [
+  "ui/js/pages/game.js"
+ ],
  "manette boutons accès rapide raccourcis mode souris": [
   "ui/js/pages/search.js"
  ],
  "Manette connectée : {a}": [
   "ui/js/main.js"
- ],
- "Manette du jeu": [
-  "ui/js/pages/game.js"
  ],
  "Manette du jeu : {a}…": [
   "ui/js/pages/game.js"
@@ -3752,6 +3949,12 @@
  "Mode d’alimentation, profil de la console, puissance, fréquence de l’écran": [
   "ui/js/qam.js"
  ],
+ "Mode de manette": [
+  "ui/js/pages/game.js"
+ ],
+ "Mode de manette : {a}": [
+  "ui/js/pages/game.js"
+ ],
  "Mode de performance": [
   "ui/js/pages/settings.js",
   "ui/js/qam.js"
@@ -3878,6 +4081,36 @@
  "Multitâche": [
   "ui/js/pages/settings.js"
  ],
+ "Musique · {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Musique coupée": [
+  "ui/js/pages/game.js"
+ ],
+ "Musique de fiche & Déplacement de jeux": [
+  "ui/js/whatsnew.js"
+ ],
+ "Musique de fiche coupée": [
+  "ui/js/pages/game.js"
+ ],
+ "Musique de fiche rétablie": [
+  "ui/js/pages/game.js"
+ ],
+ "Musique de la fiche": [
+  "ui/js/pages/game.js"
+ ],
+ "Musique de la fiche…": [
+  "ui/js/pages/game.js"
+ ],
+ "Musique des fiches de jeu": [
+  "ui/js/personalization-settings.js"
+ ],
+ "Musique enregistrée pour {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Musique rétablie": [
+  "ui/js/pages/game.js"
+ ],
  "Nature": [
   "ui/js/pages/settings.js"
  ],
@@ -3908,9 +4141,6 @@
  ],
  "Netteté non réglable sur ce pilote Intel": [
   "native/KaneMode.Gpu/Intel.cpp"
- ],
- "Niveau en direct dans la barre d’état et l’accès rapide pour les manettes sans fil Xbox, DualSense, DualShock 4 et Switch, avec alerte sous 20 %.": [
-  "ui/js/whatsnew.js"
  ],
  "Niveau, source, limite de charge": [
   "ui/js/qam.js"
@@ -3970,6 +4200,12 @@
  ],
  "Non installés": [
   "ui/js/pages/library.js"
+ ],
+ "Normal ({btn})": [
+  "ui/js/pages/game.js"
+ ],
+ "Normaux": [
+  "ui/js/pages/game.js"
  ],
  "Notifications": [
   "ui/index.html",
@@ -4032,6 +4268,9 @@
  ],
  "Options d’alimentation de Windows": [
   "ui/js/pages/settings.js"
+ ],
+ "Options des sticks": [
+  "ui/js/pages/game.js"
  ],
  "OptiScaler · {name}": [
   "ui/js/pages/game.js"
@@ -4112,6 +4351,9 @@
  "Ouverture de la page {a}…": [
   "ui/js/pages/store.js"
  ],
+ "Ouverture de la page officielle…": [
+  "ui/js/pages/add.js"
+ ],
  "Ouverture de Lossless Scaling…": [
   "ui/js/widget.js"
  ],
@@ -4130,6 +4372,9 @@
  ],
  "Ouverture du dossier…": [
   "ui/js/pages/game.js"
+ ],
+ "Ouverture du guide Better xCloud…": [
+  "ui/js/pages/add.js"
  ],
  "Ouverture impossible": [
   "ui/js/accounts-settings.js",
@@ -4168,8 +4413,14 @@
  "Ouvrir la bibliothèque, puis Visuels sur la fiche du jeu": [
   "ui/js/personalization-settings.js"
  ],
+ "Ouvrir la fiche du jeu": [
+  "ui/js/pages/settings.js"
+ ],
  "Ouvrir la page de téléchargement": [
   "ui/js/pages/settings.js"
+ ],
+ "Ouvrir la page officielle": [
+  "ui/js/pages/add.js"
  ],
  "Ouvrir le dossier": [
   "ui/js/pages/emulation.js"
@@ -4219,6 +4470,9 @@
  ],
  "par défaut": [
   "ui/js/pages/emulation.js"
+ ],
+ "Par défaut": [
+  "ui/js/pages/game.js"
  ],
  "Paramètres": [
   "ui/index.html",
@@ -4371,6 +4625,9 @@
  "Personnaliser": [
   "ui/js/pages/settings.js"
  ],
+ "Personnaliser un bouton…": [
+  "ui/js/pages/game.js"
+ ],
  "Personnalisés · SteamGridDB ou image perso": [
   "ui/js/pages/game.js"
  ],
@@ -4400,6 +4657,15 @@
  ],
  "Pilotes installés : redémarrez la console pour terminer": [
   "ui/js/pages/settings.js"
+ ],
+ "Piste perso ou bande-son locale du jeu, avec fondu doux à l’ouverture et arrêt au lancement": [
+  "ui/js/personalization-settings.js"
+ ],
+ "Piste personnalisée : {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Piste personnalisée retirée": [
+  "ui/js/pages/game.js"
  ],
  "Plateformes": [
   "ui/js/pages/store.js"
@@ -4532,6 +4798,15 @@
  "Profil d’énergie": [
   "ui/js/widget.js"
  ],
+ "Profil de boutons": [
+  "ui/js/pages/game.js"
+ ],
+ "Profil de boutons : {a}": [
+  "ui/js/pages/game.js"
+ ],
+ "Profil de boutons enregistré": [
+  "ui/js/pages/game.js"
+ ],
  "Profil de la console": [
   "ui/js/qam.js"
  ],
@@ -4540,6 +4815,9 @@
  ],
  "Profil inconnu": [
   "host/syscontrol.ps1"
+ ],
+ "Profil manette réinitialisé": [
+  "ui/js/pages/game.js"
  ],
  "profil relu différent": [
   "ui/js/widget.js"
@@ -4555,6 +4833,9 @@
  ],
  "Profils d’interface": [
   "ui/js/personalization-settings.js"
+ ],
+ "Profils de boutons/sticks (préréglages + touches perso) et viseur gyro-souris (DualSense, DualShock 4, Switch Pro et capteur intégré ROG Ally) par jeu.": [
+  "ui/js/whatsnew.js"
  ],
  "Profils et égaliseur Dolby": [
   "ui/js/dolby-settings.js"
@@ -4623,6 +4904,9 @@
  "Quand l’animation de démarrage est désactivée": [
   "ui/js/pages/settings.js"
  ],
+ "Quel bouton remapper ?": [
+  "ui/js/pages/game.js"
+ ],
  "Quel jeu ?": [
   "ui/js/pages/artpicker.js"
  ],
@@ -4662,6 +4946,9 @@
  ],
  "Rapides": [
   "ui/js/personalization-settings.js"
+ ],
+ "Réaffecter {btn} vers…": [
+  "ui/js/pages/game.js"
  ],
  "Réaffiché": [
   "ui/js/pages/game.js"
@@ -4785,6 +5072,9 @@
  "Réglage avancé": [
   "ui/js/qam.js"
  ],
+ "Réglage des sticks enregistré": [
+  "ui/js/pages/game.js"
+ ],
  "Réglage enregistré pour {name}": [
   "ui/js/pages/game.js"
  ],
@@ -4840,14 +5130,14 @@
  "Régler": [
   "ui/js/main.js"
  ],
- "Régulation automatique des watts en jeu pour tenir votre cible d’images/s (30, 40, 45, 60 i/s) et économiser la batterie.": [
-  "ui/js/whatsnew.js"
- ],
  "Régulation dynamique": [
   "ui/js/widget.js"
  ],
  "Réinitialiser le profil {name}": [
   "ui/js/personalization-settings.js"
+ ],
+ "Réinitialiser le profil manette": [
+  "ui/js/pages/game.js"
  ],
  "Réinstaller ou mettre à jour": [
   "ui/js/pages/emulation.js"
@@ -4860,6 +5150,18 @@
  ],
  "Relire les sorties audio et l’installation de Dolby Access": [
   "ui/js/dolby-settings.js"
+ ],
+ "Remappé": [
+  "ui/js/pages/game.js"
+ ],
+ "Remapping & Gyroscope par jeu": [
+  "ui/js/whatsnew.js"
+ ],
+ "Remappings actifs : {list}": [
+  "ui/js/pages/game.js"
+ ],
+ "Remappings personnalisés effacés": [
+  "ui/js/pages/game.js"
  ],
  "Remplaçant libre de Lossless Scaling": [
   "ui/js/widget.js"
@@ -4941,6 +5243,9 @@
  "Résumé des fonctions ajoutées dans la dernière mise à jour de KaneMode": [
   "ui/js/pages/settings.js"
  ],
+ "Rétablir le son sur la fiche": [
+  "ui/js/pages/game.js"
+ ],
  "Retiré de « {name} »": [
   "ui/js/pages/game.js"
  ],
@@ -4979,6 +5284,9 @@
  ],
  "Retirer la clé SteamGridDB ?": [
   "ui/js/pages/settings.js"
+ ],
+ "Retirer la piste personnalisée": [
+  "ui/js/pages/game.js"
  ],
  "Retirer la vidéo perso": [
   "ui/js/pages/settings.js"
@@ -5110,6 +5418,9 @@
  "Sans variantes : {list}": [
   "ui/js/pages/settings.js"
  ],
+ "Saut sur gâchette (LB↔A, RB↔B)": [
+  "ui/js/pages/game.js"
+ ],
  "Secteur": [
   "ui/js/qam.js"
  ],
@@ -5134,9 +5445,6 @@
  "Sélection personnalisée": [
   "ui/js/pages/store.js"
  ],
- "Sélection personnalisée d’après vos genres les plus joués (jeux déjà possédés masqués), comparateur Steam / GOG / Epic et liste de souhaits.": [
-  "ui/js/whatsnew.js"
- ],
  "Sélectionné : {a} · actif : {b}": [
   "ui/js/dolby-settings.js"
  ],
@@ -5156,6 +5464,18 @@
  ],
  "Sélectionnez Playnite.DesktopApp.exe si sa version portable n’est pas détectée": [
   "ui/js/accounts-settings.js"
+ ],
+ "Sélectionnez un jeu ci-dessous pour le déplacer vers un autre disque (natif pour Steam, jonction NTFS transparente pour les autres boutiques) ou ouvrir sa fiche.": [
+  "ui/js/pages/settings.js"
+ ],
+ "Sensibilité : {s}×": [
+  "ui/js/pages/game.js"
+ ],
+ "Sensibilité du gyroscope": [
+  "ui/js/pages/game.js"
+ ],
+ "Sensibilité du gyroscope : {s}×": [
+  "ui/js/pages/game.js"
  ],
  "Seule l’app native peut devenir l’application d’accueil : native\\build.ps1 -Register": [
   "ui/js/pages/settings.js"
@@ -5179,7 +5499,7 @@
  "site du fabricant injoignable": [
   "ui/js/pages/settings.js"
  ],
- "Smart Launch Watcher": [
+ "Smart Launch, Auto-TDP & Clavier Select + Y": [
   "ui/js/whatsnew.js"
  ],
  "Smooth Motion": [
@@ -5302,6 +5622,12 @@
  "Stick : curseur · A : clic": [
   "ui/js/widget.js"
  ],
+ "Sticks : {a}": [
+  "ui/js/pages/game.js"
+ ],
+ "Sticks inversés (Gaucher)": [
+  "ui/js/pages/game.js"
+ ],
  "Stockage": [
   "ui/js/pages/settings.js"
  ],
@@ -5331,6 +5657,9 @@
  ],
  "Style enregistré": [
   "ui/js/pages/settings.js"
+ ],
+ "Style Nintendo (A↔B, X↔Y)": [
+  "ui/js/pages/game.js"
  ],
  "Style préféré des jaquettes": [
   "ui/js/pages/settings.js"
@@ -5370,6 +5699,9 @@
  ],
  "Super Resolution": [
   "ui/js/widget.js"
+ ],
+ "Supprime la copie partielle et conserve le jeu d’origine intact": [
+  "ui/js/pages/settings.js"
  ],
  "Supprime les zooms, fondus et reflets": [
   "ui/js/pages/settings.js"
@@ -5517,6 +5849,9 @@
  "Toujours": [
   "ui/js/pages/settings.js"
  ],
+ "Toujours actif": [
+  "ui/js/pages/game.js"
+ ],
  "Toujours afficher la boutique": [
   "ui/js/pages/settings.js"
  ],
@@ -5550,6 +5885,9 @@
   "ui/js/pages/library.js",
   "ui/js/widget.js"
  ],
+ "Tout ce qui touche aux boutiques, bons plans, comparateur Steam / GOG / Epic, liste de souhaits et plateformes installées est réuni dans Boutique · Pour vous.": [
+  "ui/js/whatsnew.js"
+ ],
  "Tout effacer": [
   "ui/js/statusbar.js"
  ],
@@ -5580,6 +5918,9 @@
  ],
  "Toutes les versions, notes de version et manuels": [
   "ui/js/pages/settings.js"
+ ],
+ "Transforme les mouvements de la manette (DualSense, DualShock 4, Switch Pro) ou de la console (ROG Ally / Ally X) en visée souris fluide en jeu.": [
+  "ui/js/pages/game.js"
  ],
  "Trois ambiances graves, sans clic aigu": [
   "ui/js/personalization-settings.js"
@@ -5636,6 +5977,12 @@
   "ui/js/qam.js",
   "ui/js/widget.js"
  ],
+ "Un déplacement est déjà en cours": [
+  "host/lib/storage-move.js"
+ ],
+ "Un dossier du même nom existe déjà sur le disque cible": [
+  "host/lib/storage-move.js"
+ ],
  "Un dossier qui contient exefs, romfs ou cheats": [
   "ui/js/pages/emulation.js"
  ],
@@ -5653,6 +6000,9 @@
  ],
  "Un seul clic sans attendre d’appui long · jamais utilisé par les jeux PC": [
   "ui/js/pages/settings.js"
+ ],
+ "Un seul disque est disponible sur ce PC": [
+  "ui/js/pages/game.js"
  ],
  "Une adresse web ou un lien d’application (steam://, ms-settings:…) qui s’ouvre dans le navigateur ou l’appli associée.": [
   "ui/js/pages/add.js"
@@ -5719,8 +6069,8 @@
  "Vent": [
   "ui/js/statusbar.js"
  ],
- "Vérification automatique des manettes, de HidHide, du TDP et de l’hôte au réveil, plus ajout en 1 clic des services Cloud Gaming.": [
-  "ui/js/whatsnew.js"
+ "Vérification de copie incomplète : la source a été conservée intacte": [
+  "host/lib/storage-move.js"
  ],
  "Vérification de la clé…": [
   "ui/js/pages/settings.js"
@@ -5748,6 +6098,9 @@
  ],
  "Vérifier les pilotes graphiques": [
   "ui/js/pages/settings.js"
+ ],
+ "Vers le disque {letter} · {free} libres{warn}": [
+  "ui/js/pages/game.js"
  ],
  "Version {a} disponible": [
   "ui/js/pages/settings.js"
@@ -5842,6 +6195,9 @@
  "Volume de l’interface": [
   "ui/js/personalization-settings.js"
  ],
+ "Volume de la musique": [
+  "ui/js/personalization-settings.js"
+ ],
  "Volume du son": [
   "ui/js/pages/settings.js"
  ],
@@ -5881,8 +6237,8 @@
  "Vue des tâches": [
   "ui/js/pages/settings.js"
  ],
- "Watchdog de veille & Cloud": [
-  "ui/js/whatsnew.js"
+ "Web": [
+  "ui/js/pages/add.js"
  ],
  "Wi-Fi": [
   "ui/js/main.js",
@@ -5971,8 +6327,5 @@
  ],
  "Xbox / standard": [
   "ui/js/pages/settings.js"
- ],
- "Xbox Cloud Gaming": [
-  "ui/js/pages/add.js"
  ]
 }

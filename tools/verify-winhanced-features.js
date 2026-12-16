@@ -6,6 +6,9 @@ const os = require('node:os');
 const path = require('node:path');
 const autoTdpLib = require('../host/lib/auto-tdp');
 const storeDiscoveryLib = require('../host/lib/store-discovery');
+const cloudConsoleLib = require('../host/lib/cloud-console');
+const gameMusicLib = require('../host/lib/game-music');
+const storageMoveLib = require('../host/lib/storage-move');
 
 test('Auto-TDP : montée rapide en déficit, maintien en zone stable et baisse lissée en surplus', () => {
   // Déficit important (46 i/s pour 60 visés) → +3 W immédiat
@@ -117,4 +120,83 @@ test('Boutique « Pour vous » : profil d’affinités, exclusion des jeux poss�
   const w2 = svc.toggleWishlist(cyber);
   assert.equal(w2.wishlisted, false);
   assert.equal(svc.feed({ allowRefresh: false }).wishlist.length, 0);
+});
+
+test('Cloud & Consoles : détection Chiaki-ng, PXPlay, Better xCloud et GeForce NOW', t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kanemode-cloud-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const pf = path.join(tmp, 'ProgramFiles');
+  const local = path.join(tmp, 'LocalAppData');
+  const chiaki = path.join(pf, 'chiaki-ng', 'chiaki-ng.exe');
+  const pxplay = path.join(local, 'Programs', 'PXPlay', 'PXPlay.exe');
+  const edge = path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe');
+  for (const f of [chiaki, pxplay, edge]) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, 'bin');
+  }
+  const res = cloudConsoleLib.detectServices({
+    env: { ProgramFiles: pf, 'ProgramFiles(x86)': pf, LOCALAPPDATA: local, APPDATA: local, USERPROFILE: tmp },
+    libraryGames: [{ name: 'Chiaki-ng (PS5 / PS4)', launch: { target: chiaki } }],
+  });
+  const ch = res.items.find(x => x.id === 'chiaki');
+  const px = res.items.find(x => x.id === 'pxplay');
+  const bx = res.items.find(x => x.id === 'better-xcloud');
+  assert.equal(ch.installed, true);
+  assert.equal(ch.inLibrary, true);
+  assert.equal(ch.args, '--fullscreen');
+  assert.equal(px.installed, true);
+  assert.equal(px.inLibrary, false);
+  assert.equal(bx.exe, edge);
+  assert.match(bx.args, /--app=https:\/\/www\.xbox\.com\/play/);
+});
+
+test('Musique sur la fiche de jeu : priorité piste perso > DATA/music > OST locale', t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kanemode-music-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const installDir = path.join(tmp, 'GameA');
+  const ostDir = path.join(installDir, 'Soundtrack');
+  const musicDir = path.join(tmp, 'data-music');
+  fs.mkdirSync(ostDir, { recursive: true });
+  fs.mkdirSync(musicDir, { recursive: true });
+  const ostFile = path.join(ostDir, '01_main_theme.mp3');
+  const dataFile = path.join(musicDir, 'steam_123.ogg');
+  const customFile = path.join(tmp, 'custom.wav');
+  for (const f of [ostFile, dataFile, customFile]) fs.writeFileSync(f, 'audio');
+
+  const g = { id: 'steam:123', installDir };
+  assert.equal(gameMusicLib.resolveGameMusic(g, { overridePath: customFile, musicDir }).source, 'custom');
+  assert.equal(gameMusicLib.resolveGameMusic(g, { musicDir }).source, 'data');
+  assert.equal(gameMusicLib.resolveGameMusic({ id: 'steam:999', installDir }, { musicDir }).file, ostFile);
+  assert.equal(gameMusicLib.isAudioFile(path.join(tmp, 'notaudio.txt')), false);
+});
+
+test('Gestion du stockage : déplacement Steam natif (copie vérifiée + acf + libraryfolders.vdf)', async t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kanemode-move-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const steamRoot = path.join(tmp, 'Steam');
+  const srcLib = path.join(steamRoot, 'steamapps');
+  const srcGame = path.join(srcLib, 'common', 'HadesTest');
+  const dstLib = path.join(tmp, 'DriveD', 'SteamLibrary');
+  fs.mkdirSync(srcGame, { recursive: true });
+  fs.mkdirSync(path.join(dstLib, 'steamapps', 'common'), { recursive: true });
+  fs.writeFileSync(path.join(srcGame, 'game.bin'), 'hello-world-data');
+  const acfPath = path.join(srcLib, 'appmanifest_9999.acf');
+  fs.writeFileSync(acfPath, '"AppState"\n{\n\t"appid"\t\t"9999"\n}\n');
+  const vdfPath = path.join(srcLib, 'libraryfolders.vdf');
+  const escSrc = steamRoot.replace(/\\/g, '\\\\');
+  fs.writeFileSync(vdfPath, `"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"${escSrc}"\n\t\t"apps"\n\t\t{\n\t\t\t"9999"\t\t"16"\n\t\t}\n\t}\n}\n`);
+
+  assert.equal(storageMoveLib.updateSteamLibraryVdf(vdfPath, dstLib, 9999, 16), true);
+  const updated = fs.readFileSync(vdfPath, 'utf8');
+  assert.match(updated, /"1"/);
+  assert.match(updated, /"9999"\s+"16"/);
+
+  const mv = storageMoveLib.inspectMovable(
+    { id: 'steam:9999', source: 'steam', installed: true, sizeOnDisk: 1024, installDir: srcGame },
+    [{ letter: 'C:', free: 50e9, total: 100e9 }, { letter: 'D:', free: 80e9, total: 100e9 }],
+  );
+  assert.equal(mv.movable, true);
+  assert.equal(mv.targets.length, 1);
+  assert.equal(mv.targets[0].enoughSpace, true);
 });

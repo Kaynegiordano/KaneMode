@@ -4,14 +4,13 @@ import { t } from './i18n.js';
 import { esc } from './core.js';
 import { dialog } from './widgets.js';
 
-export async function showWhatsNew(version = '4.46.0') {
+export async function showWhatsNew(version = '5.0.0') {
   const items = [
-    [t('Boutique · Pour vous'), t('Sélection personnalisée d’après vos genres les plus joués (jeux déjà possédés masqués), comparateur Steam / GOG / Epic et liste de souhaits.')],
-    [t('Smart Launch Watcher'), t('Détection immédiate des fenêtres bloquantes au lancement (UAC, EULA, conflit cloud, anti-triche, redistribuables) avec activation temporaire du mode souris.')],
-    [t('Auto-TDP dynamique'), t('Régulation automatique des watts en jeu pour tenir votre cible d’images/s (30, 40, 45, 60 i/s) et économiser la batterie.')],
-    [t('Clavier virtuel système'), t('Accessible partout par-dessus les jeux et lanceurs via Select + Y, l’accès rapide ou le widget Game Bar, sans voler le focus.')],
-    [t('Batterie des manettes'), t('Niveau en direct dans la barre d’état et l’accès rapide pour les manettes sans fil Xbox, DualSense, DualShock 4 et Switch, avec alerte sous 20 %.')],
-    [t('Watchdog de veille & Cloud'), t('Vérification automatique des manettes, de HidHide, du TDP et de l’hôte au réveil, plus ajout en 1 clic des services Cloud Gaming.')],
+    [t('Boutique · Pour vous & accueil épuré'), t('Tout ce qui touche aux boutiques, bons plans, comparateur Steam / GOG / Epic, liste de souhaits et plateformes installées est réuni dans Boutique · Pour vous.')],
+    [t('Remapping & Gyroscope par jeu'), t('Profils de boutons/sticks (préréglages + touches perso) et viseur gyro-souris (DualSense, DualShock 4, Switch Pro et capteur intégré ROG Ally) par jeu.')],
+    [t('Musique de fiche & Déplacement de jeux'), t('Bande-son ambiante avec fondu doux sur chaque fiche de jeu, et déplacement sécurisé des jeux entre disques (natif Steam ou jonction NTFS transparente).')],
+    [t('Consoles & Cloud Gaming'), t('Détection directe de Chiaki-ng / PXPlay (PS5 / PS4), Better xCloud (Xbox Cloud & Remote Play en plein écran), GeForce NOW, Boosteroid et Amazon Luna.')],
+    [t('Smart Launch, Auto-TDP & Clavier Select + Y'), t('Gestion automatique des fenêtres bloquantes au lancement, régulation dynamique des watts vers votre cible d’images/s, clavier virtuel système et batterie des manettes.')],
   ];
   const html = items.map(([title, desc]) => `<b>• ${esc(title)}</b> — ${esc(desc)}`).join('<br><br>');
   await dialog({

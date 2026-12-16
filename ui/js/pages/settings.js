@@ -4,7 +4,7 @@ import { el, esc, icon, api, lib, settings, saveSettings, effectiveSettings, set
 import { definePage, nav, padLive, mouseDiagnostic, focusIn, go, focused, setFocus, renderHints, refresh, narrowSettingsMq } from '../nav.js';
 import { segmented, switchRow, openKeyboard, confirmDialog, dialog } from '../widgets.js';
 import { pickFile } from './add.js';
-import { openGame, openStreaming } from './game.js';
+import { openGame, openStreaming, moveGameStorageDialog } from './game.js';
 import { playBoot, chime } from '../boot.js';
 import { sleepNow } from '../power.js';
 import { showScreensaver } from '../screensaver.js';
@@ -1049,16 +1049,63 @@ const BUILDERS = {
 
   async storage(s) {
     h2(s, 'i-drive', t('Stockage'));
-    const drives = await api.get('/api/storage');
+    const [rawDrives, moveJob] = await Promise.all([
+      api.get('/api/storage').catch(() => []),
+      api.get('/api/storage/move').catch(() => ({ phase: 'idle' })),
+    ]);
+    const drives = Array.isArray(rawDrives) ? rawDrives : [];
+    const activeJob = moveJob && ['measuring', 'copying', 'finalizing'].includes(moveJob.phase);
+    if (activeJob) {
+      const phaseLbl = moveJob.phase === 'measuring' ? t('Calcul de la taille…')
+        : moveJob.phase === 'finalizing' ? t('Finalisation et vérification…')
+          : t('{pct} % ({done} / {tot})', { pct: moveJob.percent || 0, done: fmt.size(moveJob.bytesCopied || 0), tot: fmt.size(moveJob.bytesTotal || 0) });
+      const card = el('div', 'drive', `<div class="drive-head"><b>${esc(t('Déplacement : {name}', { name: moveJob.gameName || '' }))}</b><small>${esc(moveJob.from || '')} → ${esc(moveJob.to || '')} · ${esc(phaseLbl)}</small></div>` +
+        `<div class="drive-bar"><i class="games" style="width:${Math.max(2, moveJob.percent || 0)}%"></i></div>`);
+      s.append(card);
+      if (moveJob.phase !== 'finalizing') {
+        actionRow(s, 'i-trash', t('Annuler le déplacement en cours'), t('Supprime la copie partielle et conserve le jeu d’origine intact'), async () => {
+          await api.post('/api/storage/move/cancel');
+          toast(t('Annulation demandée…'));
+          setTimeout(() => rerender(), 800);
+        }, 'move-cancel');
+      }
+      setTimeout(() => { if (s.isConnected) rerender(); }, 1800);
+    } else if (moveJob && moveJob.phase === 'error' && moveJob.error) {
+      s.append(el('div', 'notice', esc(t('Dernier déplacement interrompu ({name}) : {err}', { name: moveJob.gameName || '', err: moveJob.error }))));
+    }
+    const multiDrive = Array.isArray(drives) && drives.length > 1;
+    if (multiDrive) {
+      s.append(el('div', 'notice', t('Sélectionnez un jeu ci-dessous pour le déplacer vers un autre disque (natif pour Steam, jonction NTFS transparente pour les autres boutiques) ou ouvrir sa fiche.')));
+    }
     for (const d of drives) {
       const games = d.games.reduce((a, g) => a + g.size, 0);
       const used = d.total - d.free;
       s.append(el('div', 'drive', t('<div class="drive-head"><b>Disque {letter}</b><small>{gb} libres sur {gb2}</small></div>\n        <div class="drive-bar"><i class="games" style="width:{toFixed}%"></i><i class="other" style="width:{toFixed2}%"></i></div>\n        <div class="legend"><span style="--c:var(--accent)">Jeux {gb3}</span><span style="--c:rgba(255,255,255,.28)">Autres {gb4}</span><span style="--c:rgba(255,255,255,.08)">Libre {gb5}</span></div>', { letter: d.letter, gb: fmt.gb(d.free), gb2: fmt.gb(d.total), toFixed: (100 * games / d.total).toFixed(2), toFixed2: (100 * Math.max(0, used - games) / d.total).toFixed(2), gb3: fmt.gb(games), gb4: fmt.gb(Math.max(0, used - games)), gb5: fmt.gb(d.free) })));
-      for (const g of d.games.slice(0, 8)) {
+      for (const g of d.games.slice(0, 12)) {
         const e = lib.byId(g.id);
-        const r = el('div', 'set-row nav', `<div class="txt"><b>${esc(g.name)}</b><small>${fmt.size(g.size)}</small></div><span></span>`);
+        const sub = `${fmt.size(g.size)}${g.movable && multiDrive ? ' · ' + t('Déplaçable') : ''}`;
+        const r = el('div', 'set-row nav', `<div class="txt"><b>${esc(g.name)}</b><small>${esc(sub)}</small></div><span></span>`);
         r.style.gridTemplateColumns = '1fr auto';
-        s.append(e ? nav(r, () => openGame(e), 'store:' + g.id) : r);
+        const onPick = async () => {
+          if (multiDrive && g.movable && e) {
+            const act = await dialog({
+              title: g.name,
+              text: t('Installé sur <b>{letter}</b> ({size}).', { letter: esc(d.letter), size: fmt.size(g.size) }),
+              buttons: [
+                { label: t('Déplacer vers un autre disque…'), value: 'move', icon: 'i-drive', primary: true },
+                { label: t('Ouvrir la fiche du jeu'), value: 'open', icon: 'i-play' },
+                { label: t('Fermer'), value: null },
+              ],
+            });
+            if (act === 'move') {
+              const started = await moveGameStorageDialog(e, () => setTimeout(() => rerender(), 400));
+              if (started) rerender();
+            } else if (act === 'open') openGame(e);
+          } else if (e) {
+            openGame(e);
+          }
+        };
+        s.append(e ? nav(r, onPick, 'store:' + g.id) : r);
       }
     }
   },
@@ -1092,7 +1139,7 @@ const BUILDERS = {
     updatesBlock(s);
     actionRow(s, 'i-star', t('Nouveautés de cette version'), t('Résumé des fonctions ajoutées dans la dernière mise à jour de KaneMode'), async () => {
       const u = await api.get('/api/update').catch(() => null);
-      showWhatsNew((u && u.current) || '4.46.0');
+      showWhatsNew((u && u.current) || '5.0.0');
     }, 'whats-new');
     h2(s, 'i-cpu', t('Interface'));
     actionRow(s, 'i-restart', t('Redémarrer l’interface'), t('Recharge KaneMode sans quitter'), () => location.reload(), 'reload');

@@ -39,26 +39,39 @@ public sealed class VirtualXbox : IDisposable
 
     private readonly HidGamepads _hid;
     private readonly Func<Use> _use;
+    private readonly Action<int, int>? _sendMouseDelta;
     private readonly HidHideControl _hidHide = new();
+    private readonly HidGyroSensor _imu = new();
+    private readonly GyroMouse _gyroMouse = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly object _lock = new();
     private ViGEmClient? _client;
     private IXbox360Controller? _pad;
     private bool _vigemChecked, _vigem;
+    private volatile PadProfile? _gameProfile;
 
     // Réglages : manette Xbox pour les jeux (interface) ; manette intégrée (gardée ici, manettes.json)
     private volatile bool _enabled, _builtinOn = true;
     private readonly string _choiceFile = Path.Combine(Paths.Data, "manettes.json");
 
-    internal VirtualXbox(HidGamepads hid, Func<Use> use)
+    internal VirtualXbox(HidGamepads hid, Func<Use> use, Action<int, int>? sendMouseDelta = null)
     {
-        _hid = hid; _use = use;
+        _hid = hid; _use = use; _sendMouseDelta = sendMouseDelta;
         try
         {
             if (File.Exists(_choiceFile) && System.Text.Json.JsonDocument.Parse(File.ReadAllText(_choiceFile)).RootElement.TryGetProperty("builtin", out var b))
                 _builtinOn = b.ValueKind != System.Text.Json.JsonValueKind.False;
         }
         catch { _builtinOn = true; }
+    }
+
+    /// <summary>Profil de remapping et/ou de gyroscope propre au jeu actif (null : aucun profil).</summary>
+    internal void SetGameProfile(PadProfile? profile)
+    {
+        _gameProfile = profile;
+        _gyroMouse.Reset();
+        _imu.SetEnabled(profile?.HasGyro == true);
+        _nextPlan = 0;
     }
 
     /// <summary>Vrai si la manette Xbox virtuelle est branchée.</summary>
@@ -208,13 +221,13 @@ public sealed class VirtualXbox : IDisposable
     /// <summary>
     /// Une seule manette XInput native active (ex. ROG Ally X tenue en main sans manette externe, ou PC avec
     /// une seule manette Xbox) est déjà le Joueur 1 (XInput 0) : inutile de créer une manette virtuelle ou
-    /// d'activer HidHide, ce qui évite toute coupure PnP et laisse le mode Xbox de Windows la lire directement.
+    /// d'activer HidHide, sauf si un remapping de boutons par jeu est actif.
     /// </summary>
-    internal static bool NeedsVirtualController(IReadOnlyList<HidGamepads.PadDevice> devices, bool builtinOff)
+    internal static bool NeedsVirtualController(IReadOnlyList<HidGamepads.PadDevice> devices, bool builtinOff, bool hasRemap = false)
     {
         var usable = builtinOff ? devices.Where(d => !d.Builtin).ToList() : devices;
         if (usable.Count == 0) return false;
-        return usable.Any(d => d.Kind != PadKind.XInput) || devices.Count > 1;
+        return hasRemap || usable.Any(d => d.Kind != PadKind.XInput) || devices.Count > 1;
     }
 
     private void Plan(long t)
@@ -226,7 +239,8 @@ public sealed class VirtualXbox : IDisposable
         bool realPads = use is Use.RealPads or Use.DirectPads;
         // Pendant les 4 s où OrdreManettes coupe les vraies manettes, devices tombe à 0 : garder la manette virtuelle branchée en joueur 1
         bool keepDuringReorder = _pad != null && t < _reorderGraceUntil;
-        bool needsVirtual = NeedsVirtualController(devices, builtinOff);
+        bool hasRemap = _gameProfile?.HasRemap == true;
+        bool needsVirtual = NeedsVirtualController(devices, builtinOff, hasRemap);
         _passthrough = _enabled && !realPads && !needsVirtual && !keepDuringReorder && devices.Count == 1 && (!builtinOff || !devices[0].Builtin);
         bool wantPad = _enabled && !realPads && (needsVirtual || keepDuringReorder) && VigemPresent() && HidHideControl.Installed();
 
@@ -556,12 +570,14 @@ public sealed class VirtualXbox : IDisposable
                 if (_rescanFollowupAt != 0 && t >= _rescanFollowupAt) { _rescanFollowupAt = 0; _hid.WakeScan(); _nextPlan = 0; }
                 var pad = _pad;
                 // Qui a la main : revu ~33 fois par seconde (et immédiatement sur Wake)
-                if (_nextPlan == 0 || t - useAt >= 30) { useAt = t; use = pad == null ? Use.RealPads : _use(); }
+                if (_nextPlan == 0 || t - useAt >= 30) { useAt = t; use = _use(); }
+                bool gyroActive = _gameProfile?.HasGyro == true && _sendMouseDelta != null && use is Use.Live or Use.DirectPads;
                 bool live = pad != null && use == Use.Live;
-                if (live != fast)
+                bool fastNeeded = live || gyroActive;
+                if (fastNeeded != fast)
                 {
-                    fast = live;
-                    if (live) timeBeginPeriod(1); else timeEndPeriod(1);
+                    fast = fastNeeded;
+                    if (fast) timeBeginPeriod(1); else timeEndPeriod(1);
                     // Synchronise immédiatement HidHide dès le passage vers le multitâche/jeu ou le retour à KaneMode
                     // (évite tout délai jusqu'à 1 s avec double entrée XInput ou masquage résiduel).
                     lock (_lock) Plan(t);
@@ -573,6 +589,12 @@ public sealed class VirtualXbox : IDisposable
                     Step(pad, t);
                     Rumble();
                     Thread.Sleep(2); // environ 500 fois par seconde (minuterie à 1 ms pendant la recopie)
+                    continue;
+                }
+                if (gyroActive)
+                {
+                    StepGyroOnly(t);
+                    Thread.Sleep(4); // ~250 Hz pour le viseur gyroscopique même en mode manette directe / passthrough
                     continue;
                 }
                 if (pad != null && !_idleSent)
@@ -646,6 +668,16 @@ public sealed class VirtualXbox : IDisposable
             _sourceName = best < 0 ? "" : best < 4 ? "XInput " + best : "HID " + (best - 4);
         }
         var cur = best < 0 ? default : best < 4 ? _x[best] : _h[best - 4];
+        var profile = _gameProfile;
+        // Gyroscope → souris en jeu (DualSense / DualShock 4 / Switch Pro, ou IMU intégrée ROG Ally)
+        if (profile?.HasGyro == true && _sendMouseDelta != null)
+            PumpGyro(profile, cur.Buttons, cur.LT, best, t);
+        // Remapping boutons / sticks propre au jeu
+        if (profile?.HasRemap == true)
+        {
+            var r = PadProfile.ApplyRemap(new PadProfile.RemapState(cur.Buttons, cur.LT, cur.RT, cur.LX, cur.LY, cur.RX, cur.RY), profile);
+            cur = new Pad { Buttons = r.Buttons, LT = r.LT, RT = r.RT, LX = r.LX, LY = r.LY, RX = r.RX, RY = r.RY };
+        }
         // Manette HID non-Xbox : le bouton PS/Home est géré par PadShortcuts → éviter le double déclenchement
         if (StripNonXboxGuide && best >= 4 && _hid.NonXboxSlot(best - 4)) cur.Buttons &= unchecked((ushort)~0x0400);
         if (_pulseGuideUntil != 0)
@@ -654,6 +686,46 @@ public sealed class VirtualXbox : IDisposable
             else _pulseGuideUntil = 0;
         }
         if (!cur.Equals(_sent)) Submit(pad, cur);
+    }
+
+    /// <summary>Lecture gyroscopique seule (mode direct / manette intégrée unique sans ViGEmBus).</summary>
+    private void StepGyroOnly(long t)
+    {
+        var profile = _gameProfile;
+        if (profile == null || !profile.HasGyro || _sendMouseDelta == null) return;
+        ushort btns = 0;
+        byte lt = 0;
+        int bestHid = -1;
+        for (int k = 0; k < HidGamepads.Max; k++)
+        {
+            if (_skipHid.Contains(k) || !_hid.Snapshot(k, out var h)) continue;
+            btns |= h.Buttons;
+            if (h.LT > lt) lt = h.LT;
+            if (h.HasGyro) bestHid = 4 + k;
+        }
+        for (int i = 0; i < 4; i++)
+        {
+            if (i == UserIndex || _skipXInput.Contains(i)) continue;
+            if (XInputGetState(i, out var s) == 0) { btns |= s.Buttons; if (s.LT > lt) lt = s.LT; }
+        }
+        PumpGyro(profile, btns, lt, bestHid, t);
+    }
+
+    private void PumpGyro(PadProfile profile, ushort buttons, byte lt, int bestSource, long nowMs)
+    {
+        bool active = _gyroMouse.IsActive(profile, buttons, lt);
+        float yaw = 0, pitch = 0;
+        bool hasSample = false;
+        if (bestSource >= 4 && _hid.Snapshot(bestSource - 4, out var hs) && hs.HasGyro)
+        {
+            yaw = hs.GyroYaw; pitch = hs.GyroPitch; hasSample = true;
+        }
+        else if (_imu.TryRead(out float iy, out float ip))
+        {
+            yaw = iy; pitch = ip; hasSample = true;
+        }
+        var (dx, dy) = _gyroMouse.Step(yaw, pitch, active && hasSample, nowMs, profile);
+        if (dx != 0 || dy != 0) _sendMouseDelta?.Invoke(dx, dy);
     }
 
     /// <summary>Changement qui compte pour choisir la manette tenue (pas un tremblement de stick).</summary>
@@ -699,6 +771,7 @@ public sealed class VirtualXbox : IDisposable
     public void Dispose()
     {
         _stop.Cancel();
+        _imu.Dispose();
         lock (_lock)
         {
             if (_pad != null) Disconnect("fermeture de KaneMode");

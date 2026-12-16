@@ -44,6 +44,7 @@ public partial class MainWindow
         public bool Cover;
         public bool DirectPads;
         public string PadMode = "auto";
+        public PadProfile? PadProfile;
         public DateTime Started = DateTime.UtcNow;
         public HashSet<IntPtr> Before = new();
         public HashSet<IntPtr> BeforeAll = new();
@@ -92,10 +93,10 @@ public partial class MainWindow
         return full;
     }
 
-    private void StartGameWatch(string id, int steamAppId, string? dir, bool cover, bool alreadyRunning = false, string? name = null, bool directPads = false, string padMode = "auto")
+    private void StartGameWatch(string id, int steamAppId, string? dir, bool cover, bool alreadyRunning = false, string? name = null, bool directPads = false, string padMode = "auto", PadProfile? padProfile = null)
     {
         StopGameWatch();
-        var s = new GameState { Id = id, Name = name, SteamAppId = steamAppId, Dir = GameDir(dir), Cover = cover, DirectPads = directPads, PadMode = padMode, Launched = !alreadyRunning, Before = new(Native.VisibleWindows()), BeforeAll = new(Native.VisibleTopAndModalWindows()) };
+        var s = new GameState { Id = id, Name = name, SteamAppId = steamAppId, Dir = GameDir(dir), Cover = cover, DirectPads = directPads, PadMode = padMode, PadProfile = padProfile, Launched = !alreadyRunning, Before = new(Native.VisibleWindows()), BeforeAll = new(Native.VisibleTopAndModalWindows()) };
         // Les applis Store peuvent afficher leur fenêtre avant le retour de ShellExecute.
         // Conserver le relevé effectué avant le lancement, pas seulement celui après la réponse.
         if (!alreadyRunning && _preparedLaunch is { } prepared && prepared.Id == id)
@@ -104,6 +105,7 @@ public partial class MainWindow
             s.BeforeAll = prepared.BeforeAll;
             if (!s.DirectPads && prepared.DirectPads) s.DirectPads = true;
             if (s.PadMode == "auto" && prepared.PadMode != "auto") s.PadMode = prepared.PadMode;
+            s.PadProfile ??= prepared.PadProfile;
         }
         _preparedLaunch = null;
         if (alreadyRunning)
@@ -114,6 +116,7 @@ public partial class MainWindow
         }
         _game = s;
         _pads.QuitArmed = id.StartsWith("rom:", StringComparison.Ordinal);
+        _xbox.SetGameProfile(_pads.QuitArmed ? null : s.PadProfile);
         _xbox.SetGameLaunching(!_pads.QuitArmed && !s.DirectPads && !alreadyRunning);
         _xbox.Wake();
         if (cover) Topmost = true;
@@ -136,6 +139,7 @@ public partial class MainWindow
         _game = null;
         _pads.QuitArmed = false;
         Topmost = false;
+        _xbox.SetGameProfile(null);
         _xbox.SetGameLaunching(false);
         _xbox.Wake();
     }
@@ -517,7 +521,7 @@ public partial class MainWindow
     // ---------- Demandes de l'interface : état, reprise, arrêt ----------
 
     /// <summary>Le jeu tourne-t-il ? S'il tourne sans être suivi, on le suit (retour ici à sa fermeture).</summary>
-    private void QueryGame(string id, int steamAppId, string? dir, bool directPads = false, string padMode = "auto")
+    private void QueryGame(string id, int steamAppId, string? dir, bool directPads = false, string padMode = "auto", PadProfile? padProfile = null)
     {
         bool running;
         if (_game != null && _game.Id == id)
@@ -529,13 +533,18 @@ public partial class MainWindow
                 _xbox.SetGameLaunching(!_pads.QuitArmed && !_game.DirectPads && !_game.Seen);
                 _xbox.Wake();
             }
+            if (padProfile != null || _game.PadProfile != null)
+            {
+                _game.PadProfile = padProfile;
+                _xbox.SetGameProfile(_pads.QuitArmed ? null : padProfile);
+            }
             running = _game.Seen || IsRunning(_game);
         }
         else
         {
             string? d = GameDir(dir);
             running = (d != null && Native.ProcessesIn(d).Count > 0) || (steamAppId != 0 && SteamRunning(steamAppId));
-            if (running && _game == null) StartGameWatch(id, steamAppId, dir, cover: false, alreadyRunning: true, directPads: directPads, padMode: padMode);
+            if (running && _game == null) StartGameWatch(id, steamAppId, dir, cover: false, alreadyRunning: true, directPads: directPads, padMode: padMode, padProfile: padProfile);
         }
         Post(new { type = "game-state", id, running });
     }

@@ -108,6 +108,19 @@ internal static class DualShockReports
         state.LX = Axis8(p[0]); state.LY = Axis8(p[1], true); state.RX = Axis8(p[2]); state.RY = Axis8(p[3], true);
         state.LT = p[7]; state.RT = p[8];
         Buttons(ref state, p[4], p[5], p[6], dualSenseFull: false);
+        // Gyroscope DualShock 4 (octets 12..17 après l'identifiant : Int16 LE GX=tangage, GY=lacet, GZ=roulis ; ~16 LSB/(°/s))
+        if (p.Length >= 18)
+        {
+            short gx = (short)(p[12] | (p[13] << 8));
+            short gy = (short)(p[14] | (p[15] << 8));
+            short gz = (short)(p[16] | (p[17] << 8));
+            if (gx != 0 || gy != 0 || gz != 0)
+            {
+                state.HasGyro = true;
+                state.GyroPitch = gx / 16.0f;
+                state.GyroYaw = -gy / 16.0f;
+            }
+        }
         // Niveau de batterie DualShock 4 (octet 29 après l'identifiant : bits 0-3 niveau 0..10, bit 4 câble/charge)
         if (p.Length >= 30 && (p[29] != 0 || (p.Length >= 35 && p[34] != 0)))
         {
@@ -128,6 +141,19 @@ internal static class DualShockReports
         state.LX = Axis8(p[0]); state.LY = Axis8(p[1], true); state.RX = Axis8(p[2]); state.RY = Axis8(p[3], true);
         state.LT = p[4]; state.RT = p[5];
         Buttons(ref state, p[7], p[8], p[9], dualSenseFull: true);
+        // Gyroscope DualSense (octets 15..20 à partir de LX : Int16 LE GX=tangage, GY=lacet, GZ=roulis ; ~16 LSB/(°/s))
+        if (p.Length >= 21)
+        {
+            short gx = (short)(p[15] | (p[16] << 8));
+            short gy = (short)(p[17] | (p[18] << 8));
+            short gz = (short)(p[19] | (p[20] << 8));
+            if (gx != 0 || gy != 0 || gz != 0)
+            {
+                state.HasGyro = true;
+                state.GyroPitch = gx / 16.0f;
+                state.GyroYaw = -gy / 16.0f;
+            }
+        }
         // Niveau de batterie DualSense (octet 52 à partir de LX : bits 4-7 état 0=décharge/1=charge/2=pleine, bits 0-3 niveau 0..10)
         if (p.Length >= 53)
         {
@@ -187,6 +213,23 @@ internal static class DualShockReports
                 state.HasBattery = true;
                 state.Charging = (hi & 1) != 0;
                 state.Battery = lvl switch { >= 4 => 100, 3 => 75, 2 => 40, 1 => 15, _ => 5 };
+            }
+            // Gyroscope Switch Pro / Joy-Con : 3 trames IMU (octets 13, 25, 37 ; gyro XYZ à +6, +8, +10 ; ~14,28 LSB/(°/s))
+            if (r.Length >= 49)
+            {
+                int sumY = 0, sumZ = 0;
+                for (int f = 0; f < 3; f++)
+                {
+                    int off = 13 + f * 12 + 6;
+                    sumY += (short)(r[off + 2] | (r[off + 3] << 8));
+                    sumZ += (short)(r[off + 4] | (r[off + 5] << 8));
+                }
+                if (sumY != 0 || sumZ != 0)
+                {
+                    state.HasGyro = true;
+                    state.GyroPitch = -(sumY / 3.0f) / 14.28f;
+                    state.GyroYaw = -(sumZ / 3.0f) / 14.28f;
+                }
             }
             return true;
         }

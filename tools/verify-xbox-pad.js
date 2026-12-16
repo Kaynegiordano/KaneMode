@@ -13,7 +13,7 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   assert.match(vx, /CreateXbox360Controller\(\)/);
   // Émulation, streaming et jeux en manettes directes : vraies manettes, pas de manette virtuelle
   assert.match(vx, /bool realPads = use is Use\.RealPads or Use\.DirectPads;/);
-  assert.match(vx, /bool needsVirtual = NeedsVirtualController\(devices, builtinOff\);/);
+  assert.match(vx, /bool needsVirtual = NeedsVirtualController\(devices, builtinOff, hasRemap\);/);
   assert.match(vx, /_enabled && !realPads && \(needsVirtual \|\| keepDuringReorder\) && VigemPresent\(\) && HidHideControl\.Installed\(\)/);
   // HidHide n'est actif que pendant un jeu ou une superposition externe (jamais quand KaneMode est devant en mode Xbox)
   assert.match(vx, /bool hideAllForGame = wantPad && \(use == Use\.Live \|\| _gameLaunching\);/);
