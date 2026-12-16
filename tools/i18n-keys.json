@@ -231,15 +231,15 @@
   "ui/js/pages/settings.js"
  ],
  "{n} élément": [
-  "ui/js/pages/home.js",
-  "ui/js/pages/settings.js"
+  "ui/js/pages/settings.js",
+  "ui/js/pages/store.js"
  ],
  "{n} élément ajouté à la bibliothèque": [
   "ui/js/pages/add.js"
  ],
  "{n} éléments": [
-  "ui/js/pages/home.js",
-  "ui/js/pages/settings.js"
+  "ui/js/pages/settings.js",
+  "ui/js/pages/store.js"
  ],
  "{n} éléments ajoutés à la bibliothèque": [
   "ui/js/pages/add.js"
@@ -252,12 +252,6 @@
  ],
  "{n} fois": [
   "ui/js/pages/settings.js"
- ],
- "{n} gratuit": [
-  "ui/js/deals.js"
- ],
- "{n} gratuits": [
-  "ui/js/deals.js"
  ],
  "{n} i/s en {mode}": [
   "ui/js/pages/game.js"
@@ -591,23 +585,11 @@
  "<span><i style=\"background:#7cf29a\"></i>Images/s</span>": [
   "ui/js/widget.js"
  ],
- "<span>Gratuit à partir du <b>{dateFr}</b></span>": [
-  "ui/js/deals.js"
- ],
- "<span>Jusqu’au <b>{dateFr}</b></span>": [
-  "ui/js/deals.js"
- ],
  "<span>Mémoire</span><div class=\"bar\"><i id=\"mem-bar\"></i></div><output id=\"mem-val\">—</output>": [
   "ui/js/qam.js"
  ],
- "<span>Nouveauté</span>": [
-  "ui/js/deals.js"
- ],
  "<span>Processeur</span><div class=\"bar\"><i id=\"cpu-bar\"></i></div><output id=\"cpu-val\">—</output>": [
   "ui/js/qam.js"
- ],
- "<span>Sortie à venir</span>": [
-  "ui/js/deals.js"
  ],
  "<span>Type</span>": [
   "ui/js/pages/add.js"
@@ -679,7 +661,7 @@
   "ui/js/pages/settings.js",
   "ui/js/personalization-settings.js"
  ],
- "accueil rangées épingles tuile reprise bons plans": [
+ "accueil rangées épingles tuile reprise": [
   "ui/js/pages/search.js"
  ],
  "Achat et licence existante vérifiés dans Dolby Access avec votre compte Microsoft": [
@@ -1125,6 +1107,9 @@
   "ui/js/pages/settings.js",
   "ui/js/widget.js"
  ],
+ "Aucune boutique ou plateforme détectée sur ce PC.": [
+  "ui/js/pages/store.js"
+ ],
  "Aucune cible de lancement": [
   "host/lib/launch.js"
  ],
@@ -1356,7 +1341,6 @@
   "ui/js/accounts-settings.js"
  ],
  "Bientôt": [
-  "ui/js/deals.js",
   "ui/js/pages/store.js"
  ],
  "BIOS": [
@@ -1380,11 +1364,6 @@
  ],
  "Bon jeu !": [
   "ui/js/pages/game.js"
- ],
- "Bons plans et nouveautés": [
-  "ui/js/deals.js",
-  "ui/js/pages/home.js",
-  "ui/js/pages/settings.js"
  ],
  "Boost bref (pics)": [
   "ui/js/qam.js"
@@ -1420,7 +1399,6 @@
  ],
  "Boutique · Pour vous": [
   "ui/index.html",
-  "ui/js/deals.js",
   "ui/js/pages/search.js",
   "ui/js/whatsnew.js"
  ],
@@ -1433,11 +1411,8 @@
  "Boutiques et lanceurs": [
   "ui/js/pages/settings.js"
  ],
- "Boutiques et plateformes": [
-  "ui/js/pages/home.js"
- ],
  "Boutiques et plateformes <small>{length} détectées sur ce PC</small>": [
-  "ui/js/pages/home.js"
+  "ui/js/pages/store.js"
  ],
  "Bouton Armoury Crate": [
   "ui/js/pages/settings.js"
@@ -2017,9 +1992,6 @@
  "Déconnecter": [
   "ui/js/statusbar.js"
  ],
- "Défilement automatique": [
-  "ui/js/pages/settings.js"
- ],
  "Dégradé ambré, coins carrés, sons graves et animations rapides": [
   "ui/js/personalization-settings.js"
  ],
@@ -2416,7 +2388,7 @@
   "ui/js/pages/settings.js"
  ],
  "Epic": [
-  "ui/js/deals.js"
+  "ui/js/pages/store.js"
  ],
  "Epic Games": [
   "ui/js/core.js",
@@ -2699,14 +2671,13 @@
   "ui/js/widget.js"
  ],
  "Gratuit": [
-  "ui/js/deals.js",
   "ui/js/pages/store.js"
  ],
  "Gratuit à conserver": [
   "ui/js/pages/store.js"
  ],
  "Gratuit bientôt": [
-  "ui/js/deals.js"
+  "ui/js/pages/store.js"
  ],
  "Gratuit et open-source (GitHub officiel) : injecte FSR 3.1 / XeSS + Frame Gen dans vos jeux PC": [
   "ui/js/pages/settings.js"
@@ -2879,9 +2850,6 @@
   "ui/js/personalization-settings.js"
  ],
  "Indications des boutons · compacte : plus de place pour l’interface": [
-  "ui/js/pages/settings.js"
- ],
- "IndieGala, itch.io, Prime Gaming… (GamerPower)": [
   "ui/js/pages/settings.js"
  ],
  "Indiquer un émulateur…": [
@@ -3127,16 +3095,7 @@
  "Jeux et collections affichés dans l’ordre de votre choix": [
   "ui/js/personalization-settings.js"
  ],
- "Jeux gratuits": [
-  "ui/js/pages/settings.js"
- ],
- "Jeux gratuits de la semaine et à venir": [
-  "ui/js/pages/settings.js"
- ],
  "Jeux lancés depuis KaneMode": [
-  "ui/js/pages/settings.js"
- ],
- "Jeux offerts ailleurs": [
   "ui/js/pages/settings.js"
  ],
  "Jeux ouverts ailleurs": [
@@ -3290,9 +3249,6 @@
  ],
  "Lanceur de la boutique": [
   "ui/js/pages/game.js"
- ],
- "Lanceurs détectés": [
-  "ui/js/pages/home.js"
  ],
  "Langue": [
   "ui/js/pages/settings.js"
@@ -4027,7 +3983,6 @@
   "ui/js/statusbar.js"
  ],
  "Nouveau": [
-  "ui/js/deals.js",
   "ui/js/pages/store.js"
  ],
  "nouveau pilote": [
@@ -4035,9 +3990,6 @@
  ],
  "Nouveau pilote : {title} · Paramètres → Appareil et pilotes": [
   "ui/js/main.js"
- ],
- "Nouveautés": [
-  "ui/js/pages/settings.js"
  ],
  "Nouveautés de cette version": [
   "ui/js/pages/settings.js"
@@ -4064,7 +4016,6 @@
   "ui/js/pages/settings.js"
  ],
  "Offert": [
-  "ui/js/deals.js",
   "ui/js/pages/store.js"
  ],
  "Offre introuvable : la liste a peut-être changé": [
@@ -4144,7 +4095,6 @@
   "ui/js/widget.js"
  ],
  "Ouverture dans {label}…": [
-  "ui/js/deals.js",
   "ui/js/pages/store.js"
  ],
  "Ouverture de {emulator}…": [
@@ -4160,7 +4110,6 @@
   "ui/js/pages/game.js"
  ],
  "Ouverture de la page {a}…": [
-  "ui/js/deals.js",
   "ui/js/pages/store.js"
  ],
  "Ouverture de Lossless Scaling…": [
@@ -4452,6 +4401,9 @@
  "Pilotes installés : redémarrez la console pour terminer": [
   "ui/js/pages/settings.js"
  ],
+ "Plateformes": [
+  "ui/js/pages/store.js"
+ ],
  "Playnite est introuvable": [
   "host/lib/accounts.js"
  ],
@@ -4481,9 +4433,6 @@
  ],
  "Police": [
   "ui/js/pages/settings.js"
- ],
- "Populaire": [
-  "ui/js/deals.js"
  ],
  "Portage PC : ses mods se règlent dans le jeu lui-même": [
   "host/server.js"
@@ -4613,18 +4562,8 @@
  "Programme": [
   "ui/js/pages/add.js"
  ],
- "Promos, nouveautés et jeux gratuits de Steam, Epic, GOG…": [
-  "ui/js/pages/home.js"
- ],
  "Promotions": [
-  "ui/js/pages/settings.js",
   "ui/js/pages/store.js"
- ],
- "Promotions et nouveautés": [
-  "ui/js/pages/settings.js"
- ],
- "Promotions, nouveautés et sorties à venir": [
-  "ui/js/pages/settings.js"
  ],
  "Proposé en premier, automatiquement et dans « Parcourir »": [
   "ui/js/pages/settings.js"
@@ -4714,9 +4653,6 @@
  ],
  "Radeon Super Resolution non prise en charge": [
   "native/KaneMode.Amd/Amd.cpp"
- ],
- "Rangée de l’accueil : promotions, nouveautés, sorties à venir et jeux gratuits, relus toutes les 4 heures au plus (jamais pendant un jeu). A sur une offre ouvre sa page dans l’application de la boutique si elle est installée, sinon dans le navigateur.": [
-  "ui/js/pages/settings.js"
  ],
  "Rangées de l’accueil et de l’émulation": [
   "ui/js/pages/settings.js"
@@ -5198,9 +5134,6 @@
  "Sélection personnalisée": [
   "ui/js/pages/store.js"
  ],
- "Sélection personnalisée & comparateur": [
-  "ui/js/deals.js"
- ],
  "Sélection personnalisée d’après vos genres les plus joués (jeux déjà possédés masqués), comparateur Steam / GOG / Epic et liste de souhaits.": [
   "ui/js/whatsnew.js"
  ],
@@ -5319,9 +5252,6 @@
  "Sortie Windows par défaut": [
   "ui/js/dolby-settings.js"
  ],
- "Sorties à venir": [
-  "ui/js/pages/settings.js"
- ],
  "Source": [
   "ui/js/pages/artpicker.js",
   "ui/js/qam.js"
@@ -5354,17 +5284,14 @@
  ],
  "Steam": [
   "ui/js/core.js",
-  "ui/js/deals.js",
-  "ui/js/pages/settings.js"
+  "ui/js/pages/settings.js",
+  "ui/js/pages/store.js"
  ],
  "Steam Deck": [
   "ui/js/pages/settings.js"
  ],
  "Steam va s’ouvrir pour confirmer la désinstallation.": [
   "ui/js/pages/game.js"
- ],
- "Steam, Epic, GOG et plus": [
-  "ui/js/deals.js"
  ],
  "SteamGridDB ou image perso": [
   "ui/js/pages/game.js"
@@ -5731,9 +5658,6 @@
   "ui/js/pages/add.js"
  ],
  "Une boutique fermée met du temps à s’ouvrir avant le jeu. Gardée prête en arrière-plan (sans fenêtre, dans la zone de notification), le jeu démarre tout de suite. Par défaut : les boutiques dont vous avez des jeux installés.": [
-  "ui/js/pages/settings.js"
- ],
- "Une carte toutes les 5 secondes quand la rangée n’est pas parcourue (jamais en effets allégés)": [
   "ui/js/pages/settings.js"
  ],
  "Une collection": [

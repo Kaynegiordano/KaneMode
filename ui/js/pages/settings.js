@@ -35,7 +35,7 @@ export const SECTIONS = [
   ['emulation', 'i-rom', t('Émulation'), ['emulation']],
   ['stream', 'i-stream', t('Streaming'), ['stream']],
   ['look', 'i-palette', t('Apparence'), ['look', 'ambience', 'profiles', 'immersive', 'boot']],
-  ['home', 'i-home', t('Accueil'), ['homeperso', 'deals']],
+  ['home', 'i-home', t('Accueil'), ['homeperso']],
   ['media', 'i-volume', t('Son et image'), ['sounds', 'dolby', 'hdr', 'upscaling']],
   ['pad', 'i-gamepad', t('Manette'), ['pad', 'qam']],
   ['energy', 'i-power', t('Énergie'), ['energy', 'power']],
@@ -86,12 +86,11 @@ function orderList(s, items, orderKey, hiddenKey, prefix) {
     const hidden = new Set(settings[hiddenKey] || []);
     if (prefix === 'home') {
       if (settings.homeApps === false) hidden.add('apps');
-      if (settings.homeStores === false) hidden.add('stores');
     }
     const commit = key => {
       settings[orderKey] = order;
       settings[hiddenKey] = [...hidden];
-      if (prefix === 'home') { settings.homeApps = !hidden.has('apps'); settings.homeStores = !hidden.has('stores'); }
+      if (prefix === 'home') { settings.homeApps = !hidden.has('apps'); }
       saveSettings();
       draw(key);
     };
@@ -793,20 +792,6 @@ const BUILDERS = {
     toggle(s, 'batteryPct', t('Pourcentage de batterie'), t('À côté de l’icône, sur les consoles et PC portables'));
 
     toggle(s, 'notifications', t('Notifications'), t('Nouveaux jeux détectés, ajouts…'));
-  },
-
-  async deals(s) {
-    h2(s, 'i-store', t('Bons plans et nouveautés'));
-    s.append(el('div', 'notice', t('Rangée de l’accueil : promotions, nouveautés, sorties à venir et jeux gratuits, relus toutes les 4 heures au plus (jamais pendant un jeu). A sur une offre ouvre sa page dans l’application de la boutique si elle est installée, sinon dans le navigateur.')));
-    toggle(s, 'dealsSteam', 'Steam', t('Promotions, nouveautés et sorties à venir'));
-    toggle(s, 'dealsEpic', 'Epic Games Store', t('Jeux gratuits de la semaine et à venir'));
-    toggle(s, 'dealsGog', 'GOG', t('Promotions et nouveautés'));
-    toggle(s, 'dealsOther', t('Jeux offerts ailleurs'), t('IndieGala, itch.io, Prime Gaming… (GamerPower)'));
-    toggle(s, 'dealsFree', t('Jeux gratuits'), '');
-    toggle(s, 'dealsPromo', t('Promotions'), '');
-    toggle(s, 'dealsNew', t('Nouveautés'), '');
-    toggle(s, 'dealsSoon', t('Sorties à venir'), '');
-    toggle(s, 'dealsAuto', t('Défilement automatique'), t('Une carte toutes les 5 secondes quand la rangée n’est pas parcourue (jamais en effets allégés)'));
   },
 
   async qam(s) {

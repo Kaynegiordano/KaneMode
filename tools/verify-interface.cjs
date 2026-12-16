@@ -286,7 +286,11 @@ const server=http.createServer(async(req,res)=>{
     await page.evaluate(()=>navigation.go('library',{tab:'src:epic'}));await settled();
     assert.equal(await page.locator('#page-library .card').count(),1);
     assert.equal(await page.evaluate(()=>core.lib.launchers.find(l=>l.id==='epic')?.installed),true);
-    check('Nouvelle boutique Epic et jeu installé : visibles dans Tout et dans la catégorie Epic sans redémarrage');
+    await page.evaluate(()=>navigation.go('home'));await settled();
+    assert.equal(await page.locator('#page-home .deals-block, #page-home .launcher-tile').count(),0);
+    await page.evaluate(()=>navigation.go('store',{tab:'platforms'}));await settled();
+    assert.equal(await page.locator('#page-store [data-key="launcher:epic"]').count(),1);
+    check('Nouvelle boutique Epic et jeu installé : visibles dans Tout, Epic et Boutique → Plateformes (absents de l’accueil)');
     await page.evaluate(async()=>{window.gameActions=await import('./js/pages/game.js');await gameActions.openLauncher(core.lib.launcher('epic'));});
     assert.equal(await page.evaluate(()=>testNativeMessages.at(-1).type),'foreground');
     launchFailure=true;
@@ -362,7 +366,7 @@ const server=http.createServer(async(req,res)=>{
         if(last){await page.evaluate(key=>navigation.focusIn(navigation.page('settings').wrap.lastElementChild,key,{scroll:'instant'}),last);await settled();await visibleFocus('Dernier réglage '+width+' '+scale+' '+section);}
         layouts++;
       }
-      for(const id of ['home','library','game','search','add','media','emulation','artpicker']){
+      for(const id of ['home','library','store','game','search','add','media','emulation','artpicker']){
         await page.evaluate(id=>navigation.go(id,['game','artpicker'].includes(id)?{id:'fixture:0'}:{}),id);await settled();await fit(width+' '+scale+' '+id);layouts++;
       }
     }

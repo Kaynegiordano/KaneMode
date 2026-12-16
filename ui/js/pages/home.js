@@ -1,11 +1,10 @@
-// Accueil : jeux récents (et KanePlay), émulation, applications, boutiques.
+// Accueil : jeux récents (et KanePlay), émulation, applications.
 import { t, tn } from '../i18n.js';
 import { el, esc, icon, lib, fmt, sourceOf, settings, mergeOrder, favs } from '../core.js';
 import { definePage, nav, go, hooks } from '../nav.js';
 import { gameCard } from '../cards.js';
-import { openGame, openLauncher, setBackground, heroUrl, running, resumeGame, launch, queryGame } from './game.js';
+import { openGame, setBackground, heroUrl, running, resumeGame, launch, queryGame } from './game.js';
 import { normalizePins, resumeEntry } from '../personalization.js';
-import { dealsRow, findDeal, dealLine } from '../deals.js';
 
 const byRecent = (a, b) => b.lastPlayed - a.lastPlayed || a.name.localeCompare(b.name, 'fr');
 
@@ -16,15 +15,11 @@ export const HOME_ROWS = [
   { id: 'favorites', label: t('Favoris'), desc: t('Tous vos jeux marqués d’une étoile') },
   { id: 'emulation', label: t('Émulation'), desc: t('Vos ROMs, par dernière partie') },
   { id: 'apps', label: t('Applications'), desc: t('Applis et raccourcis ajoutés') },
-  { id: 'deals', label: t('Bons plans et nouveautés'), desc: t('Promos, nouveautés et jeux gratuits de Steam, Epic, GOG…') },
-  { id: 'stores', label: t('Boutiques et plateformes'), desc: t('Lanceurs détectés') },
 ];
 export function homeRows() {
-  // Une rangée nouvelle (ex. bons plans) prend sa place par défaut, pas la dernière
   const order = mergeOrder(HOME_ROWS.map(r => r.id), settings.homeRows);
   const hidden = new Set(settings.homeHidden || []);
   if (settings.homeApps === false) hidden.add('apps');
-  if (settings.homeStores === false) hidden.add('stores');
   return order.filter(id => !hidden.has(id));
 }
 
@@ -86,20 +81,6 @@ const ROWS = {
     arow.append(nav(add, () => go('add'), 'add'));
     root.append(arow);
   },
-  deals(root) { dealsRow(root); },
-  stores(root, vis) {
-    const installed = lib.launchers.filter(l => l.installed);
-    root.append(el('h2', 'row-title', t('Boutiques et plateformes <small>{length} détectées sur ce PC</small>', { length: installed.length })));
-    const lrow = el('div', 'row');
-    for (const l of installed) {
-      const count = vis.filter(g => g.source === l.id).length;
-      const tile = el('div', 'card tile launcher-tile',
-        `${l.icon ? `<img src="${l.icon}" alt="">` : icon('i-store')}<span>${esc(l.name)}<small>${count ? `${tn(count, '{n} élément', '{n} éléments')} · ` : ''}${esc(l.sub || '')}</small></span>`);
-      tile.style.setProperty('--src', sourceOf(l.id).color);
-      lrow.append(nav(tile, () => openLauncher(l), 'launcher:' + l.id));
-    }
-    root.append(lrow);
-  },
 };
 definePage('home', {
   libBound: true,
@@ -145,13 +126,6 @@ definePage('home', {
     const first = root.querySelector('[data-nav]'); if (first) first.dataset.autofocus = '';
   },
   onFocus(target) {
-    // Offre d'une boutique (rangée des bons plans) : son visuel et ses informations
-    const d = target.dataset.deal && findDeal(target.dataset.deal);
-    if (d) {
-      if (d.image) setBackground(d.image);
-      this.info.innerHTML = `<h1>${esc(d.title)}</h1><p>${dealLine(d)}</p>`;
-      return;
-    }
     const g = target.dataset.id && lib.byId(target.dataset.id);
     if (!g) {
       const collection = target.dataset.key?.startsWith('pin-collection:') && lib.collections.find(c => c.id === target.dataset.key.slice(15));

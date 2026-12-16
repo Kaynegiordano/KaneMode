@@ -1,13 +1,19 @@
 // Boutique & espace « Pour vous » : recommandations personnalisées calculées d'après votre vraie
 // bibliothèque (genres les plus joués, coups de cœur, compatibilité manette, jeux déjà possédés exclus),
 // offres gratuites, promotions multi-boutiques (Steam, GOG, Epic, jeux offerts), comparateur de prix
-// en direct et liste de souhaits (« Suivis »).
+// en direct, liste de souhaits (« Suivis ») et accès direct aux boutiques/plateformes installées.
 import { t, tn, locale } from '../i18n.js';
-import { el, esc, icon, api, toast, store, native, sfx } from '../core.js';
+import { el, esc, icon, api, lib, sourceOf, toast, store, native, sfx } from '../core.js';
 import { definePage, nav, focusIn, focused, glyph, renderHints } from '../nav.js';
 import { dialog, openKeyboard } from '../widgets.js';
-import { STORES } from '../deals.js';
-import { setBackground } from './game.js';
+import { setBackground, openLauncher } from './game.js';
+
+const STORES = {
+  steam: { label: t('Steam'), color: '#1a9fff' },
+  epic: { label: t('Epic'), color: '#3a3a3a' },
+  gog: { label: 'GOG', color: '#8f3fd1' },
+  gamerpower: { label: t('Offert'), color: '#1f9d55' },
+};
 
 const shoulder = k => { const s = el('span', 'shoulder', glyph(k)); s.dataset.glyph = k; return s; };
 
@@ -17,6 +23,7 @@ const TABS = [
   { id: 'promos', label: () => t('Promotions') },
   { id: 'trending', label: () => t('Tendances') },
   { id: 'wishlist', label: () => t('Suivis') },
+  { id: 'platforms', label: () => t('Plateformes') },
 ];
 
 const STORE_FILTERS = [
@@ -56,6 +63,7 @@ function priceHtml(p) {
 let feedCache = store.get('storeFeed', null);
 
 definePage('store', {
+  libBound: true,
   title: () => t('Boutique'),
   initialFocus() { return 'stab:' + (this.tab || 'foryou'); },
   render(params = {}) {
@@ -76,12 +84,14 @@ definePage('store', {
     const strip = el('div', 'row library-tabs');
     strip.setAttribute('role', 'tablist');
     strip.setAttribute('aria-label', t('Boutique'));
+    const installedLaunchers = lib.launchers.filter(l => l.installed);
     const counts = {
       foryou: (data.forYou || []).length,
       free: (data.free || []).length,
       promos: (data.promos || []).length,
       trending: (data.trending || []).length,
       wishlist: (data.wishlist || []).length,
+      platforms: installedLaunchers.length,
     };
     for (const entry of TABS) {
       const b = el('div', 'tab' + (entry.id === this.tab && !this.searchResults ? ' active' : ''),
@@ -93,13 +103,15 @@ definePage('store', {
     bar.append(strip, shoulder('rb'));
 
     const controls = el('div', 'library-actions');
-    const curFilter = STORE_FILTERS.find(f => f[0] === this.storeFilter) || STORE_FILTERS[0];
-    controls.append(nav(el('div', 'chip-btn', `${icon('i-store')}${esc(curFilter[1]())}`), () => {
-      const idx = STORE_FILTERS.findIndex(f => f[0] === this.storeFilter);
-      this.storeFilter = STORE_FILTERS[(idx + 1) % STORE_FILTERS.length][0];
-      this.render();
-      focusIn(this.el, 'sfilter');
-    }, 'sfilter'));
+    if (this.tab !== 'platforms' || this.searchResults) {
+      const curFilter = STORE_FILTERS.find(f => f[0] === this.storeFilter) || STORE_FILTERS[0];
+      controls.append(nav(el('div', 'chip-btn', `${icon('i-store')}${esc(curFilter[1]())}`), () => {
+        const idx = STORE_FILTERS.findIndex(f => f[0] === this.storeFilter);
+        this.storeFilter = STORE_FILTERS[(idx + 1) % STORE_FILTERS.length][0];
+        this.render();
+        focusIn(this.el, 'sfilter');
+      }, 'sfilter'));
+    }
     controls.append(nav(el('div', 'chip-btn primary', `${icon('i-search')}${esc(this.searchResults ? t('Effacer la recherche') : t('Comparer un jeu'))}`), () => {
       if (this.searchResults) {
         this.searchResults = null;
@@ -111,6 +123,26 @@ definePage('store', {
     }, 'ssearch'));
     bar.append(controls);
     root.append(bar);
+
+    if (this.tab === 'platforms' && !this.searchResults) {
+      const vis = lib.visible();
+      root.append(el('h2', 'row-title', t('Boutiques et plateformes <small>{length} détectées sur ce PC</small>', { length: installedLaunchers.length })));
+      if (installedLaunchers.length) {
+        const grid = el('div', 'store-platforms-grid');
+        for (const l of installedLaunchers) {
+          const count = vis.filter(g => g.source === l.id).length;
+          const tile = el('div', 'card tile launcher-tile',
+            `${l.icon ? `<img src="${l.icon}" alt="">` : icon('i-store')}<span>${esc(l.name)}<small>${count ? `${tn(count, '{n} élément', '{n} éléments')} · ` : ''}${esc(l.sub || '')}</small></span>`);
+          tile.style.setProperty('--src', sourceOf(l.id).color);
+          grid.append(nav(tile, () => openLauncher(l), 'launcher:' + l.id));
+        }
+        root.append(grid);
+      } else {
+        root.append(el('div', 'empty', t('Aucune boutique ou plateforme détectée sur ce PC.')));
+      }
+      renderHints();
+      return;
+    }
 
     // En-tête d'affinités « Pour vous »
     const genres = (data.profile && data.profile.topGenres) || [];
@@ -190,8 +222,8 @@ definePage('store', {
   buildCard(d) {
     const sm = storeMeta(d.store, d.shop);
     const pct = d.price && d.price.pct;
-    const badge = d.owned ? t('Possédé') : (d.kind === 'free' || pct === 100) ? t('Gratuit') : pct ? `−${pct} %` : d.kind === 'soon' ? t('Bientôt') : d.kind === 'new' ? t('Nouveau') : null;
-    const badgeCls = d.owned ? 'owned' : (d.kind === 'free' || pct === 100) ? 'free' : pct ? 'promo' : 'new';
+    const badge = d.owned ? t('Possédé') : (d.kind === 'free' || pct === 100) ? t('Gratuit') : d.kind === 'soon-free' ? t('Gratuit bientôt') : pct ? `−${pct} %` : d.kind === 'soon' ? t('Bientôt') : d.kind === 'new' ? t('Nouveau') : null;
+    const badgeCls = d.owned ? 'owned' : (d.kind === 'free' || pct === 100) ? 'free' : d.kind === 'soon-free' || d.kind === 'soon' ? 'soon' : pct ? 'promo' : 'new';
     const subReason = d.reason ? reasonText(d.reason) : (d.genres && d.genres.length ? d.genres.slice(0, 2).join(' · ') : '');
     const c = el('div', 'card wide deal-card store-card' + (d.wishlisted ? ' is-wish' : ''),
       `${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy" decoding="async">` : ''}` +
@@ -342,7 +374,7 @@ definePage('store', {
     this.render();
     this.el.scrollTop = 0;
     if (keepOnTab) focusIn(this.el, 'stab:' + id);
-    else focusIn(this.el.querySelector('.store-spotlight, .store-grid') || this.el);
+    else focusIn(this.el.querySelector('.store-spotlight, .store-grid, .store-platforms-grid') || this.el);
   },
 
   onFocus(target) {

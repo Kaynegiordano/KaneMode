@@ -47,15 +47,12 @@ export const store = {
 
 export const settings = Object.assign({
   wifi: true, bluetooth: false, night: false, sounds: false, brightness: 70, volume: 45, fps: '0', overlay: 'off',
-  accent: '#1a9fff', background: 'art', badges: true, splash: true, bootMode: 'logo', bootSound: 'chime', bootVolume: 70, dimAfter: 5, screensaverAfter: 3, sleepAfterBattery: 15, sleepAfterAC: 0, wakeAnimation: true, cardSize: 'm', corners: 'soft', solidPanels: false, font: 'segoe', clock24: true, clockSeconds: false, batteryPct: true, homeRows: ['recent', 'emulation', 'apps', 'stores'], qamOrder: null, qamHidden: [], tdp: 0, simulateDevice: '', handheldSeen: '', demo: false, hiddenSources: [], sort: 'name',
-  uiScale: 100, reduceMotion: false, highContrast: false, padGlyphs: 'auto', padSwap: false, xboxPad: true, hintsBar: 'full', lowFx: false, notifications: true, homeApps: true, homeStores: true,
+  accent: '#1a9fff', background: 'art', badges: true, splash: true, bootMode: 'logo', bootSound: 'chime', bootVolume: 70, dimAfter: 5, screensaverAfter: 3, sleepAfterBattery: 15, sleepAfterAC: 0, wakeAnimation: true, cardSize: 'm', corners: 'soft', solidPanels: false, font: 'segoe', clock24: true, clockSeconds: false, batteryPct: true, homeRows: ['recent', 'emulation', 'apps'], qamOrder: null, qamHidden: [], tdp: 0, simulateDevice: '', handheldSeen: '', demo: false, hiddenSources: [], sort: 'name',
+  uiScale: 100, reduceMotion: false, highContrast: false, padGlyphs: 'auto', padSwap: false, xboxPad: true, hintsBar: 'full', lowFx: false, notifications: true, homeApps: true,
   // Boutons de la ROG Ally (Command Center, Armoury Crate) : voir Paramètres → Appareil et pilotes
   btnCC: 'taskview', btnAC: 'gamebar', btnACHold: 'home', blockAsusPrompt: true,
   // Game Bar et multitâche sur les manettes non-Xbox (PS / Home, Mute / Capture, Select + LB / RB)
   padGuideShortcuts: true, padGuideShort: 'gamebar', padGuideLong: 'taskview', padExtraAction: 'taskview', padTouchpadExtra: false, padComboShortcuts: true,
-  // Rangée « Bons plans et nouveautés » de l'accueil : sources, catégories, avance automatique
-  dealsSteam: true, dealsEpic: true, dealsGog: true, dealsOther: true,
-  dealsFree: true, dealsPromo: true, dealsNew: true, dealsSoon: true, dealsAuto: true,
   homePins: [], homeResume: true, bigArtMode: true, screensaverStyle: 'art', homeDensity: 'comfortable', soundTheme: 'round', soundVolume: 100, soundMoves: true,
   motionStyle: 'normal', displayMode: 'manual', displayBindings: {}, displayProfiles: {}, immersive: false, immersiveDelay: 6, preventIdleLock: true,
 }, store.get('settings', {}));

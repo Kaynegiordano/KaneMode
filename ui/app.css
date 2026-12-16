@@ -314,7 +314,7 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
 .hero-card .src-badge { top: 10px; bottom: auto; left: 10px; }
 .wide { height: calc(var(--capsule-h) * 0.48); aspect-ratio: 460 / 215; }
 .tile { height: calc(var(--capsule-h) * 0.48); aspect-ratio: 16 / 9; }
-/* Rangée « Bons plans et nouveautés » (js/deals.js) : visuel de la boutique, boutique, remise, titre et prix */
+/* Cartes d'offres et page « Boutique · Pour vous » (js/pages/store.js) */
 .deal-card.wide { height: calc(var(--capsule-h) * 0.6); aspect-ratio: 16 / 9; }
 .deal-card .deal-store, .deal-card .deal-badge {
   position: absolute; top: 8px; z-index: 2; padding: 2px 8px; border-radius: 6px;
@@ -326,7 +326,11 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
 .deal-card .deal-badge.new { background: var(--accent); color: #fff; }
 .deal-card .deal-badge.soon { background: rgba(0, 0, 0, 0.7); }
 .deal-card .deal-badge.owned { background: rgba(34, 48, 66, 0.92); color: #9fc4ec; }
-.store-entry-card { background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 28%, #151e29), #0e141b); border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent); }
+.store-platforms-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px;
+  padding-bottom: 24px;
+}
+.store-platforms-grid .tile { width: 100%; height: auto; aspect-ratio: 16 / 9; }
 .store-affinity {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
   margin: 4px 0 16px; padding: 12px 16px; border-radius: var(--radius);
