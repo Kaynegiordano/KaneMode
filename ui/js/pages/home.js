@@ -1,9 +1,9 @@
-// Accueil : jeux récents (et KanePlay), émulation, applications.
+// Accueil : jeux récents (et KanePlay), émulation, applications, lanceurs (Steam, Epic…).
 import { t, tn } from '../i18n.js';
 import { el, esc, icon, lib, fmt, sourceOf, settings, mergeOrder, favs } from '../core.js';
 import { definePage, nav, go, hooks } from '../nav.js';
 import { gameCard } from '../cards.js';
-import { openGame, setBackground, heroUrl, running, resumeGame, launch, queryGame } from './game.js';
+import { openGame, openLauncher, setBackground, heroUrl, running, resumeGame, launch, queryGame } from './game.js';
 import { normalizePins, resumeEntry } from '../personalization.js';
 
 const byRecent = (a, b) => b.lastPlayed - a.lastPlayed || a.name.localeCompare(b.name, 'fr');
@@ -15,11 +15,13 @@ export const HOME_ROWS = [
   { id: 'favorites', label: t('Favoris'), desc: t('Tous vos jeux marqués d’une étoile') },
   { id: 'emulation', label: t('Émulation'), desc: t('Vos ROMs, par dernière partie') },
   { id: 'apps', label: t('Applications'), desc: t('Applis et raccourcis ajoutés') },
+  { id: 'stores', label: t('Boutiques et plateformes'), desc: t('Lanceurs détectés') },
 ];
 export function homeRows() {
   const order = mergeOrder(HOME_ROWS.map(r => r.id), settings.homeRows);
   const hidden = new Set(settings.homeHidden || []);
   if (settings.homeApps === false) hidden.add('apps');
+  if (settings.homeStores === false) hidden.add('stores');
   return order.filter(id => !hidden.has(id));
 }
 
@@ -80,6 +82,20 @@ const ROWS = {
     const add = el('div', 'card wide more-card', t('{a}<div>Ajouter un jeu ou une appli</div>', { a: icon('i-plus') }));
     arow.append(nav(add, () => go('add'), 'add'));
     root.append(arow);
+  },
+  stores(root, vis) {
+    const installed = lib.launchers.filter(l => l.installed);
+    if (!installed.length) return;
+    root.append(el('h2', 'row-title', t('Boutiques et plateformes <small>{length} détectées sur ce PC</small>', { length: installed.length })));
+    const lrow = el('div', 'row');
+    for (const l of installed) {
+      const count = vis.filter(g => g.source === l.id).length;
+      const tile = el('div', 'card tile launcher-tile',
+        `${l.icon ? `<img src="${l.icon}" alt="">` : icon('i-store')}<span>${esc(l.name)}<small>${count ? `${tn(count, '{n} élément', '{n} éléments')} · ` : ''}${esc(l.sub || '')}</small></span>`);
+      tile.style.setProperty('--src', sourceOf(l.id).color);
+      lrow.append(nav(tile, () => openLauncher(l), 'launcher:' + l.id));
+    }
+    root.append(lrow);
   },
 };
 definePage('home', {

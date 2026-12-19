@@ -86,11 +86,15 @@ function orderList(s, items, orderKey, hiddenKey, prefix) {
     const hidden = new Set(settings[hiddenKey] || []);
     if (prefix === 'home') {
       if (settings.homeApps === false) hidden.add('apps');
+      if (settings.homeStores === false) hidden.add('stores');
     }
     const commit = key => {
       settings[orderKey] = order;
       settings[hiddenKey] = [...hidden];
-      if (prefix === 'home') { settings.homeApps = !hidden.has('apps'); }
+      if (prefix === 'home') {
+        settings.homeApps = !hidden.has('apps');
+        settings.homeStores = !hidden.has('stores');
+      }
       saveSettings();
       draw(key);
     };

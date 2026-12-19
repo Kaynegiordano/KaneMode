@@ -144,6 +144,18 @@ definePage('store', {
       return;
     }
 
+    // Accès rapide 1 clic aux boutiques installées (Steam, Epic, GOG…) dès l'ouverture de « Pour vous »
+    if (this.tab === 'foryou' && !this.searchResults && installedLaunchers.length) {
+      const qbar = el('div', 'row store-quick-launchers');
+      for (const l of installedLaunchers) {
+        const chip = el('div', 'chip-btn store-launcher-pill',
+          `${l.icon ? `<img src="${esc(l.icon)}" alt="">` : icon('i-store')}<span>${esc(l.name)}</span>`);
+        chip.style.setProperty('--src', sourceOf(l.id).color);
+        qbar.append(nav(chip, () => openLauncher(l), 'qlaunch:' + l.id));
+      }
+      root.append(qbar);
+    }
+
     // En-tête d'affinités « Pour vous »
     const genres = (data.profile && data.profile.topGenres) || [];
     if (this.tab === 'foryou' && !this.searchResults && genres.length) {

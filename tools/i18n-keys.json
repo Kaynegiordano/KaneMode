@@ -249,6 +249,7 @@
   "ui/js/pages/settings.js"
  ],
  "{n} élément": [
+  "ui/js/pages/home.js",
   "ui/js/pages/settings.js",
   "ui/js/pages/store.js"
  ],
@@ -256,6 +257,7 @@
   "ui/js/pages/add.js"
  ],
  "{n} éléments": [
+  "ui/js/pages/home.js",
   "ui/js/pages/settings.js",
   "ui/js/pages/store.js"
  ],
@@ -1511,7 +1513,11 @@
  "Boutiques et lanceurs": [
   "ui/js/pages/settings.js"
  ],
+ "Boutiques et plateformes": [
+  "ui/js/pages/home.js"
+ ],
  "Boutiques et plateformes <small>{length} détectées sur ce PC</small>": [
+  "ui/js/pages/home.js",
   "ui/js/pages/store.js"
  ],
  "Bouton Armoury Crate": [
@@ -3623,6 +3629,9 @@
  ],
  "Lanceur de la boutique": [
   "ui/js/pages/game.js"
+ ],
+ "Lanceurs détectés": [
+  "ui/js/pages/home.js"
  ],
  "Langue": [
   "ui/js/pages/settings.js"

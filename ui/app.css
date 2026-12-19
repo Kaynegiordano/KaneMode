@@ -331,6 +331,15 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
   padding-bottom: 24px;
 }
 .store-platforms-grid .tile { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+.store-quick-launchers {
+  gap: 10px; padding: 4px 0 14px; scroll-padding: 0 4px;
+}
+.store-launcher-pill {
+  flex: none; padding: 8px 14px; gap: 9px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--src, var(--accent)) 36%, rgba(25, 34, 46, 0.92)), rgba(20, 27, 36, 0.92));
+  border: 1px solid color-mix(in srgb, var(--src, var(--accent)) 45%, rgba(255, 255, 255, 0.1));
+}
+.store-launcher-pill img, .store-launcher-pill svg { width: 20px; height: 20px; object-fit: contain; flex: none; }
 .store-affinity {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
   margin: 4px 0 16px; padding: 12px 16px; border-radius: var(--radius);
@@ -801,6 +810,18 @@ h1.game-logo { font-size: clamp(32px, 4vw, 64px); margin: 0; font-weight: 800; l
 .menu-item.current::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
 .menu-item.current.focused::before { background: var(--accent); }
 .menu-sep { height: 1px; background: var(--line); margin: 10px 24px; }
+.menu-launchers { gap: 8px; padding: 4px 12px 8px; scroll-padding: 0 12px; }
+.menu-launchers[hidden] { display: none; }
+.menu-launcher-chip {
+  flex: none; display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: #dce7f5; cursor: pointer;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--src, var(--accent)) 38%, rgba(24, 32, 44, 0.95)), rgba(18, 24, 33, 0.95));
+  border: 1px solid color-mix(in srgb, var(--src, var(--accent)) 45%, rgba(255, 255, 255, 0.12));
+  transition: background 110ms, color 110ms, transform 110ms;
+}
+.menu-launcher-chip img, .menu-launcher-chip svg { width: 16px; height: 16px; object-fit: contain; fill: currentColor; flex: none; }
+.menu-launcher-chip.focused { background: #ffffff; color: #0e141b; border-color: #ffffff; }
+.menu-launcher-chip.focused svg { fill: #0e141b; }
 .menu-foot { margin-top: auto; padding: 16px 24px; color: var(--muted); font-size: 12px; line-height: 1.6; border-top: 1px solid var(--line); }
 
 /* Accès rapide façon SteamOS 3.6 : contenu défilant à gauche + rail d'icônes vertical à droite */
@@ -1029,9 +1050,44 @@ body.monitor.pinned #mon { background: rgba(12, 15, 20, calc(0.6 * var(--mon-opa
 .hud-history-legend { display: flex; gap: 12px; font-size: 10px; color: var(--muted); margin-top: 4px; }
 .hud-history-legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
 
-/* Lettre en cours dans la bibliothèque triée par nom (comme SteamOS) */
-.letter-hint { position: fixed; top: 50%; right: 18px; z-index: 40; width: 76px; height: 76px; margin-top: -38px; display: grid; place-items: center; border-radius: 16px; background: rgba(12, 15, 20, 0.85); border: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); color: #fff; font-size: 44px; font-weight: 700; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); opacity: 0; transform: translateX(12px); transition: opacity 160ms ease, transform 160ms ease, top 180ms ease; pointer-events: none; }
+/* Lettre en cours dans la bibliothèque triée par nom (repère sur les jaquettes, barre A–Z et grande lettre latérale façon SteamOS) */
+.letter-hint {
+  position: fixed; top: 50%; right: 24px; z-index: 40; width: 112px; height: 112px; margin-top: -56px;
+  display: grid; place-items: center; border-radius: 22px;
+  background: rgba(11, 16, 23, 0.92); backdrop-filter: blur(14px);
+  border: 2.5px solid color-mix(in srgb, var(--accent) 82%, #ffffff);
+  color: #fff; font-size: 62px; font-weight: 800; letter-spacing: -0.02em;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.68), 0 0 24px color-mix(in srgb, var(--accent) 32%, transparent);
+  opacity: 0; transform: translateX(14px) scale(0.92);
+  transition: opacity 160ms ease, transform 160ms ease, top 160ms ease; pointer-events: none;
+}
 .letter-hint.show { opacity: 1; transform: none; }
+body.lowfx .letter-hint { backdrop-filter: none; }
+.alpha-bar {
+  gap: 6px; padding: 2px var(--gutter) 12px; scroll-padding: 0 var(--gutter); align-items: center;
+}
+.alpha-pill {
+  flex: none; min-width: 34px; height: 34px; padding: 0 10px; border-radius: 10px;
+  display: inline-grid; place-items: center; cursor: pointer;
+  font-size: 15px; font-weight: 800; color: #b8c7d9;
+  background: rgba(255, 255, 255, 0.055); border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background 120ms, color 120ms, border-color 120ms, transform 120ms;
+}
+.alpha-pill.active {
+  color: #fff; background: color-mix(in srgb, var(--accent) 32%, rgba(20, 28, 38, 0.95));
+  border-color: color-mix(in srgb, var(--accent) 75%, transparent);
+}
+.alpha-pill.focused {
+  background: #ffffff; color: #0e141b; border-color: #ffffff; transform: scale(1.08);
+}
+.letter-mark {
+  position: absolute; top: 8px; left: 8px; z-index: 4;
+  min-width: 32px; height: 32px; padding: 0 9px; border-radius: 9px;
+  display: inline-grid; place-items: center; pointer-events: none;
+  background: rgba(10, 15, 22, 0.88); border: 1.5px solid color-mix(in srgb, var(--accent) 72%, rgba(255, 255, 255, 0.25));
+  color: #ffffff; font-size: 17px; font-weight: 800; line-height: 1;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+}
 
 /* Fond du jeu tiré au hasard sur SteamGridDB, net ; un voile sombre au centre garde le logo lisible */
 #launch .launch-bg { position: absolute; inset: -40px; background: center / cover no-repeat; filter: brightness(0.6); transform: scale(1.05); transition: background-image 500ms ease; animation: slowzoom 30s linear both; }

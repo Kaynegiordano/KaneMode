@@ -1,6 +1,6 @@
 // Démarrage : pages, menus latéraux, accès rapide, barre d'état, synchronisation avec l'hôte.
 import { t, locale, translateDom } from './i18n.js';
-import { $, $$, el, esc, icon, api, lib, settings, saveSettings, applyTheme, toast, busy, on, fmt, native, store } from './core.js';
+import { $, $$, el, esc, icon, api, lib, settings, saveSettings, applyTheme, toast, busy, on, fmt, native, store, sourceOf } from './core.js';
 import { state, go, refresh, openLayer, closeLayer, topLayer, currentPage, actions, hooks, focusIn, nav, resetHistory, input, setNativePads, resumeNavigation } from './nav.js';
 import { swapArt } from './cards.js';
 import { confirmDialog, dialog } from './widgets.js';
@@ -9,7 +9,7 @@ import { sleepNow } from './power.js';
 import { renderQam, prefetchQam, startLive, stopLive, qamShortcuts, stepQamSection, trackQamFocus } from './qam.js';
 import './statusbar.js';
 import './edges.js';
-import { exitToDesktop, openStreaming, running, resumeGame, stopGame } from './pages/game.js';
+import { exitToDesktop, openStreaming, openLauncher, running, resumeGame, stopGame } from './pages/game.js';
 import { pickFile } from './pages/add.js';
 import './personalization-runtime.js';
 import './pages/home.js';
@@ -180,8 +180,23 @@ $('#top-running')?.addEventListener('click', e => {
   if (g) go('game', { id: g.id });
 });
 
+function paintMenuLaunchers() {
+  const bar = $('#menu-launchers');
+  if (!bar) return;
+  const installed = (lib.launchers || []).filter(l => l.installed);
+  bar.hidden = !installed.length;
+  bar.innerHTML = '';
+  for (const l of installed) {
+    const chip = el('div', 'menu-launcher-chip',
+      `${l.icon ? `<img src="${esc(l.icon)}" alt="">` : icon('i-store')}<span>${esc(l.name)}</span>`);
+    chip.style.setProperty('--src', sourceOf(l.id).color);
+    bar.append(nav(chip, () => { actions['overlay-leave'](); closeLayer(); openLauncher(l); }, 'menu-launcher:' + l.id));
+  }
+}
+
 hooks.menu = () => {
   paintRunningChrome();
+  paintMenuLaunchers();
   const g = runningGame();
   return openLayer({
     el: $('#menu'), name: 'menu', scrim: true, focusKey: g ? 'mr-resume' : state.page, onClose: overlayClosed,

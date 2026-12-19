@@ -13,17 +13,22 @@ const initial = g => {
   return /[A-Z]/.test(c) ? c : '#';
 };
 
-// Comme sur SteamOS : en parcourant une longue liste triée par nom, la lettre en cours s'affiche sur
-// le côté, à la hauteur qui correspond à l'endroit où l'on est dans la liste (comme un ascenseur)
-const MANY = 40; // en dessous, la liste se parcourt d'un coup d'œil : pas de lettre
+// Comme sur SteamOS : en parcourant la liste triée par nom, la lettre en cours s'affiche en grand
+// sur le côté (à la hauteur correspondante dans la liste), accompagnée d'un repère sur la première
+// jaquette de chaque initiale et d'une barre d'initiales rapide.
+const MANY = 6;
 let letterEl, letterTimer;
 function showLetter(ch, ratio) {
   if (!letterEl) { letterEl = el('div', 'letter-hint'); document.body.append(letterEl); }
   if (letterEl.textContent !== ch) letterEl.textContent = ch;
-  letterEl.style.top = `${14 + Math.min(1, Math.max(0, ratio)) * 68}%`;
+  letterEl.style.top = `${16 + Math.min(1, Math.max(0, ratio)) * 64}%`;
   letterEl.classList.add('show');
   clearTimeout(letterTimer);
-  letterTimer = setTimeout(() => letterEl.classList.remove('show'), 750);
+  letterTimer = setTimeout(() => letterEl.classList.remove('show'), 1100);
+}
+function hideLetter() {
+  clearTimeout(letterTimer);
+  if (letterEl) letterEl.classList.remove('show');
 }
 
 const SORTS = [
@@ -69,6 +74,7 @@ definePage('library', {
     store.set('libtab', this.tab);
     const root = this.el;
     root.innerHTML = '';
+    this.lastTop = undefined;
 
     const bar = el('div', 'toolbar library-toolbar');
     bar.append(shoulder('lb'));
@@ -116,9 +122,39 @@ definePage('library', {
       if (this.sys !== 'all') items = items.filter(g => g.system === this.sys);
     }
     items.sort(sort.fn);
+    const byName = sort.id === 'name' && items.length >= MANY;
+    const firstByLetter = new Map();
+    if (byName) {
+      items.forEach((g, idx) => {
+        const ch = initial(g);
+        if (!firstByLetter.has(ch)) firstByLetter.set(ch, { game: g, idx });
+      });
+      if (firstByLetter.size >= 2) {
+        const alpha = el('div', 'row alpha-bar');
+        let first = true;
+        for (const [ch, info] of firstByLetter) {
+          const pill = el('div', 'alpha-pill' + (first ? ' active' : ''), esc(ch));
+          pill.dataset.letter = ch;
+          alpha.append(nav(pill, () => {
+            focusIn(this.el, info.game.id);
+            showLetter(ch, items.length > 1 ? info.idx / (items.length - 1) : 0);
+          }, 'alpha:' + ch));
+          first = false;
+        }
+        root.append(alpha);
+      }
+    }
     const grid = el('div', 'grid');
+    let prevLetter = '';
     items.forEach(g => {
       const card = gameCard(g, 'capsule', openGame);
+      if (byName) {
+        const ch = initial(g);
+        if (ch !== prevLetter) {
+          prevLetter = ch;
+          card.append(el('span', 'letter-mark', esc(ch)));
+        }
+      }
       const sub = g.playtime ? fmt.playtime(g.playtime) : (g.lastPlayed ? fmt.played(g.lastPlayed) : '');
       card.append(el('span', 'card-caption', `<b>${esc(g.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`));
       grid.append(card);
@@ -144,14 +180,19 @@ definePage('library', {
     const g = target.dataset.id && lib.byId(target.dataset.id);
     if (!g) return;
     setBackground(heroUrl(g));
-    // Lettre en cours, seulement quand on change de rangée (pas en allant à gauche ou à droite)
     const grid = target.closest('.grid');
     if (settings.sort === 'name' && grid && grid.children.length >= MANY) {
+      const ch = initial(g);
+      this.el.querySelectorAll('.alpha-pill').forEach(p => p.classList.toggle('active', p.dataset.letter === ch));
       const top = target.offsetTop;
-      if (this.lastTop !== undefined && top !== this.lastTop) showLetter(initial(g), [...grid.children].indexOf(target) / (grid.children.length - 1));
+      if (this.lastTop === undefined || top !== this.lastTop) {
+        const denom = Math.max(1, grid.children.length - 1);
+        showLetter(ch, [...grid.children].indexOf(target) / denom);
+      }
       this.lastTop = top;
     }
   },
+  leave() { hideLetter(); },
   /** Gâchettes (tri par nom) : début de la lettre suivante, ou de la lettre en cours puis de la précédente. */
   jumpLetter(dir) {
     if (settings.sort !== 'name') return false;
