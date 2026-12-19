@@ -133,6 +133,32 @@ Assert("Gyro mouvement : lacet droite → +X, tangage haut → -Y", g1x > 0 && g
 var toggleProf = new PadProfile { GyroMode = "toggle_rs" };
 Assert("Gyro bascule R3 : s'active au 1er clic, se coupe au 2e", gm.IsActive(toggleProf, PadProfile.RS, 0) && gm.IsActive(toggleProf, 0, 0) && !gm.IsActive(toggleProf, PadProfile.RS, 0));
 
+// ROG Ally / Ally X / Xbox Ally : restauration matérielle du Mode Manette (MCU 0x5A) et sécurité HidHide / Hat
+Assert("ROG Ally : 1ABE, 1B4C et 1B6E reconnus comme manette intégrée",
+    HidGamepads.IsBuiltin(0x0B05, 0x1ABE) && HidGamepads.IsBuiltin(0x0B05, 0x1B4C) && HidGamepads.IsBuiltin(0x0B05, 0x1B6E) &&
+    AllyButtons.IsAlly(@"\\?\hid#vid_0b05&pid_1b4c&mi_02#7&1234#{guid}") &&
+    HidHideControl.IsBuiltinInstance(@"HID\VID_0B05&PID_1B4C&MI_05&IG_00\8&3A10A43A&0&0000") &&
+    !HidHideControl.IsBuiltinInstance(@"HID\VID_045E&PID_0B13&IG_00\1"));
+
+var allyPkts = AllyButtons.BuildGamepadModePackets(fullInit: true, reportLength: 64);
+Assert("MCU ROG Ally : 11 trames Feature 0x5A de 64 octets, sans écraser M1/M2 (zone 8)",
+    allyPkts.Length == 11 && allyPkts.All(p => p.Length == 64 && p[0] == 0x5A) &&
+    !allyPkts.Any(p => p[1] == 0xD1 && p[2] == 0x02 && p[3] == 0x08));
+Assert("MCU ROG Ally : réactivation Embedded Controller (0x0B=0x01) et Mode Manette (0x01=0x01)",
+    allyPkts[1][1] == 0xD1 && allyPkts[1][2] == 0x0B && allyPkts[1][4] == 0x01 &&
+    allyPkts[2][1] == 0xD1 && allyPkts[2][2] == 0x01 && allyPkts[2][4] == 0x01);
+var dpadUd = allyPkts.First(p => p[2] == 0x02 && p[3] == 0x01);
+var viewMenu = allyPkts.First(p => p[2] == 0x02 && p[3] == 0x07);
+Assert("MCU ROG Ally : croix directionnelle (01-09/01-0A) et Select/Start (01-11/01-12) rétablis",
+    dpadUd[5] == 0x01 && dpadUd[6] == 0x09 && dpadUd[27] == 0x01 && dpadUd[28] == 0x0A &&
+    viewMenu[5] == 0x01 && viewMenu[6] == 0x11 && viewMenu[27] == 0x01 && viewMenu[28] == 0x12);
+
+var hatRanges = new Dictionary<(byte, ushort), HidGamepads.ValueRange> { [(0, 0x39)] = new(1, 8, 4, 0) };
+var hatUp = HidGamepads.ApplyValues(new HidGamepads.XState { Buttons = A }, 0, hatRanges, (_, u) => u == 0x39 ? 1u : null);
+var hatNull = HidGamepads.ApplyValues(hatUp, 0, hatRanges, (_, _) => null);
+Assert("Chapeau HID xinputhid : Haut=0x01 puis relâchement HIDP_STATUS_NULL efface bien la croix en gardant A",
+    hatUp.Buttons == (A | UP) && hatNull.Buttons == A);
+
 Console.WriteLine(fails == 0 ? "Décodage : tout passe" : $"Décodage : {fails} échec(s)");
 
 if (args.Contains("live"))

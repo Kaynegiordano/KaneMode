@@ -526,8 +526,20 @@ const KEYS = {
   m: 'menu', M: 'menu', q: 'view', Q: 'view', x: 'x', X: 'x', f: 'x', F: 'x', y: 'y', Y: 'y', '/': 'y',
   PageUp: 'lb', PageDown: 'rb', Home: 'lt', End: 'rt',
 };
+const ALLY_DESKTOP_KEYS = new Set(['Enter', 'Escape', 'Tab', 'PageUp', 'PageDown']);
+let lastAllyHealAt = 0;
+function maybeHealAllyDesktopMode(key) {
+  if (!native.available || !ALLY_DESKTOP_KEYS.has(key)) return;
+  const now = performance.now();
+  if (now - lastAllyHealAt < 3500) return;
+  if (xpads.some(p => p.buttons.some(b => b.pressed))) return;
+  lastAllyHealAt = now;
+  native.send('ally-heal', {});
+}
+
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.altKey || e.metaKey) return;
+  maybeHealAllyDesktopMode(e.key);
   if (e.key === 'Tab') {
     e.preventDefault();
     if (inputLock.on) return;
@@ -558,6 +570,39 @@ document.addEventListener('paste', e => {
 // Select (View / Create) ouvre le menu principal, Start (Menu / Options) l'accès rapide ;
 // Paramètres → Manette permet d'inverser.
 const PAD = { 0: 'a', 1: 'b', 2: 'x', 3: 'y', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 8: 'select', 9: 'start', 10: 'l3', 11: 'r3', 12: 'up', 13: 'down', 14: 'left', 15: 'right', 16: 'menu' };
+// Repli DirectInput / xinputhid brut (quand Chromium expose mapping === '' au lieu de 'standard', ex. 0B05:1B4C) :
+// boutons 6/7 = View/Menu (Select/Start) et croix directionnelle sur le chapeau POV axes[9].
+const RAW_XBOX_PAD = { 0: 'a', 1: 'b', 2: 'x', 3: 'y', 4: 'lb', 5: 'rb', 6: 'select', 7: 'start', 8: 'l3', 9: 'r3', 10: 'menu' };
+const RAW_SONY_PAD = { 0: 'x', 1: 'a', 2: 'b', 3: 'y', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 8: 'select', 9: 'start', 10: 'l3', 11: 'r3', 12: 'menu' };
+const STD_KEYS = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'select', 'start', 'l3', 'r3', 'up', 'down', 'left', 'right', 'menu'];
+const KEY_XBIT = { a: 0x1000, b: 0x2000, x: 0x4000, y: 0x8000, lb: 0x100, rb: 0x200, select: 0x20, start: 0x10, l3: 0x40, r3: 0x80, up: 0x1, down: 0x2, left: 0x4, right: 0x8, menu: 0x400 };
+const isStandardPad = p => !!(p && (p.native || p.mapping === 'standard' || (p.buttons && p.buttons.length >= 17)));
+function collectPadButtons(p, down) {
+  if (isStandardPad(p)) {
+    p.buttons.forEach((b, i) => { if (b.pressed && PAD[i]) down.add(PAD[i]); });
+    return;
+  }
+  const sony = isSony(p.id);
+  const table = sony ? RAW_SONY_PAD : RAW_XBOX_PAD;
+  p.buttons.forEach((b, i) => { if (b.pressed && table[i]) down.add(table[i]); });
+  if (!sony && p.axes && p.axes.length >= 5) {
+    const z = axis(p, 2);
+    if (z > 0.35) down.add('lt');
+    else if (z < -0.35) down.add('rt');
+  }
+  const hat = p.axes && p.axes[9];
+  if (typeof hat === 'number' && hat >= -1.05 && hat <= 1.05) {
+    const dir = Math.round((hat + 1) * 3.5);
+    if (dir === 0 || dir === 1 || dir === 7) down.add('up');
+    if (dir === 1 || dir === 2 || dir === 3) down.add('right');
+    if (dir === 3 || dir === 4 || dir === 5) down.add('down');
+    if (dir === 5 || dir === 6 || dir === 7) down.add('left');
+  }
+}
+function rightStickAxes(p) {
+  if (isStandardPad(p) || !p.axes || p.axes.length < 5) return [axis(p, 2), axis(p, 3)];
+  return isSony(p.id) ? [axis(p, 2), axis(p, 5)] : [axis(p, 3), axis(p, 4)];
+}
 const padAction = k => (k === 'select' ? (settings.padSwap ? 'view' : 'menu') : k === 'start' ? (settings.padSwap ? 'menu' : 'view') : k);
 /** Bouton physique d'une action globale (pour les indications) */
 const padButton = k => (k === 'menu' ? (settings.padSwap ? 'start' : 'select') : k === 'view' ? (settings.padSwap ? 'select' : 'start') : k);
@@ -665,8 +710,9 @@ function readPads() {
   const seen = new Set();
   for (const p of pads) {
     const down = new Set();
-    p.buttons.forEach((b, i) => { if (b.pressed && PAD[i]) down.add(PAD[i]); });
+    collectPadButtons(p, down);
     const x = axis(p, 0), y = axis(p, 1);
+    const [rx, ry] = rightStickAxes(p);
     // Stick analogique : une seule direction cardinale dominante à la fois (avec hystérésis),
     // pour qu'incliner le stick vers le bas en biais ne déclenche jamais Gauche/Droite en même temps.
     if (Math.abs(x) > 0.55 || Math.abs(y) > 0.55) {
@@ -681,8 +727,8 @@ function readPads() {
     if (down.size || !source) {
       source = p;
       padLive.id = p.id;
-      padLive.buttons = p.buttons.map(b => b.pressed);
-      padLive.axes = [axis(p, 0), axis(p, 1), axis(p, 2), axis(p, 3)];
+      padLive.buttons = isStandardPad(p) ? p.buttons.map(b => b.pressed) : STD_KEYS.map(k => down.has(k));
+      padLive.axes = [x, y, rx, ry];
     }
     // Start avec un autre bouton (Select + Start maintenus pour quitter un jeu) : ni mode souris, ni
     // action de Start au relâchement (4.32 : la souris s'activait en quittant un jeu)
@@ -744,9 +790,17 @@ function relayMouse(web, now) {
     return;
   }
   let b = 0;
-  p.buttons.forEach((x, i) => { if (x.pressed && XBITS[i] > 0) b |= XBITS[i]; });
+  if (isStandardPad(p)) {
+    p.buttons.forEach((x, i) => { if (x.pressed && XBITS[i] > 0) b |= XBITS[i]; });
+  } else {
+    const rawDown = new Set();
+    collectPadButtons(p, rawDown);
+    for (const k of rawDown) if (KEY_XBIT[k]) b |= KEY_XBIT[k];
+  }
   const r = v => Math.round((v || 0) * 100) / 100;
-  const msg = { b, lx: r(p.axes[0]), ly: r(p.axes[1]), rx: r(p.axes[2]), ry: r(p.axes[3]), source: p.id };
+  const rawRx = isStandardPad(p) || !p.axes || p.axes.length < 5 ? p.axes[2] : (isSony(p.id) ? p.axes[2] : p.axes[3]);
+  const rawRy = isStandardPad(p) || !p.axes || p.axes.length < 5 ? p.axes[3] : (isSony(p.id) ? p.axes[5] : p.axes[4]);
+  const msg = { b, lx: r(p.axes[0]), ly: r(p.axes[1]), rx: r(rawRx), ry: r(rawRy), source: p.id };
   const key = JSON.stringify(msg), moving = [msg.lx, msg.ly, msg.rx, msg.ry].some(a => Math.abs(a) > 0.2);
   if (key === relayed && !(moving || b) ) return;
   if (key === relayed && now - relayedAt < 100) return;

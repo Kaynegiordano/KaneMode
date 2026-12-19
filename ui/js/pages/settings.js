@@ -1092,6 +1092,11 @@ const BUILDERS = {
     page.builtinRow = switchRow({ title: t('Manette intégrée'), desc: t('Désactivée, les jeux l’ignorent (pratique sur la télé avec une autre manette). KaneMode l’écoute toujours, pour la réactiver ici ou dans le widget Game Bar.'), on: !xboxState || xboxState.builtin !== false, key: 'builtin-pad', onToggle: on => native.send('builtin-pad', { on }) });
     s.append(page.builtinRow);
     page.xboxStatus = infoRow(s, t('État'), '…');
+    if (native.available) actionRow(s, 'i-refresh', t('Réparer et reconnecter les manettes'), t('Rétablit le Mode Manette matériel (ROG Ally / Ally X), lève tout masquage HidHide et relance la détection des boutons et de la croix directionnelle'), () => {
+      native.send('pads-reconnect', {});
+      native.send('xbox-pad', {});
+      toast(t('Manettes réinitialisées'));
+    }, 'pads-repair');
     if (!xboxState || !xboxState.vigem || !xboxState.hidhide || !xboxState.order) actionRow(s, 'i-download2', xboxState && xboxState.orderOutdated ? t('Mettre à jour le service Joueur 1…') : t('Installer les pilotes de manette…'), t('ViGEmBus et HidHide, gratuits, depuis leur page officielle · une autorisation de Windows à accepter, une seule fois'), async () => {
       busy(t('Installation des pilotes de manette…'));
       try {

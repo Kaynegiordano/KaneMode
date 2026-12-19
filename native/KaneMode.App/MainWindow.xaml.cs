@@ -99,6 +99,7 @@ public partial class MainWindow : Window
         _pads = new XInputPads(PadFocus) { OverlayInterceptor = (b, lx, ly) => _osk.HandlePad(b, lx, ly) };
         _osk.VisibilityChanged += open => { if (_ready) Post(new { type = "system-osk", open }); };
         _xbox = new VirtualXbox(_pads.Hid, XboxUse, (dx, dy) => Native.Mouse(Native.MOUSE_MOVE, dx, dy, 0)) { IsXboxExperience = () => Native.FullScreenExperienceActive };
+        _buttons.ShouldForceGamepadMode = () => _xbox.BuiltinOn && !_closing;
         _perf = new PerfOverlay(() => _ready ? _host.Url : null, () => _game is { Seen: true, Cover: false } && Native.GetForegroundWindow() != _hwnd);
         _pads.Changed += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson("{\"type\":\"xpad\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
         _pads.BatteryChanged += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson("{\"type\":\"pad-battery\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
@@ -194,7 +195,7 @@ public partial class MainWindow : Window
                 _xbox.Start();
                 _buttons.Start();
                 _pads.Start();
-                _pads.SetBackgroundRaw(Native.FullScreenExperienceActive);
+                _pads.SetBackgroundRaw(Native.FullScreenExperienceActive || _buttons.IsAllyDevice);
                 WatchKanePlay();
             }
         }
@@ -340,7 +341,7 @@ public partial class MainWindow : Window
             _kanePlayCheckedAt = t;
             _kanePlayRunning = Native.ProcessRunning("KanePlay");
             _pads.SuppressPadCombos = _kanePlayRunning;
-            _pads.SetBackgroundRaw(Native.FullScreenExperienceActive || _xbox.Connected);
+            _pads.SetBackgroundRaw(Native.FullScreenExperienceActive || _xbox.Connected || _buttons.IsAllyDevice);
         }
         var g = _game;
         if (_kanePlayRunning || (g != null && g.Id.StartsWith("rom:", StringComparison.Ordinal))) return VirtualXbox.Use.RealPads;
@@ -379,6 +380,7 @@ public partial class MainWindow : Window
         SetMemoryLow(false);
         IntPtr f = Native.GetForegroundWindow();
         if (f == Hwnd) Web.Focus();
+        _buttons.ScheduleEnsureGamepadMode(450, fullInit: false, reason: null, throttleMs: 2500);
         Post(new { type = "resume" });
     }
 
@@ -487,6 +489,7 @@ public partial class MainWindow : Window
         _lighten.Stop();
         SetMemoryLow(false);
         Web.Focus();
+        _buttons.ScheduleEnsureGamepadMode(450, fullInit: false, reason: null, throttleMs: 2500);
         Post(new { type = "resume" });
     }
 
@@ -731,6 +734,11 @@ public partial class MainWindow : Window
 
     private void ReconnectPads()
     {
+        if (_xbox.BuiltinOn)
+        {
+            _buttons.EnsureGamepadMode(fullInit: true, reason: "reconnexion manettes");
+            _xbox.VerifyAfterWake();
+        }
         _pads.Reconnect();
         Post(new { type = "pads-reset" });
     }
@@ -906,6 +914,7 @@ public partial class MainWindow : Window
         if (now - _lastWakeWatchdogAt < 2500) return;
         _lastWakeWatchdogAt = now;
         _buttons.Reopen();
+        _buttons.EnsureGamepadMode(fullInit: true, reason: "sortie de veille");
         foreach (int delay in new[] { 1200, 3800 })
         {
             await Task.Delay(delay);
@@ -1089,9 +1098,19 @@ public partial class MainWindow : Window
                     break;
                 case "builtin-pad":
                     // Interrupteur « Manette intégrée » (Paramètres, widget Game Bar) ; sans « on » : son état
-                    if (root.TryGetProperty("on", out _)) _xbox.SetBuiltin(Flag(root, "on"));
+                    if (root.TryGetProperty("on", out _))
+                    {
+                        bool wantBuiltin = Flag(root, "on");
+                        _xbox.SetBuiltin(wantBuiltin);
+                        if (wantBuiltin) _buttons.ScheduleEnsureGamepadMode(150, fullInit: true, reason: "manette intégrée réactivée", throttleMs: 0);
+                    }
                     if (!fromWidget) Post(_xbox.State());
                     return JsonSerializer.Serialize(new { on = _xbox.BuiltinOn });
+                case "ally-heal":
+                    // Touche clavier émise par le Mode Bureau ASUS alors qu'aucun bouton XInput n'est vu : rebascule le MCU en Mode Manette
+                    if (_buttons.IsAllyDevice && _xbox.BuiltinOn)
+                        _buttons.ScheduleEnsureGamepadMode(40, fullInit: false, reason: "sortie automatique du Mode Bureau ASUS", throttleMs: 3000);
+                    break;
                 case "pads-reconnect":
                     // Accès rapide : « Reconnecter les manettes »
                     Log.Write("Manettes : reconnexion demandée");

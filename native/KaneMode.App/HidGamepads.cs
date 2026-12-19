@@ -52,8 +52,8 @@ public sealed class HidGamepads : IDisposable
     /// <summary>Manette ouverte : emplacement, périphérique (chemin d'instance), type, manette de la console.</summary>
     internal readonly record struct PadDevice(int Slot, string Instance, PadKind Kind, bool Builtin, bool Bluetooth);
 
-    /// <summary>Manettes intégrées connues (jamais une manette qu'on branche) : ROG Ally, ROG Ally X.</summary>
-    internal static bool IsBuiltin(ushort vendor, ushort product) => vendor == 0x0b05 && product is 0x1abe or 0x1b4c;
+    /// <summary>Manettes intégrées connues (jamais une manette qu'on branche) : ROG Ally, ROG Ally X, ROG Xbox Ally.</summary>
+    internal static bool IsBuiltin(ushort vendor, ushort product) => vendor == 0x0b05 && product is 0x1abe or 0x1b4c or 0x1b6e;
 
     /// <summary>Manettes physiques ouvertes (la manette Xbox virtuelle n'est jamais ouverte, voir TryOpen).</summary>
     internal List<PadDevice> Devices()
@@ -300,8 +300,8 @@ public sealed class HidGamepads : IDisposable
         }
     }
 
-    // Boutons HID des manettes XInput : A, B, X, Y, LB, RB, View, Menu, L3, R3 → bits XInput
-    private static readonly ushort[] ButtonBits = { 0x1000, 0x2000, 0x4000, 0x8000, 0x100, 0x200, 0x20, 0x10, 0x40, 0x80 };
+    // Boutons HID des manettes XInput : A, B, X, Y, LB, RB, View, Menu, L3, R3, Guide → bits XInput
+    private static readonly ushort[] ButtonBits = { 0x1000, 0x2000, 0x4000, 0x8000, 0x100, 0x200, 0x20, 0x10, 0x40, 0x80, 0x400 };
     private static ushort Button(ushort usage) => usage >= 1 && usage <= ButtonBits.Length ? ButtonBits[usage - 1] : (ushort)0;
 
     /// <summary>Axe en valeur XInput (−32767 à 32767, haut positif pour Y).</summary>
@@ -321,11 +321,15 @@ public sealed class HidGamepads : IDisposable
             state.LT = (byte)(v > 0 ? Math.Min(255, v / 128) : 0);
             state.RT = (byte)(v < 0 ? Math.Min(255, -v / 128) : 0);
         }
-        if (ranges.TryGetValue((report, 0x39), out var hat) && read(hat.Link, 0x39) is uint rawHat)
+        if (ranges.TryGetValue((report, 0x39), out var hat))
         {
-            long d = rawHat - hat.Min;
-            ushort bits = (ushort)(d < 0 || d > 7 || rawHat > hat.Max ? 0 : d switch { 0 => 1, 1 => 9, 2 => 8, 3 => 10, 4 => 2, 5 => 6, 6 => 4, _ => 5 });
-            state.Buttons = (ushort)((state.Buttons & ~15) | bits);
+            if (read(hat.Link, 0x39) is uint rawHat)
+            {
+                long d = rawHat - hat.Min;
+                ushort bits = (ushort)(d < 0 || d > 7 || rawHat > hat.Max ? 0 : d switch { 0 => 1, 1 => 9, 2 => 8, 3 => 10, 4 => 2, 5 => 6, 6 => 4, _ => 5 });
+                state.Buttons = (ushort)((state.Buttons & ~15) | bits);
+            }
+            else state.Buttons &= unchecked((ushort)~15);
         }
         return state;
     }

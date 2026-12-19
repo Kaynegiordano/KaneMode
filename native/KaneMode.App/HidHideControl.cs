@@ -65,12 +65,15 @@ internal sealed class HidHideControl
         if (h.IsInvalid) return false;
         try
         {
-            // Liste noire : la sienne sans nos anciens ajouts, puis les nôtres
+            // Liste noire : la sienne sans nos anciens ajouts, puis les nôtres.
+            // Sécurité supplémentaire pour les consoles ROG Ally : si une extinction brutale a laissé la manette
+            // intégrée (0B05:1ABE/1B4C/1B6E) dans la liste noire noyau de HidHide alors que hidhide-kanemode.json
+            // n'était pas à jour, on la retire toujours dès qu'elle ne figure pas dans `want`.
             var black = new HashSet<string>(GetList(h, GET_BLACKLIST), StringComparer.OrdinalIgnoreCase);
             black.ExceptWith(_saved.Hidden);
+            if (!want.Any(IsBuiltinInstance)) black.RemoveWhere(IsBuiltinInstance);
             var mine = want.Where(d => !black.Contains(d)).ToList();
             black.UnionWith(want);
-            SetList(h, SET_BLACKLIST, black);
             // Liste blanche : KaneMode ET son moteur WebView2 (msedgewebview2.exe, qui détient le focus
             // d'entrée en mode Xbox Full Screen Experience) lisent toujours les vraies manettes.
             var white = new HashSet<string>(GetList(h, GET_WHITELIST), StringComparer.OrdinalIgnoreCase);
@@ -82,19 +85,29 @@ internal sealed class HidHideControl
                 foreach (string exe in WhitelistExecutables())
                     if (FullImageName(exe) is string devPath && white.Add(devPath)) allowed.Add(devPath);
             }
+            bool before = GetActive(h);
+            // Journalisation sur disque AVANT l'application noyau : même une coupure de courant en plein jeu
+            // permet à Restore() de tout retirer au démarrage suivant.
+            if (active)
+            {
+                _saved.ActiveBefore ??= before;
+                _saved.Hidden = mine;
+                _saved.Allowed = allowed;
+                Save();
+            }
+            SetList(h, SET_BLACKLIST, black);
             SetList(h, SET_WHITELIST, white);
             // Masquage en marche ; l'état d'avant revient quand KaneMode ne masque plus rien (et toujours coupé si la liste noire est vide)
-            bool before = GetActive(h);
-            if (active) { _saved.ActiveBefore ??= before; if (!before) SetActive(h, true); }
+            if (active) { if (!before) SetActive(h, true); }
             else
             {
                 bool targetActive = black.Count > 0 && (_saved.ActiveBefore == true);
                 if (before != targetActive) SetActive(h, targetActive);
                 _saved.ActiveBefore = null;
+                _saved.Hidden = mine;
+                _saved.Allowed = allowed;
+                Save();
             }
-            _saved.Hidden = mine;
-            _saved.Allowed = allowed;
-            Save();
             _applied = want;
             _appliedActive = active;
             return true;
@@ -167,6 +180,12 @@ internal sealed class HidHideControl
         }
         finally { Marshal.FreeHGlobal(buf); }
     }
+
+    /// <summary>Chemin d'instance d'une manette intégrée ROG Ally / Ally X / Xbox Ally.</summary>
+    internal static bool IsBuiltinInstance(string instance) =>
+        instance.Contains("VID_0B05&PID_1ABE", StringComparison.OrdinalIgnoreCase) ||
+        instance.Contains("VID_0B05&PID_1B4C", StringComparison.OrdinalIgnoreCase) ||
+        instance.Contains("VID_0B05&PID_1B6E", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>« a\0b\0\0 » → [a, b].</summary>
     internal static List<string> SplitMulti(string s) => s.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToList();

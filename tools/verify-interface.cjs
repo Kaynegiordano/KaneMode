@@ -184,6 +184,19 @@ const server=http.createServer(async(req,res)=>{
     await page.evaluate(()=>mockPad.buttons[13].pressed=true);await page.waitForTimeout(200);
     assert.notEqual(await page.evaluate(()=>navigation.focused.dataset.key),'sec:look','La croix continue de naviguer en mode souris');
     await page.evaluate(()=>{mockPad.buttons[13].pressed=false;sendNative({type:'mouse-mode',on:false});document.querySelector('[data-key="home-resume"]')._act=oldMouseAct;Object.defineProperty(navigator,'getGamepads',{value:()=>[]});navigation.go('home');});await settled();
+    // Repli DirectInput / xinputhid brut (mapping === '', 11 boutons, chapeau POV sur axes[9], View=6, Menu=7)
+    await settingsSection('look');
+    await page.evaluate(()=>{
+      window.rawAllyPad={id:'ASUS Xbox Adaptive Controller (Vendor: 0b05 Product: 1b4c)',index:1,mapping:'',buttons:Array.from({length:11},()=>({pressed:false})),axes:[0,0,0,0,0,0,0,0,0,-1.2857]};
+      Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[window.rawAllyPad]});
+      navigation.setFocus(document.querySelector('[data-key="sec:look"]'));
+    });await settled();
+    await page.evaluate(()=>{rawAllyPad.axes[9]=-1+(4*2/7);});await page.waitForTimeout(160); // Bas sur le chapeau POV
+    assert.notEqual(await page.evaluate(()=>navigation.focused.dataset.key),'sec:look','Croix POV DirectInput (axes[9]) fonctionnelle sur ROG Ally X non-standard');
+    await page.evaluate(()=>{rawAllyPad.axes[9]=-1.2857;rawAllyPad.buttons[6].pressed=true;});await page.waitForTimeout(140);
+    await page.evaluate(()=>{rawAllyPad.buttons[6].pressed=false;});await settled();
+    assert.equal(await page.locator('#menu').getAttribute('aria-hidden'),'false','Select (bouton 6 DirectInput) ouvre bien le menu principal');
+    await page.evaluate(()=>{navigation.closeLayer();Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[]});navigation.go('home');});await settled();
     check('Souris et manette simultanées : croix, validations uniques, Start court/long, basculement et sources native/WebView2');
   };
   const visibleFocus=async(label)=>{

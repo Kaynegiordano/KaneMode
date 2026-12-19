@@ -3982,6 +3982,9 @@
  "Manettes reconnectées": [
   "ui/js/main.js"
  ],
+ "Manettes réinitialisées": [
+  "ui/js/pages/settings.js"
+ ],
  "Manettes sans fil": [
   "ui/js/qam.js",
   "ui/js/statusbar.js"
@@ -5501,6 +5504,9 @@
  "Remplacer par une autre archive…": [
   "ui/js/pages/emulation.js"
  ],
+ "Réparer et reconnecter les manettes": [
+  "ui/js/pages/settings.js"
+ ],
  "Réponse de la passerelle incomplète": [
   "host/lib/accounts.js"
  ],
@@ -5593,6 +5599,9 @@
  ],
  "Rétablir le son sur la fiche": [
   "ui/js/pages/game.js"
+ ],
+ "Rétablit le Mode Manette matériel (ROG Ally / Ally X), lève tout masquage HidHide et relance la détection des boutons et de la croix directionnelle": [
+  "ui/js/pages/settings.js"
  ],
  "Retiré de « {name} »": [
   "ui/js/pages/game.js"
