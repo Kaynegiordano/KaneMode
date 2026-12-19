@@ -2864,7 +2864,7 @@
  "Fond uni, tons clairs, sons ronds et animations discrètes": [
   "ui/js/personalization-settings.js"
  ],
- "Forçage matériel automatique du Mode Manette Xbox dans le microcontrôleur ASUS (croix directionnelle et Select/Start toujours actifs même si Armoury Crate bascule en Mode Bureau), accès 1 clic aux boutiques Steam / Epic / GOG depuis l’Accueil, le Menu et la Boutique, et grosses lettres repères A–Z dans la Bibliothèque.": [
+ "Forçage matériel automatique du Mode Manette Xbox dans le microcontrôleur ASUS (croix directionnelle et Select/Start toujours actifs même si Armoury Crate bascule en Mode Bureau), accès direct aux boutiques Steam / Epic / GOG et grosses lettres repères A–Z dans la Bibliothèque.": [
   "ui/js/whatsnew.js"
  ],
  "Forcée": [
@@ -3600,6 +3600,9 @@
  "La fin des journaux de KaneMode et du streaming, à coller dans un message": [
   "ui/js/pages/settings.js"
  ],
+ "La manette intégrée ROG Ally / Ally X reste pleinement active pendant le Multitâche (HidHide libéré et Mode Manette Xbox maintenu automatiquement), une manette externe prend automatiquement le dessus dès qu’elle se connecte (la manette intégrée reprend à sa déconnexion), le menu KaneMode est épuré et les boutiques s’affichent en bas de l’Accueil.": [
+  "ui/js/whatsnew.js"
+ ],
  "La passerelle de comptes ne répond pas": [
   "host/lib/accounts.js"
  ],
@@ -4302,6 +4305,9 @@
  ],
  "Multitâche": [
   "ui/js/pages/settings.js"
+ ],
+ "Multitâche manette intégrée, priorité manette externe & Accueil": [
+  "ui/js/whatsnew.js"
  ],
  "Musique · {name}": [
   "ui/js/pages/game.js"

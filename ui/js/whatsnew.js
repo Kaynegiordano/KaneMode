@@ -4,9 +4,10 @@ import { t } from './i18n.js';
 import { esc } from './core.js';
 import { dialog } from './widgets.js';
 
-export async function showWhatsNew(version = '5.1.2') {
+export async function showWhatsNew(version = '5.1.3') {
   const items = [
-    [t('Manette ROG Ally / Ally X auto-réparée & Bibliothèque A–Z'), t('Forçage matériel automatique du Mode Manette Xbox dans le microcontrôleur ASUS (croix directionnelle et Select/Start toujours actifs même si Armoury Crate bascule en Mode Bureau), accès 1 clic aux boutiques Steam / Epic / GOG depuis l’Accueil, le Menu et la Boutique, et grosses lettres repères A–Z dans la Bibliothèque.')],
+    [t('Multitâche manette intégrée, priorité manette externe & Accueil'), t('La manette intégrée ROG Ally / Ally X reste pleinement active pendant le Multitâche (HidHide libéré et Mode Manette Xbox maintenu automatiquement), une manette externe prend automatiquement le dessus dès qu’elle se connecte (la manette intégrée reprend à sa déconnexion), le menu KaneMode est épuré et les boutiques s’affichent en bas de l’Accueil.')],
+    [t('Manette ROG Ally / Ally X auto-réparée & Bibliothèque A–Z'), t('Forçage matériel automatique du Mode Manette Xbox dans le microcontrôleur ASUS (croix directionnelle et Select/Start toujours actifs même si Armoury Crate bascule en Mode Bureau), accès direct aux boutiques Steam / Epic / GOG et grosses lettres repères A–Z dans la Bibliothèque.')],
     [t('Suite Performances Consoles AMD'), t('Profils 1 clic par jeu (Fluidité max 900p + RSR, Boost extrême 720p, Fluide & Autonomie), priorité GPU automatique, Game Booster temps réel (EcoQoS), purge RAM Standby, tableau de bord Windows réversible, cache shaders AMD, diagnostic VRAM et contrôle universel RyzenAdj optionnel.')],
     [t('Boutique · Pour vous & accueil épuré'), t('Tout ce qui touche aux boutiques, bons plans, comparateur Steam / GOG / Epic, liste de souhaits et plateformes installées est réuni dans Boutique · Pour vous.')],
     [t('Remapping & Gyroscope par jeu'), t('Profils de boutons/sticks (préréglages + touches perso) et viseur gyro-souris (DualSense, DualShock 4, Switch Pro et capteur intégré ROG Ally) par jeu.')],
