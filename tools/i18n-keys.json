@@ -739,13 +739,22 @@
  "Active : les jeux voient une manette Xbox (joueur {n})": [
   "ui/js/pages/settings.js"
  ],
- "Active : manette Xbox en Joueur 1 direct (la manette virtuelle prend le relais dès qu’une manette PlayStation, Nintendo ou externe est connectée)": [
+ "Active : manette externe prioritaire (la manette intégrée reprend automatiquement à sa déconnexion)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Active : manette externe prioritaire en joueur {n} (la manette intégrée reprend automatiquement à sa déconnexion)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Active : manette intégrée en Joueur 1 direct (une manette externe prend automatiquement le dessus dès qu’elle est connectée)": [
   "ui/js/pages/settings.js"
  ],
  "Active Anti-Lag (et RSR si exposé) sans activer la génération d’images globale AFMF par défaut": [
   "ui/js/pages/settings.js"
  ],
  "Active la faible latence et la mise à l’échelle NIS sans activer Smooth Motion global par défaut": [
+  "ui/js/pages/settings.js"
+ ],
+ "Active par défaut ; cède automatiquement la place dès qu’une manette externe est connectée. Coupez-la ici pour l’ignorer en permanence dans les jeux (KaneMode l’écoute toujours).": [
   "ui/js/pages/settings.js"
  ],
  "Activer": [
@@ -2296,9 +2305,6 @@
   "ui/js/pages/game.js"
  ],
  "Désactivée : les jeux voient vos manettes telles quelles": [
-  "ui/js/pages/settings.js"
- ],
- "Désactivée, les jeux l’ignorent (pratique sur la télé avec une autre manette). KaneMode l’écoute toujours, pour la réactiver ici ou dans le widget Game Bar.": [
   "ui/js/pages/settings.js"
  ],
  "Désactivées : les nouveaux jeux, ajouts et mises à jour ne sont plus notés ici": [

@@ -205,6 +205,14 @@ internal sealed class HidHideControl
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrEmpty(Environment.ProcessPath)) paths.Add(Environment.ProcessPath);
         if (!string.IsNullOrEmpty(ExtraAllowedExecutable) && File.Exists(ExtraAllowedExecutable)) paths.Add(ExtraAllowedExecutable);
+        // L'Explorateur Windows héberge le Multitâche (Vue des tâches / XamlExplorerHostIslandWindow) et
+        // ne lance jamais de jeu dans son propre processus : il doit toujours voir la manette intégrée.
+        try
+        {
+            string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            if (File.Exists(explorer)) paths.Add(explorer);
+        }
+        catch { }
         // En mode Xbox Full Screen Experience, Windows ne livre la manette qu'au processus qui a le focus
         // clavier/entrée (msedgewebview2.exe hébergé dans KaneMode) : il doit figurer en liste blanche.
         try

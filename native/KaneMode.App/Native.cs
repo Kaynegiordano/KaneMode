@@ -147,15 +147,33 @@ public static class Native
     public static bool IsCloaked(IntPtr hwnd) =>
         DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
 
+    private static readonly HashSet<string> TaskViewClasses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "TaskListThumbnailWnd", "TaskSwitcherWnd", "TaskSwitcherOverlayWnd",
+    };
+
     private static readonly HashSet<string> SystemOverlayClasses = new(StringComparer.OrdinalIgnoreCase)
     {
-        "XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "TaskListThumbnailWnd", "Xaml_WindowedPopupClass",
+        "XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "TaskListThumbnailWnd", "TaskSwitcherWnd", "TaskSwitcherOverlayWnd", "Xaml_WindowedPopupClass",
     };
 
     private static readonly HashSet<string> SystemOverlayProcesses = new(StringComparer.OrdinalIgnoreCase)
     {
-        "GameBar", "GameBarFTServer", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SearchApp", "CredentialUIBroker", "LockApp",
+        "GameBar", "GameBarFTServer", "XboxGameBar", "GameBarElevatedFT_Alias", "ShellHost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SearchApp", "CredentialUIBroker", "LockApp",
     };
+
+    /// <summary>Vrai si `hwnd` est la fenêtre active du Multitâche / Vue des tâches de Windows.</summary>
+    public static bool IsTaskView(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return false;
+        IntPtr root = RootWindow(hwnd);
+        if (root == IntPtr.Zero) root = hwnd;
+        if (!IsWindowVisible(root) || IsCloaked(root)) return false;
+        var (w, h) = WindowSize(root);
+        if (w < 200 || h < 120) return false;
+        string cls = WindowClass(hwnd), rootCls = root == hwnd ? cls : WindowClass(root);
+        return TaskViewClasses.Contains(cls) || TaskViewClasses.Contains(rootCls);
+    }
 
     /// <summary>
     /// Vrai si `hwnd` (ou sa fenêtre racine, ex. CoreWindow hébergée dans XamlExplorerHostIslandWindow)
@@ -204,6 +222,9 @@ public static class Native
         }, IntPtr.Zero);
         return above;
     }
+
+    /// <summary>Vrai si une superposition système (Multitâche / Vue des tâches) est visible DEVANT `me`.</summary>
+    public static bool HasVisibleSystemOverlayAbove(IntPtr me) => HasVisibleWindowAbove(me, IntPtr.Zero);
 
     /// <summary>Vrai si `me` est la première fenêtre d'application visible à l'écran et qu'aucune superposition système n'est devant elle.</summary>
     public static bool IsTopVisibleWindow(IntPtr me) =>
@@ -524,7 +545,8 @@ public static class Native
         return cls == "Progman" || cls == "WorkerW";
     }
 
-    public const ushort VK_LWIN = 0x5B, VK_F11 = 0x7A, VK_TAB = 0x09, VK_MENU = 0x12, VK_SNAPSHOT = 0x2C;
+    public const ushort VK_LWIN = 0x5B, VK_F11 = 0x7A, VK_TAB = 0x09, VK_MENU = 0x12, VK_SNAPSHOT = 0x2C,
+        VK_RETURN = 0x0D, VK_ESCAPE = 0x1B, VK_LEFT = 0x25, VK_UP = 0x26, VK_RIGHT = 0x27, VK_DOWN = 0x28, VK_DELETE = 0x2E;
 
     // ---------- Mode Xbox (expérience plein écran) ----------
     [DllImport("api-ms-win-gaming-experience-l1-1-0.dll")]

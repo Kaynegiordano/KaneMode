@@ -86,8 +86,8 @@ const ROWS = {
   stores(root, vis) {
     const installed = lib.launchers.filter(l => l.installed);
     if (!installed.length) return;
-    root.append(el('h2', 'row-title', t('Boutiques et plateformes <small>{length} détectées sur ce PC</small>', { length: installed.length })));
-    const lrow = el('div', 'row');
+    root.append(el('h2', 'row-title home-stores-title', t('Boutiques et plateformes <small>{length} détectées sur ce PC</small>', { length: installed.length })));
+    const lrow = el('div', 'row home-stores-row');
     for (const l of installed) {
       const count = vis.filter(g => g.source === l.id).length;
       const tile = el('div', 'card tile launcher-tile',

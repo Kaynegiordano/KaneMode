@@ -440,10 +440,27 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
 .more-card small { font-weight: 400; }
 .focused.more-card { color: var(--text); background: rgba(255, 255, 255, 0.12); }
 
-.launcher-tile { display: flex; align-items: center; gap: 16px; padding: 16px 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--src) 55%, #111), #101318); }
-.launcher-tile img, .launcher-tile > svg { width: 56px; height: 56px; object-fit: contain; flex: none; fill: #fff; filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.5)); }
-.launcher-tile span { font-weight: 600; font-size: 17px; }
-.launcher-tile small { display: block; font-size: 12px; opacity: 0.75; font-weight: 400; margin-top: 3px; }
+.launcher-tile {
+  display: flex; align-items: center; gap: 16px; padding: 16px 20px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--src) 55%, #111), #101318);
+  border: 1px solid color-mix(in srgb, var(--src) 35%, rgba(255, 255, 255, 0.1));
+}
+.launcher-tile img, .launcher-tile > svg { width: 52px; height: 52px; object-fit: contain; flex: none; fill: #fff; filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.5)); }
+.launcher-tile span { font-weight: 600; font-size: 17px; min-width: 0; }
+.launcher-tile small { display: block; font-size: 12px; opacity: 0.78; font-weight: 400; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-stores-title { margin-top: 26px; }
+.home-stores-row { gap: 14px; padding-bottom: 18px; }
+.home-stores-row .launcher-tile {
+  width: auto; min-width: 210px; max-width: 270px; aspect-ratio: auto; height: 74px;
+  padding: 12px 18px; border-radius: 16px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--src) 42%, rgba(18, 25, 35, 0.94)), rgba(13, 18, 26, 0.94));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.home-stores-row .launcher-tile img, .home-stores-row .launcher-tile > svg { width: 38px; height: 38px; }
+.home-stores-row .launcher-tile.focused {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--src) 68%, #182230), #141c28);
+  border-color: rgba(255, 255, 255, 0.72);
+}
 
 /* ---------- Accueil ---------- */
 .home-info { margin: 4px var(--gutter) 0; min-height: 92px; }
@@ -810,18 +827,6 @@ h1.game-logo { font-size: clamp(32px, 4vw, 64px); margin: 0; font-weight: 800; l
 .menu-item.current::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
 .menu-item.current.focused::before { background: var(--accent); }
 .menu-sep { height: 1px; background: var(--line); margin: 10px 24px; }
-.menu-launchers { gap: 8px; padding: 4px 12px 8px; scroll-padding: 0 12px; }
-.menu-launchers[hidden] { display: none; }
-.menu-launcher-chip {
-  flex: none; display: inline-flex; align-items: center; gap: 7px;
-  padding: 6px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: #dce7f5; cursor: pointer;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--src, var(--accent)) 38%, rgba(24, 32, 44, 0.95)), rgba(18, 24, 33, 0.95));
-  border: 1px solid color-mix(in srgb, var(--src, var(--accent)) 45%, rgba(255, 255, 255, 0.12));
-  transition: background 110ms, color 110ms, transform 110ms;
-}
-.menu-launcher-chip img, .menu-launcher-chip svg { width: 16px; height: 16px; object-fit: contain; fill: currentColor; flex: none; }
-.menu-launcher-chip.focused { background: #ffffff; color: #0e141b; border-color: #ffffff; }
-.menu-launcher-chip.focused svg { fill: #0e141b; }
 .menu-foot { margin-top: auto; padding: 16px 24px; color: var(--muted); font-size: 12px; line-height: 1.6; border-top: 1px solid var(--line); }
 
 /* Accès rapide façon SteamOS 3.6 : contenu défilant à gauche + rail d'icônes vertical à droite */

@@ -13,13 +13,16 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   assert.match(vx, /CreateXbox360Controller\(\)/);
   // Émulation, streaming et jeux en manettes directes : vraies manettes, pas de manette virtuelle
   assert.match(vx, /bool realPads = use is Use\.RealPads or Use\.DirectPads;/);
-  assert.match(vx, /bool needsVirtual = NeedsVirtualController\(devices, builtinOff, hasRemap\);/);
+  assert.match(vx, /bool needsVirtual = NeedsVirtualController\(devices, builtinOff, hasRemap, externalXInput\);/);
   assert.match(vx, /_enabled && !realPads && \(needsVirtual \|\| keepDuringReorder\) && VigemPresent\(\) && HidHideControl\.Installed\(\)/);
-  // HidHide n'est actif que pendant un jeu ou une superposition externe (jamais quand KaneMode est devant en mode Xbox)
+  // HidHide n'est actif que pendant un jeu (jamais dans KaneMode ni pendant le Multitâche / Game Bar)
   assert.match(vx, /bool hideAllForGame = wantPad && \(use == Use\.Live \|\| _gameLaunching\);/);
-  // Interrupteur « Manette intégrée » : désactivée, masquée aux jeux et jamais recopiée ; réactivée, remise en marche
-  assert.match(vx, /bool builtinOff = !_builtinOn;/);
+  // Manette intégrée active par défaut, cède automatiquement à une manette externe (reprend à sa déconnexion)
+  assert.match(vx, /bool builtinOff = ShouldYieldBuiltin\(_builtinOn, builtinPresent, externalPresent\);/);
   assert.match(vx, /if \(on\) Task\.Run\(RepairBuiltin\);/);
+  // Multitâche / Game Bar : mode Overlay dédié (manette intégrée libre, non-Xbox recopiées)
+  assert.match(vx, /Overlay,/);
+  assert.match(vx, /Step\(pad, t, nonXboxOnly: use == Use\.Overlay\)/);
   // Rien ne reste masqué : au démarrage (arrêt brutal) et à la fermeture
   assert.match(vx, /_hidHide\.Restore\(\); \/\/ ce qui serait resté masqué/);
   assert.match(vx, /if \(_pad != null\) Disconnect\("fermeture de KaneMode"\);[\s\S]{0,80}_hidHide\.Restore\(\);/);
@@ -28,6 +31,7 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   assert.match(read('native', 'KaneMode.App', 'HidGamepads.cs'), /DeviceTree\.IsVirtual\(instance\)/);
   const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
   assert.match(mw, /g\.Id\.StartsWith\("rom:", StringComparison\.Ordinal\)\)\) return VirtualXbox\.Use\.RealPads;/);
+  assert.match(mw, /if \(IsSystemOverlayActive\(Native\.GetForegroundWindow\(\)\)\) return VirtualXbox\.Use\.Overlay;/);
   assert.match(mw, /_xbox\.Dispose\(\); _pads\.Dispose\(\);/);
 });
 
@@ -101,9 +105,11 @@ test('Multitâche et Game Bar : jamais volés comme focus orphelin, reprise imm�
   assert.match(nat, /public static bool IsSystemOverlay\(IntPtr hwnd, bool stagingGrace = false\)/);
   assert.match(nat, /public static bool HasVisibleWindowAbove\(IntPtr me, IntPtr target\)/);
   const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
-  assert.match(mw, /if \(overlayGrace \|\| Native\.IsSystemOverlay\(f, overlayGrace\)\) return XInputPads\.Focus\.Other;/);
+  assert.match(mw, /if \(overlayGrace \|\| Native\.IsSystemOverlay\(f, overlayGrace\) \|\| Native\.HasVisibleSystemOverlayAbove\(me\)\)/);
   assert.match(mw, /if \(Native\.HasVisibleWindowAbove\(me, f\)\) return XInputPads\.Focus\.Other;/);
   assert.match(mw, /Dispatcher\.BeginInvoke\(EnsureUiResumed\)/);
+  assert.match(read('native', 'KaneMode.App', 'HidHideControl.cs'), /explorer\.exe/);
+  assert.match(read('native', 'KaneMode.App', 'XInputPads.cs'), /class TaskViewPadNav/);
   assert.match(read('native', 'KaneMode.App', 'RawInputSink.cs'), /StartsWith\(@"\\\?\?\\"/);
   assert.match(read('ui', 'js', 'nav.js'), /next\.length && bgSuspended && !handoffTimer && !document\.hidden/);
 });

@@ -238,7 +238,6 @@
   "activé": "on",
   "Activé": "On",
   "Active : les jeux voient une manette Xbox (joueur {n})": "On: games see an Xbox controller (player {n})",
-  "Active : manette Xbox en Joueur 1 direct (la manette virtuelle prend le relais dès qu’une manette PlayStation, Nintendo ou externe est connectée)": "Active: Xbox controller directly as Player 1 (the virtual controller takes over automatically when a PlayStation, Nintendo or external controller connects)",
   "Active Anti-Lag (et RSR si exposé) sans activer la génération d’images globale AFMF par défaut": "Enables Anti-Lag (and RSR if exposed) without enabling global AFMF frame generation by default",
   "Active la faible latence et la mise à l’échelle NIS sans activer Smooth Motion global par défaut": "Enables low latency and NIS scaling without enabling global Smooth Motion by default",
   "Activer": "Enable",
@@ -735,7 +734,6 @@
   "Désactivé : plus frais et plus économe, un peu moins rapide": "Off: cooler and more efficient, a bit slower",
   "Désactivé pour ce jeu": "Disabled for this game",
   "Désactivée : les jeux voient vos manettes telles quelles": "Off: games see your controllers as they are",
-  "Désactivée, les jeux l’ignorent (pratique sur la télé avec une autre manette). KaneMode l’écoute toujours, pour la réactiver ici ou dans le widget Game Bar.": "Off: games ignore it (handy on a TV with another controller). KaneMode still listens to it, so you can turn it back on here or in the Game Bar widget.",
   "Désactivées : les nouveaux jeux, ajouts et mises à jour ne sont plus notés ici": "Off: new games, additions and updates are no longer listed here",
   "Désactiver": "Disable",
   "Désactiver et nettoyer les fichiers": "Disable and remove files",
@@ -2155,5 +2153,9 @@
   "Windows refuse les mouvements du curseur.": "Windows is rejecting pointer movements.",
   "Windows va demander l’autorisation de l’administrateur. Pendant l’installation, l’écran peut clignoter ou s’éteindre un instant.": "Windows will ask for administrator permission. During the install, the screen may flicker or turn off for a moment.",
   "Xbox": "Xbox",
-  "Xbox / standard": "Xbox / standard"
+  "Xbox / standard": "Xbox / standard",
+  "Active : manette externe prioritaire en joueur {n} (la manette intégrée reprend automatiquement à sa déconnexion)": "Active: external controller has priority as Player {n} (the built-in controller automatically resumes when it disconnects)",
+  "Active : manette externe prioritaire (la manette intégrée reprend automatiquement à sa déconnexion)": "Active: external controller has priority (the built-in controller automatically resumes when it disconnects)",
+  "Active : manette intégrée en Joueur 1 direct (une manette externe prend automatiquement le dessus dès qu’elle est connectée)": "Active: built-in controller directly as Player 1 (an external controller automatically takes over as soon as it connects)",
+  "Active par défaut ; cède automatiquement la place dès qu’une manette externe est connectée. Coupez-la ici pour l’ignorer en permanence dans les jeux (KaneMode l’écoute toujours).": "Enabled by default; automatically yields to any connected external controller. Turn off here to ignore it permanently in games (KaneMode still listens to it)."
 }

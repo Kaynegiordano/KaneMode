@@ -74,6 +74,19 @@ Check(!VirtualXbox.NeedsVirtualController(new[]
 }, builtinOff: true),
     "ROG Ally X seule avec manette intégrée désactivée : aucune manette virtuelle à créer");
 
+// Priorité automatique des manettes externes sur la manette intégrée
+Check(!VirtualXbox.ShouldYieldBuiltin(builtinOn: true, builtinPresent: true, externalPresent: false),
+    "Manette intégrée seule : reste active par défaut");
+Check(VirtualXbox.ShouldYieldBuiltin(builtinOn: true, builtinPresent: true, externalPresent: true),
+    "Manette intégrée + manette externe : la manette externe prend automatiquement le dessus");
+Check(VirtualXbox.ShouldYieldBuiltin(builtinOn: false, builtinPresent: true, externalPresent: false),
+    "Manette intégrée coupée manuellement : reste ignorée même sans manette externe");
+Check(VirtualXbox.NeedsVirtualController(new[]
+{
+    new HidGamepads.PadDevice(0, @"HID\VID_0B05&PID_1B4C&MI_05&IG_00\1", PadKind.XInput, Builtin: true, Bluetooth: false),
+}, builtinOff: true, hasRemap: false, externalXInput: true),
+    "ROG Ally X + manette XInput externe détectée par XInput : manette virtuelle activée pour garantir le Joueur 1");
+
 // HidHide : listes de chaînes
 Check(HidHideControl.JoinMulti(new[] { "A", "B" }) == "A\0B\0\0" && HidHideControl.JoinMulti(Array.Empty<string>()) == "\0", "HidHide : listes terminées par deux zéros");
 Check(HidHideControl.SplitMulti("A\0B\0\0").SequenceEqual(new[] { "A", "B" }), "HidHide : lecture d'une liste");

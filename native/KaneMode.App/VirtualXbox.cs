@@ -28,6 +28,8 @@ public sealed class VirtualXbox : IDisposable
         Live,
         /// <summary>KaneMode devant, mode souris : manette virtuelle au repos.</summary>
         Idle,
+        /// <summary>Superposition système (Multitâche / Game Bar) : manettes Xbox/intégrée visibles en direct, non-Xbox recopiées.</summary>
+        Overlay,
         /// <summary>Jeu d'émulation, streaming : les vraies manettes, sans manette virtuelle.</summary>
         RealPads,
         /// <summary>Jeu PC en manettes directes (ex. anti-triche noyau) : sans manette virtuelle, vraie manette remise en joueur 1.</summary>
@@ -179,6 +181,8 @@ public sealed class VirtualXbox : IDisposable
                 connected = _pad != null,
                 passthrough = _passthrough,
                 builtinHidden = _builtinHidden,
+                external = _externalPresent,
+                autoYield = _autoYieldBuiltin,
                 source = _sourceName,
                 pads = _hid.Devices().Count,
             };
@@ -213,21 +217,28 @@ public sealed class VirtualXbox : IDisposable
     // ---------------------------------------------------------------- Plan (toutes les secondes)
     private long _nextPlan, _reorderGraceUntil;
     private bool _directRestored;
-    private volatile bool _builtinHidden, _passthrough;
+    private volatile bool _builtinHidden, _passthrough, _externalPresent, _autoYieldBuiltin, _hasNonXboxHid;
     private volatile string _sourceName = "";
-    private HashSet<int> _skipXInput = new(); // manette de la console ignorée (interrupteur)
+    private HashSet<int> _skipXInput = new(); // manette de la console ignorée (interrupteur ou manette externe prioritaire)
     private HashSet<int> _skipHid = new();
+
+    /// <summary>
+    /// La manette intégrée est active par défaut, mais dès qu'une manette externe est connectée,
+    /// cette dernière prend automatiquement le dessus (et la manette intégrée reprend à sa déconnexion).
+    /// </summary>
+    internal static bool ShouldYieldBuiltin(bool builtinOn, bool builtinPresent, bool externalPresent) =>
+        !builtinOn || (builtinPresent && externalPresent);
 
     /// <summary>
     /// Une seule manette XInput native active (ex. ROG Ally X tenue en main sans manette externe, ou PC avec
     /// une seule manette Xbox) est déjà le Joueur 1 (XInput 0) : inutile de créer une manette virtuelle ou
     /// d'activer HidHide, sauf si un remapping de boutons par jeu est actif.
     /// </summary>
-    internal static bool NeedsVirtualController(IReadOnlyList<HidGamepads.PadDevice> devices, bool builtinOff, bool hasRemap = false)
+    internal static bool NeedsVirtualController(IReadOnlyList<HidGamepads.PadDevice> devices, bool builtinOff, bool hasRemap = false, bool externalXInput = false)
     {
         var usable = builtinOff ? devices.Where(d => !d.Builtin).ToList() : devices;
-        if (usable.Count == 0) return false;
-        return hasRemap || usable.Any(d => d.Kind != PadKind.XInput) || devices.Count > 1;
+        if (usable.Count == 0 && !externalXInput) return false;
+        return hasRemap || usable.Any(d => d.Kind != PadKind.XInput) || devices.Count > 1 || (externalXInput && devices.Any(d => d.Builtin));
     }
 
     private void Plan(long t)
@@ -235,26 +246,47 @@ public sealed class VirtualXbox : IDisposable
         _nextPlan = t + 1000;
         var use = _use();
         var devices = _hid.Devices();
-        bool builtinOff = !_builtinOn;
+        bool builtinXInput = false, externalXInput = false;
+        for (int i = 0; i < 4; i++)
+        {
+            if (i == UserIndex) continue;
+            if (XInputGetState(i, out _) != 0) continue;
+            if (XInputIds(i) is { } ids && HidGamepads.IsBuiltin(ids.Vendor, ids.Product)) builtinXInput = true;
+            else externalXInput = true;
+        }
+        bool builtinPresent = builtinXInput || devices.Any(d => d.Builtin);
+        bool externalPresent = externalXInput || devices.Any(d => !d.Builtin);
+        bool prevAutoYield = _autoYieldBuiltin;
+        bool autoYieldBuiltin = _builtinOn && builtinPresent && externalPresent;
+        _externalPresent = externalPresent;
+        _autoYieldBuiltin = autoYieldBuiltin;
+        _hasNonXboxHid = devices.Any(d => d.Kind != PadKind.XInput);
+        if (autoYieldBuiltin != prevAutoYield)
+            Log.Write(autoYieldBuiltin
+                ? "Manette externe détectée : elle prend automatiquement le dessus sur la manette intégrée"
+                : "Manette externe débranchée : retour à la manette intégrée par défaut");
+
+        bool builtinOff = ShouldYieldBuiltin(_builtinOn, builtinPresent, externalPresent);
         bool realPads = use is Use.RealPads or Use.DirectPads;
         // Pendant les 4 s où OrdreManettes coupe les vraies manettes, devices tombe à 0 : garder la manette virtuelle branchée en joueur 1
         bool keepDuringReorder = _pad != null && t < _reorderGraceUntil;
         bool hasRemap = _gameProfile?.HasRemap == true;
-        bool needsVirtual = NeedsVirtualController(devices, builtinOff, hasRemap);
+        bool needsVirtual = NeedsVirtualController(devices, builtinOff, hasRemap, externalXInput);
         _passthrough = _enabled && !realPads && !needsVirtual && !keepDuringReorder && devices.Count == 1 && (!builtinOff || !devices[0].Builtin);
         bool wantPad = _enabled && !realPads && (needsVirtual || keepDuringReorder) && VigemPresent() && HidHideControl.Installed();
 
-        // En mode Xbox Full Screen Experience, masquer les manettes pendant que KaneMode est lui-même à
-        // l'écran empêche le courtier GameInput de Windows de livrer la manette aux menus (y compris lorsqu'on
-        // revient sur KaneMode via le multitâche pendant qu'un jeu tourne en arrière-plan).
-        // On ne masque toutes les vraies manettes que lorsqu'une autre fenêtre ou superposition a la main (Live)
-        // ou pendant la phase de démarrage d'un jeu (_gameLaunching).
+        // En mode Xbox Full Screen Experience, masquer les manettes pendant que KaneMode ou une superposition
+        // système (Multitâche / Vue des tâches, Game Bar) est à l'écran coupe l'accès de Windows / GameInput
+        // à la manette intégrée. On ne masque toutes les vraies manettes que pour un jeu (Live / _gameLaunching).
+        // Quand une manette externe prend le dessus (autoYieldBuiltin), la manette intégrée est masquée aux
+        // jeux, émulateurs et KanePlay, tout en restant libre dans KaneMode et le Multitâche.
         bool hideAllForGame = wantPad && (use == Use.Live || _gameLaunching);
+        bool hideBuiltin = !_builtinOn || (autoYieldBuiltin && (use is Use.Live or Use.RealPads or Use.DirectPads || _gameLaunching));
         var hide = new List<string>();
         foreach (var d in devices)
-            if (hideAllForGame || (builtinOff && d.Builtin)) hide.AddRange(Instances(d.Instance));
+            if (hideAllForGame || (hideBuiltin && d.Builtin)) hide.AddRange(Instances(d.Instance));
         if (!_hidHide.Apply(hide) && hide.Count > 0 && t - _hidHideWarned > 60000) { _hidHideWarned = t; Log.Write("Manettes : HidHide indisponible, rien n'est masqué"); }
-        _builtinHidden = builtinOff && hide.Count > 0;
+        _builtinHidden = hideBuiltin && hide.Count > 0;
 
         _skipHid = builtinOff ? devices.Where(d => d.Builtin).Select(d => d.Slot).ToHashSet() : new();
         var skipX = new HashSet<int>();
@@ -262,7 +294,11 @@ public sealed class VirtualXbox : IDisposable
         _skipXInput = skipX;
 
         if (wantPad && _pad == null) Connect();
-        else if (!wantPad && _pad != null) Disconnect(use == Use.DirectPads ? "manettes directes pour ce jeu" : use == Use.RealPads ? "jeu d'émulation ou streaming" : "réglage ou manettes");
+        else if (!wantPad && _pad != null)
+        {
+            Disconnect(use == Use.DirectPads ? "manettes directes pour ce jeu" : use == Use.RealPads ? "jeu d'émulation ou streaming" : _passthrough ? "retour à la manette intégrée" : "réglage ou manettes");
+            if (_passthrough) Task.Run(RestorePhysicalPlayerOne);
+        }
 
         if (use == Use.DirectPads)
         {
@@ -559,6 +595,7 @@ public sealed class VirtualXbox : IDisposable
     {
         long lastError = -100000, useAt = 0;
         var use = Use.Idle;
+        var prevUse = use;
         bool fast = false;
         while (!_stop.IsCancellationRequested)
         {
@@ -572,12 +609,18 @@ public sealed class VirtualXbox : IDisposable
                 // Qui a la main : revu ~33 fois par seconde (et immédiatement sur Wake)
                 if (_nextPlan == 0 || t - useAt >= 30) { useAt = t; use = _use(); }
                 bool gyroActive = _gameProfile?.HasGyro == true && _sendMouseDelta != null && use is Use.Live or Use.DirectPads;
-                bool live = pad != null && use == Use.Live;
+                bool overlayForward = pad != null && use == Use.Overlay && _hasNonXboxHid;
+                bool live = pad != null && (use == Use.Live || overlayForward);
                 bool fastNeeded = live || gyroActive;
-                if (fastNeeded != fast)
+                bool useChanged = use != prevUse;
+                prevUse = use;
+                if (fastNeeded != fast || useChanged)
                 {
-                    fast = fastNeeded;
-                    if (fast) timeBeginPeriod(1); else timeEndPeriod(1);
+                    if (fastNeeded != fast)
+                    {
+                        fast = fastNeeded;
+                        if (fast) timeBeginPeriod(1); else timeEndPeriod(1);
+                    }
                     // Synchronise immédiatement HidHide dès le passage vers le multitâche/jeu ou le retour à KaneMode
                     // (évite tout délai jusqu'à 1 s avec double entrée XInput ou masquage résiduel).
                     lock (_lock) Plan(t);
@@ -586,7 +629,7 @@ public sealed class VirtualXbox : IDisposable
                 if (live && pad != null)
                 {
                     _idleSent = false;
-                    Step(pad, t);
+                    Step(pad, t, nonXboxOnly: use == Use.Overlay);
                     Rumble();
                     Thread.Sleep(2); // environ 500 fois par seconde (minuterie à 1 ms pendant la recopie)
                     continue;
@@ -624,33 +667,37 @@ public sealed class VirtualXbox : IDisposable
     [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
     [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
 
-    /// <summary>Lit les vraies manettes, choisit la dernière utilisée et la recopie.</summary>
-    private void Step(IXbox360Controller pad, long t)
+    /// <summary>Lit les vraies manettes, choisit la dernière utilisée et la recopie. En superposition système (`nonXboxOnly`), seules les manettes non-Xbox (PlayStation/Nintendo) sont recopiées pour laisser les manettes Xbox/intégrée parler en direct à Windows.</summary>
+    private void Step(IXbox360Controller pad, long t, bool nonXboxOnly = false)
     {
         int skip = UserIndex;
         var skipX = _skipXInput;
-        for (int i = 0; i < 4; i++)
+        if (!nonXboxOnly)
         {
-            if (i == skip || skipX.Contains(i)) { _xOk[i] = false; continue; }
-            if (!_xOk[i] && t < _xNext[i]) continue; // emplacement vide : revu toutes les 2 s (lent à interroger)
-            _xOk[i] = XInputGetState(i, out var s) == 0;
-            if (!_xOk[i]) { _xNext[i] = t + 2000; continue; }
-            if (s.Packet == _xPacket[i]) continue;
-            _xPacket[i] = s.Packet;
-            var p = new Pad { Buttons = s.Buttons, LT = s.LT, RT = s.RT, LX = s.LX, LY = s.LY, RX = s.RX, RY = s.RY };
-            if (p.Buttons != 0 || p.LT > 12 || p.RT > 12 || Math.Abs((int)p.LX) > 4000 || Math.Abs((int)p.LY) > 4000 || Math.Abs((int)p.RX) > 4000 || Math.Abs((int)p.RY) > 4000)
-                _xNonZeroAt = t;
-            if (Moved(_x[i], p)) _xActive[i] = t;
-            _x[i] = p;
+            for (int i = 0; i < 4; i++)
+            {
+                if (i == skip || skipX.Contains(i)) { _xOk[i] = false; continue; }
+                if (!_xOk[i] && t < _xNext[i]) continue; // emplacement vide : revu toutes les 2 s (lent à interroger)
+                _xOk[i] = XInputGetState(i, out var s) == 0;
+                if (!_xOk[i]) { _xNext[i] = t + 2000; continue; }
+                if (s.Packet == _xPacket[i]) continue;
+                _xPacket[i] = s.Packet;
+                var p = new Pad { Buttons = s.Buttons, LT = s.LT, RT = s.RT, LX = s.LX, LY = s.LY, RX = s.RX, RY = s.RY };
+                if (p.Buttons != 0 || p.LT > 12 || p.RT > 12 || Math.Abs((int)p.LX) > 4000 || Math.Abs((int)p.LY) > 4000 || Math.Abs((int)p.RX) > 4000 || Math.Abs((int)p.RY) > 4000)
+                    _xNonZeroAt = t;
+                if (Moved(_x[i], p)) _xActive[i] = t;
+                _x[i] = p;
+            }
         }
         var skipH = _skipHid;
         bool xinputLive = t - _xNonZeroAt <= 250;
         for (int k = 0; k < HidGamepads.Max; k++)
         {
             if (skipH.Contains(k) || !_hid.Snapshot(k, out var h)) { _hActive[k] = 0; continue; }
+            bool xinputKind = _hid.XInputSlot(k);
+            if (nonXboxOnly && xinputKind) { _hActive[k] = 0; continue; }
             var p = new Pad { Buttons = h.Buttons, LT = h.LT, RT = h.RT, LX = h.LX, LY = h.LY, RX = h.RX, RY = h.RY };
             // Manette XInput lue en HID / Raw Input : prend immédiatement le relais dès que XInput est muet (mode Xbox en arrière-plan)
-            bool xinputKind = _hid.XInputSlot(k);
             if (Moved(_h[k], p))
             {
                 if (!xinputKind || !xinputLive) _hActive[k] = t;
@@ -658,9 +705,10 @@ public sealed class VirtualXbox : IDisposable
             }
         }
         int best = -1; long bestAt = 0;
-        for (int i = 0; i < 4; i++) if (_xOk[i] && _xActive[i] > bestAt) { best = i; bestAt = _xActive[i]; }
+        if (!nonXboxOnly)
+            for (int i = 0; i < 4; i++) if (_xOk[i] && _xActive[i] > bestAt) { best = i; bestAt = _xActive[i]; }
         for (int k = 0; k < HidGamepads.Max; k++) if (_hActive[k] > bestAt) { best = 4 + k; bestAt = _hActive[k]; }
-        if (best < 0) best = Enumerable.Range(0, 4).FirstOrDefault(i => _xOk[i], -1);
+        if (!nonXboxOnly && best < 0) best = Enumerable.Range(0, 4).FirstOrDefault(i => _xOk[i], -1);
         if (best != _source)
         {
             StopRumble();
@@ -668,7 +716,7 @@ public sealed class VirtualXbox : IDisposable
             _sourceName = best < 0 ? "" : best < 4 ? "XInput " + best : "HID " + (best - 4);
         }
         var cur = best < 0 ? default : best < 4 ? _x[best] : _h[best - 4];
-        var profile = _gameProfile;
+        var profile = nonXboxOnly ? null : _gameProfile;
         // Gyroscope → souris en jeu (DualSense / DualShock 4 / Switch Pro, ou IMU intégrée ROG Ally)
         if (profile?.HasGyro == true && _sendMouseDelta != null)
             PumpGyro(profile, cur.Buttons, cur.LT, best, t);

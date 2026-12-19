@@ -311,15 +311,15 @@ const server=http.createServer(async(req,res)=>{
     assert.equal(await page.locator('.letter-hint.show').count(),1,'Grande lettre flottante affichée lors du parcours de la bibliothèque');
     await page.evaluate(()=>navigation.go('home'));await settled();
     assert.equal(await page.locator('#page-home .deals-block').count(),0);
-    assert.equal(await page.locator('#page-home [data-key="launcher:epic"]').count(),1);
+    assert.equal(await page.locator('#page-home .home-stores-row [data-key="launcher:epic"]').count(),1);
     await page.evaluate(()=>navigation.hooks.menu());await settled();
-    assert.equal(await page.locator('#menu [data-key="menu-launcher:epic"]').count(),1);
+    assert.equal(await page.locator('#menu #menu-launchers').count(),0,'Aucun logo de boutique dans le menu KaneMode');
     await page.evaluate(()=>navigation.closeLayer());await settled();
     await page.evaluate(()=>navigation.go('store',{tab:'foryou'}));await settled();
     assert.equal(await page.locator('#page-store [data-key="qlaunch:epic"]').count(),1);
     await page.evaluate(()=>navigation.go('store',{tab:'platforms'}));await settled();
     assert.equal(await page.locator('#page-store [data-key="launcher:epic"]').count(),1);
-    check('Nouvelle boutique Epic, accès rapide boutiques (Accueil, Menu, Boutique) et grosses lettres de la bibliothèque');
+    check('Nouvelle boutique Epic, accès rapide boutiques (bas de l’Accueil et Boutique, menu épuré) et grosses lettres de la bibliothèque');
     await page.evaluate(async()=>{window.gameActions=await import('./js/pages/game.js');await gameActions.openLauncher(core.lib.launcher('epic'));});
     assert.equal(await page.evaluate(()=>testNativeMessages.at(-1).type),'foreground');
     launchFailure=true;

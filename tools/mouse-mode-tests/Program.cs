@@ -5,9 +5,13 @@ internal static class Native
     public const uint MOUSE_MOVE = 1, LEFT_DOWN = 2, LEFT_UP = 4, RIGHT_DOWN = 8, RIGHT_UP = 16,
         MIDDLE_DOWN = 32, MIDDLE_UP = 64, X_DOWN = 128, X_UP = 256, WHEEL = 2048, HWHEEL = 4096;
     public static bool Interactive = true;
+    public static bool FullScreenExperienceActive = false;
     public static List<(uint Flags, int X, int Y, int Data)> Events = new();
     public static bool Mouse(uint flags, int dx = 0, int dy = 0, int data = 0) { Events.Add((flags, dx, dy, data)); return true; }
     public static bool InteractiveDesktop() => Interactive;
+    public static IntPtr GetForegroundWindow() => IntPtr.Zero;
+    public static bool IsTaskView(IntPtr hwnd) => false;
+    public static bool SendKeys(params ushort[] keys) => true;
 }
 internal static class Log { public static void Write(string text) { } }
 // Manette Xbox virtuelle (VirtualXbox.cs demande ViGEm) : seul son emplacement XInput est lu ici
@@ -118,6 +122,18 @@ internal static class Program
         Check(sources.Selected == 0, "Un état répété ne supplante pas une nouvelle commande native");
         sources.Update(0, true, default); sources.Update(1, true, new(0, 20000, 0));
         Check(sources.Current.X == 0, "Le relâchement natif arrête la copie relayée retardée");
+        // Relais Vue des tâches classique (bureau hors mode Xbox FSE)
+        var tv = new TaskViewPadNav();
+        Check(tv.Step(1000, 0x0120, 0, 0, true) == 0, "Multitâche : boutons du raccourci d'ouverture ignorés au premier passage");
+        Check(tv.Step(1050, 0, 0, 0, true) == 0, "Multitâche : relâchement");
+        Check(tv.Step(1100, 0x0008, 0, 0, true) == 0x27, "Multitâche : croix droite → flèche droite");
+        Check(tv.Step(1300, 0x0008, 0, 0, true) == 0, "Multitâche : pas de répétition avant 360 ms");
+        Check(tv.Step(1500, 0x0008, 0, 0, true) == 0x27, "Multitâche : répétition après 360 ms");
+        Check(tv.Step(1550, 0x1000, 0, 0, true) == 0x0D, "Multitâche : A → Entrée");
+        Check(tv.Step(1600, 0x2000, 0, 0, true) == 0x1B, "Multitâche : B → Échap");
+        Check(tv.Step(1650, 0x4000, 0, 0, true) == 0x2E, "Multitâche : X → Suppr (fermer l'appli)");
+        Check(tv.Step(1700, 0x0100, 0, 0, true) == 0x25 && tv.Step(1750, 0x0200, 0, 0, true) == 0x27, "Multitâche : LB/RB → gauche/droite");
+        Check(tv.Step(1800, 0x1000, 30000, 0, false) == 0, "Multitâche inactif (ou mode Xbox FSE) : aucune touche émise");
         sources.Update(1, true, new(0, -24000, 0));
         Check(sources.Current.X == -24000, "Une nouvelle commande relayée est reçue");
         sources.Update(1, false, default);

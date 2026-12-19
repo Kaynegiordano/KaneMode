@@ -82,6 +82,7 @@ public sealed class XInputPads : IDisposable
     /// <summary>Surimpression interactive (ex. clavier virtuel système) : reçoit (boutons, lx, ly) et renvoie vrai si elle prend la main.</summary>
     public Func<ushort, short, short, bool>? OverlayInterceptor { get; set; }
     private readonly PadShortcuts _shortcuts = new();
+    private readonly TaskViewPadNav _taskViewNav = new();
     private long _diagnosticAt, _acceptedBefore, _rejectedBefore;
     private string _diagnosticKey = "";
 
@@ -253,6 +254,11 @@ public sealed class XInputPads : IDisposable
                         if ((ours || _mouse || focus == Focus.Desktop) && (_mouse || !QuitArmed)) CheckHold(t);
                         if (_mouse) MouseStep(t, dt);
                         if (quitWatch) CheckQuit(t);
+                        // Vue des tâches classique sur le bureau Windows (hors mode Xbox FSE) : Windows n'y lit
+                        // pas les manettes nativement, on relaie donc croix/stick/LB/RB/A/B/X en touches clavier.
+                        bool desktopTaskView = !_mouse && focus == Focus.Other && !Native.FullScreenExperienceActive && Native.IsTaskView(Native.GetForegroundWindow());
+                        ushort tvKey = _taskViewNav.Step(t, all, bestLX, bestLY, desktopTaskView);
+                        if (tvKey != 0) Native.SendKeys(tvKey);
                         now = NavigationJson(focus);
                         if ((pressed || stickOrTrigger) && !_mouse)
                         {
@@ -531,4 +537,80 @@ public sealed class XInputPads : IDisposable
     }
 
     public void Dispose() { _mouseInput.SetActive(false); _stop.Cancel(); _raw?.Dispose(); _hid.Dispose(); }
+}
+
+/// <summary>
+/// Relais manette → clavier dédié à la Vue des tâches classique de Windows (bureau hors mode Xbox FSE,
+/// où Windows n'accepte que les flèches, Entrée, Échap et Suppr). Inactif en mode Xbox FSE où Windows
+/// gère nativement les manettes dans le sélecteur d'applications.
+/// </summary>
+public sealed class TaskViewPadNav
+{
+    private const ushort UP = 0x1, DOWN = 0x2, LEFT = 0x4, RIGHT = 0x8, LB = 0x100, RB = 0x200, A = 0x1000, B = 0x2000, X = 0x4000;
+    private const ushort VK_RETURN = 0x0D, VK_ESCAPE = 0x1B, VK_LEFT = 0x25, VK_UP = 0x26, VK_RIGHT = 0x27, VK_DOWN = 0x28, VK_DELETE = 0x2E;
+    private const int FIRST_REPEAT_MS = 360, REPEAT_MS = 120;
+
+    private ushort _prevButtons;
+    private ushort _heldDir;
+    private long _nextRepeatAt;
+    private bool _armed;
+
+    public ushort Step(long nowMs, ushort buttons, short lx, short ly, bool active)
+    {
+        if (!active)
+        {
+            _prevButtons = buttons;
+            _heldDir = 0;
+            _nextRepeatAt = 0;
+            _armed = false;
+            return 0;
+        }
+        // Premier passage dès l'ouverture : ignorer les boutons encore maintenus du raccourci d'ouverture (ex. Select+LB)
+        if (!_armed)
+        {
+            _armed = true;
+            _prevButtons = buttons;
+            _heldDir = 0;
+            _nextRepeatAt = 0;
+            return 0;
+        }
+        ushort rising = (ushort)(buttons & ~_prevButtons);
+        _prevButtons = buttons;
+
+        if ((rising & A) != 0) return VK_RETURN;
+        if ((rising & B) != 0) return VK_ESCAPE;
+        if ((rising & X) != 0) return VK_DELETE;
+        if ((rising & LB) != 0) return VK_LEFT;
+        if ((rising & RB) != 0) return VK_RIGHT;
+
+        ushort dir = 0;
+        if ((buttons & LEFT) != 0) dir = VK_LEFT;
+        else if ((buttons & RIGHT) != 0) dir = VK_RIGHT;
+        else if ((buttons & UP) != 0) dir = VK_UP;
+        else if ((buttons & DOWN) != 0) dir = VK_DOWN;
+        else if (Math.Abs((int)lx) > 18000 || Math.Abs((int)ly) > 18000)
+        {
+            if (Math.Abs((int)lx) >= Math.Abs((int)ly)) dir = lx < 0 ? VK_LEFT : VK_RIGHT;
+            else dir = ly > 0 ? VK_UP : VK_DOWN;
+        }
+
+        if (dir == 0)
+        {
+            _heldDir = 0;
+            _nextRepeatAt = 0;
+            return 0;
+        }
+        if (dir != _heldDir)
+        {
+            _heldDir = dir;
+            _nextRepeatAt = nowMs + FIRST_REPEAT_MS;
+            return dir;
+        }
+        if (nowMs >= _nextRepeatAt)
+        {
+            _nextRepeatAt = nowMs + REPEAT_MS;
+            return dir;
+        }
+        return 0;
+    }
 }

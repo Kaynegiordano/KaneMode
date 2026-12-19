@@ -333,6 +333,12 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool IsSystemOverlayActive(IntPtr f)
+    {
+        bool grace = Environment.TickCount64 < _systemOverlayUntil;
+        return grace || Native.IsSystemOverlay(f, grace) || (_hwnd != IntPtr.Zero && Native.HasVisibleSystemOverlayAbove(_hwnd));
+    }
+
     private VirtualXbox.Use XboxUse()
     {
         long t = Environment.TickCount64;
@@ -347,6 +353,9 @@ public partial class MainWindow : Window
         if (_kanePlayRunning || (g != null && g.Id.StartsWith("rom:", StringComparison.Ordinal))) return VirtualXbox.Use.RealPads;
         if ((g != null && g.DirectPads) || (_externalOpen.Active && _preparedLaunch is { DirectPads: true })) return VirtualXbox.Use.DirectPads;
         if (_pads.MouseMode || _osk.IsOpen) return VirtualXbox.Use.Idle;
+        // Superposition système (Multitâche / Vue des tâches, Game Bar) : libérer HidHide pour que la
+        // manette intégrée parle directement à Windows, tout en recopiant les manettes non-Xbox.
+        if (IsSystemOverlayActive(Native.GetForegroundWindow())) return VirtualXbox.Use.Overlay;
         return PadFocus() is XInputPads.Focus.Ours or XInputPads.Focus.Orphan ? VirtualXbox.Use.Idle : VirtualXbox.Use.Live;
     }
 
@@ -364,6 +373,13 @@ public partial class MainWindow : Window
             // WPF ne déclenche pas toujours Window.Activated sur MainWindow, ce qui laissait l'interface suspendue.
             if (focus == XInputPads.Focus.Ours)
                 Dispatcher.BeginInvoke(EnsureUiResumed);
+            // Entrée dans le Multitâche ou la Game Bar : Armoury Crate SE (mode Auto) bascule le MCU ASUS en
+            // Mode Bureau dès qu'explorer.exe passe devant — on le maintient en Mode Manette Xbox.
+            else if (focus == XInputPads.Focus.Other && IsSystemOverlayActive(f) && _buttons.IsAllyDevice && _xbox.BuiltinOn)
+            {
+                _buttons.ScheduleEnsureGamepadMode(120, fullInit: false, reason: "superposition système / multitâche", throttleMs: 250);
+                _buttons.ScheduleEnsureGamepadMode(650, fullInit: false, reason: null, throttleMs: 0);
+            }
             // Multitâche ou Game Bar refermé (B / Échap) : si Windows laisse sa fenêtre masquée (cloaked)
             // au premier plan alors que KaneMode est tout devant, reprendre proprement le focus Win32.
             else if (focus == XInputPads.Focus.Orphan && prev is XInputPads.Focus.Other or XInputPads.Focus.Desktop or XInputPads.Focus.Hidden)
@@ -398,14 +414,15 @@ public partial class MainWindow : Window
         IntPtr me = _hwnd;
         if (!_ready || me == IntPtr.Zero) return XInputPads.Focus.Hidden;
         IntPtr f = Native.GetForegroundWindow();
-        if (f == me || (f != IntPtr.Zero && Native.RootWindow(f) == me)) return XInputPads.Focus.Ours;
-        // Autre fenêtre de KaneMode (curseur du mode souris) : c'est toujours nous
-        if (f != IntPtr.Zero && Native.WindowProcessId(f) == (uint)Environment.ProcessId) return XInputPads.Focus.Ours;
         long now = Environment.TickCount64;
         bool overlayGrace = now < _systemOverlayUntil;
         // Multitâche (Gaming Task View / Vue des tâches), Alt+Tab, Game Bar ou ouverture en cours (ForegroundStaging) :
-        // ne jamais considérer la superposition comme orpheline ni lui reprendre le premier plan.
-        if (overlayGrace || Native.IsSystemOverlay(f, overlayGrace)) return XInputPads.Focus.Other;
+        // vérifier avant même `f == me` si une superposition système visible recouvre déjà KaneMode.
+        if (overlayGrace || Native.IsSystemOverlay(f, overlayGrace) || Native.HasVisibleSystemOverlayAbove(me))
+            return XInputPads.Focus.Other;
+        if (f == me || (f != IntPtr.Zero && Native.RootWindow(f) == me)) return XInputPads.Focus.Ours;
+        // Autre fenêtre de KaneMode (curseur du mode souris) : c'est toujours nous
+        if (f != IntPtr.Zero && Native.WindowProcessId(f) == (uint)Environment.ProcessId) return XInputPads.Focus.Ours;
         if (_externalOpen.Active)
         {
             // Une invite externe / UAC refermée ou un lancement annulé sans réactiver la fenêtre ne doit pas bloquer les manettes
@@ -777,6 +794,11 @@ public partial class MainWindow : Window
                 StopInsisting();
                 _systemOverlayUntil = closingOverlay ? 0 : Environment.TickCount64 + 1200;
                 _xbox.Wake();
+                if (!closingOverlay && _buttons.IsAllyDevice && _xbox.BuiltinOn)
+                {
+                    _buttons.ScheduleEnsureGamepadMode(0, fullInit: false, reason: "ouverture Game Bar", throttleMs: 250);
+                    _buttons.ScheduleEnsureGamepadMode(400, fullInit: false, reason: null, throttleMs: 0);
+                }
                 if (Native.IsForegroundElevated())
                 {
                     Log.Write("Game Bar : fenêtre administrateur détectée, ouverture par protocole");
@@ -791,6 +813,14 @@ public partial class MainWindow : Window
                 StopInsisting();
                 _systemOverlayUntil = closingOverlay ? 0 : Environment.TickCount64 + 1200;
                 _xbox.Wake();
+                if (!closingOverlay && _buttons.IsAllyDevice && _xbox.BuiltinOn)
+                {
+                    // Maintient la manette intégrée ROG Ally en Mode Manette Xbox pendant le Multitâche
+                    // (Armoury Crate SE en mode Auto tend sinon à la basculer en Mode Bureau devant explorer.exe).
+                    _buttons.ScheduleEnsureGamepadMode(0, fullInit: false, reason: "ouverture multitâche", throttleMs: 250);
+                    _buttons.ScheduleEnsureGamepadMode(350, fullInit: false, reason: null, throttleMs: 0);
+                    _buttons.ScheduleEnsureGamepadMode(900, fullInit: false, reason: null, throttleMs: 0);
+                }
                 if (Native.IsForegroundElevated() && _xbox.Connected)
                 {
                     Log.Write("Multitâche : fenêtre administrateur détectée, impulsion Guide sur manette Xbox virtuelle");
