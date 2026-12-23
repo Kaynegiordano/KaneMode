@@ -89,7 +89,7 @@ const isImage = p => !!str(p) && IMAGE_EXT.includes(path.extname(p).toLowerCase(
 const VIDEO_EXT = ['.mp4', '.webm'];
 const AUDIO_EXT = ['.mp3', '.wav', '.ogg', '.m4a', '.opus', '.flac'];
 const config = () => {
-  const cfg = Object.assign({ updateChannel: 'stable', updateAuto: true, bootVideo: null, bootSound: null, sgdbKey: null, sgdbAuto: true, sgdbPreferSteam: true, sgdbStyle: '', romRoots: [], emulatorPaths: {}, emulatorPrefs: {} }, readJson(FILES.config, {}));
+  const cfg = Object.assign({ updateChannel: 'stable', updateAuto: true, bootVideo: null, bootSound: null, sgdbKey: null, sgdbAuto: true, sgdbPreferSteam: true, sgdbStyle: '', itadKey: null, romRoots: [], emulatorPaths: {}, emulatorPrefs: {} }, readJson(FILES.config, {}));
   if (cfg.lang && !['fr', 'en'].includes(cfg.lang)) delete cfg.lang;
   return cfg;
 };
@@ -465,7 +465,7 @@ const hostScale = hostScaleLib.create(ROOT); // complément PC hôte (Paramètre
 // Jeux de KaneMode proposés aux consoles qui streament ce PC (Paramètres → Streaming, PC hôte)
 const sunshineGames = sunshineGamesLib.create({ appsFile: hostScaleLib.appsFile, root: ROOT, coversDir: path.join(DATA, 'sunshine-covers'), runPs });
 const weather = weatherLib.create({ read: config, write: c => writeJson(FILES.config, c) }); // panneau Heure (GET /api/weather)
-const deals = dealsLib.create(DATA, { lang: () => config().lang || 'fr' }); // bons plans des boutiques (GET /api/deals)
+const deals = dealsLib.create(DATA, { lang: () => config().lang || 'fr', itadKey: () => config().itadKey || null }); // bons plans des boutiques (GET /api/deals)
 const storeDiscovery = storeDiscoveryLib.create(DATA, {
   deals,
   readConfig: config,
@@ -1703,11 +1703,12 @@ const routes = {
     json(res, 200, { ok: true, count: after.length, added: after.filter(g => !before.has(g.id) && g.installed).map(g => g.name) });
   },
 
-  // --- Configuration (la clé SteamGridDB n'est jamais renvoyée en clair)
+  // --- Configuration (les clés personnelles ne sont jamais renvoyées en clair)
   'GET /api/config': (req, res) => {
     const c = config();
     json(res, 200, {
       sgdb: { configured: true, key: !!c.sgdbKey, hint: c.sgdbKey ? '…' + c.sgdbKey.slice(-4) : null, auto: c.sgdbAuto, preferSteam: c.sgdbPreferSteam, style: c.sgdbStyle },
+      itad: { key: !!c.itadKey, hint: c.itadKey ? '…' + c.itadKey.slice(-4) : null },
       romRoots: c.romRoots, emulatorPaths: c.emulatorPaths, emulatorPrefs: c.emulatorPrefs,
       bootVideo: c.bootVideo ? path.basename(c.bootVideo) : null, bootSound: c.bootSound ? c.bootSoundName || path.basename(c.bootSound) : null, bootSoundAt: c.bootSoundAt || 0,
       // Boutiques prêtes en arrière-plan (valeur effective, et si elle vient d'un choix de l'utilisateur)
@@ -1727,6 +1728,16 @@ const routes = {
       c.sgdbKey = key || null;
       sgdbCache = {}; writeJson(FILES.sgdb, sgdbCache);
       for (const f of fs.readdirSync(ARTCACHE)) if (f.startsWith('sgdb_')) fs.rmSync(path.join(ARTCACHE, f), { force: true });
+    }
+    if ('itadKey' in b) {
+      const key = str(b.itadKey) && b.itadKey.trim();
+      if (key) {
+        try { await dealsLib.verifyItadKey(key); }
+        catch (e) { return json(res, 400, { error: e.message }); }
+      }
+      c.itadKey = key || null;
+      writeJson(FILES.config, c);
+      deals.refresh().catch(() => {});
     }
     if ('bootSound' in b) {
       // Le son choisi est copié dans les données de KaneMode : il reste disponible même si
@@ -2633,6 +2644,16 @@ const routes = {
     const target = dealsLib.target(item, installed);
     if (!target) return json(res, 404, { error: 'Offre introuvable : la liste a peut-être changé' });
     json(res, 200, { ...(await run({ kind: 'uri', target })), app: /^(steam|com\.epicgames)/.test(target) });
+  },
+  'POST /api/store/compare-external': async (req, res) => {
+    const b = await readBody(req);
+    const target = dealsLib.externalCompareUrl(String(b.site || ''), String(b.title || ''), config().lang || 'fr');
+    if (!target) return json(res, 400, { error: 'Site ou titre invalide' });
+    json(res, 200, await run({ kind: 'uri', target }));
+  },
+  'POST /api/store/refresh': async (req, res) => {
+    try { await deals.refresh(); json(res, 200, storeDiscovery.feed({ allowRefresh: true })); }
+    catch (e) { json(res, 502, { error: e.message }); }
   },
   // Clients de streaming consoles (PS5 Chiaki-ng / PXPlay, Xbox Remote Play / Better xCloud) et Cloud Gaming
   'GET /api/cloud-console': (req, res) => {

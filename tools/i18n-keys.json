@@ -748,6 +748,9 @@
  "Active : manette intégrée en Joueur 1 direct (une manette externe prend automatiquement le dessus dès qu’elle est connectée)": [
   "ui/js/pages/settings.js"
  ],
+ "Active ({a}) · prix exacts en €, EA, Humble, Xbox et plus bas historique": [
+  "ui/js/accounts-settings.js"
+ ],
  "Active Anti-Lag (et RSR si exposé) sans activer la génération d’images globale AFMF par défaut": [
   "ui/js/pages/settings.js"
  ],
@@ -1231,10 +1234,10 @@
  "Aucune notification pour l’instant": [
   "ui/js/statusbar.js"
  ],
- "Aucune offre disponible hors ligne pour ce filtre.": [
+ "Aucune offre directe trouvée ; essayez Instant Gaming ou GG.deals ci-dessus.": [
   "ui/js/pages/store.js"
  ],
- "Aucune offre trouvée pour cette recherche.": [
+ "Aucune offre disponible hors ligne pour ce filtre.": [
   "ui/js/pages/store.js"
  ],
  "Aucune version publiée": [
@@ -1512,6 +1515,12 @@
  ],
  "Boutique · Pour vous & accueil épuré": [
   "ui/js/whatsnew.js"
+ ],
+ "Boutique « Pour vous » multi-boutiques & comparateur étendu": [
+  "ui/js/whatsnew.js"
+ ],
+ "Boutique & comparateur de prix": [
+  "ui/js/accounts-settings.js"
  ],
  "Boutique du jeu inconnue": [
   "host/lib/accounts.js"
@@ -1837,11 +1846,32 @@
   "ui/js/pages/settings.js",
   "ui/js/widget.js"
  ],
+ "Clé API IsThereAnyDeal (Ctrl+V pour coller)": [
+  "ui/js/accounts-settings.js"
+ ],
+ "Clé API IsThereAnyDeal (facultative)": [
+  "ui/js/accounts-settings.js"
+ ],
+ "Clé API ITAD": [
+  "ui/js/accounts-settings.js"
+ ],
  "Clé API personnelle (facultative)": [
   "ui/js/pages/settings.js"
  ],
  "Clé API SteamGridDB (Ctrl+V pour coller)": [
   "ui/js/pages/settings.js"
+ ],
+ "Clé IsThereAnyDeal enregistrée · actualisation des offres…": [
+  "ui/js/accounts-settings.js"
+ ],
+ "Clé IsThereAnyDeal invalide": [
+  "host/lib/deals.js"
+ ],
+ "Clé IsThereAnyDeal refusée (vérifiez-la sur isthereanydeal.com)": [
+  "host/lib/deals.js"
+ ],
+ "Clé IsThereAnyDeal retirée": [
+  "ui/js/accounts-settings.js"
  ],
  "Clé SteamGridDB enregistrée": [
   "ui/js/pages/settings.js"
@@ -1921,6 +1951,9 @@
   "ui/js/personalization-settings.js"
  ],
  "Comparaison des boutiques pour {title}…": [
+  "ui/js/pages/store.js"
+ ],
+ "Comparaison multi-boutiques en cours…": [
   "ui/js/pages/store.js"
  ],
  "Comparateur multi-boutiques": [
@@ -2088,6 +2121,9 @@
  ],
  "Contrôle universel APU AMD (RyzenAdj · optionnel)": [
   "ui/js/pages/settings.js"
+ ],
+ "conversion € estimée": [
+  "ui/js/pages/store.js"
  ],
  "Coop canapé, À finir, Rétro…": [
   "ui/js/pages/game.js"
@@ -3177,6 +3213,9 @@
  "Impossible de lire l’état graphique pour le moment.": [
   "ui/js/pages/settings.js"
  ],
+ "Impossible de vérifier la clé IsThereAnyDeal : ": [
+  "host/lib/deals.js"
+ ],
  "Inchangé": [
   "ui/js/pages/settings.js"
  ],
@@ -3593,6 +3632,12 @@
  ],
  "La boutique a refusé cette action. Vérifiez sa connexion dans Playnite.": [
   "native/KaneMode.LibraryBridge/LibraryBridge.cs"
+ ],
+ "La Boutique compare déjà gratuitement <b>Steam, GOG, Epic, Ubisoft, Fanatical, Gamesplanet, GreenManGaming</b> et les jeux offerts (sans aucun compte), avec accès direct à Instant Gaming et GG.deals. Une clé gratuite <b>IsThereAnyDeal</b> ajoute en bonus les prix exacts en €, EA App, Humble Store, Xbox / Microsoft Store et le plus bas historique.": [
+  "ui/js/accounts-settings.js"
+ ],
+ "La Boutique continuera de fonctionner avec Steam, GOG, Epic, Ubisoft et les revendeurs officiels.": [
+  "ui/js/accounts-settings.js"
  ],
  "La cible ne désigne pas un exécutable": [
   "host/lib/launch.js"
@@ -4512,6 +4557,9 @@
  "Optimisations jeux fenêtrés (Flip Model)": [
   "ui/js/pages/settings.js"
  ],
+ "Optionnel · obtenez une clé gratuite sur isthereanydeal.com/apps/my": [
+  "ui/js/accounts-settings.js"
+ ],
  "Options": [
   "ui/js/pages/emulation.js"
  ],
@@ -4587,6 +4635,9 @@
  ],
  "Ouverture de {emulator}…": [
   "ui/js/pages/game.js"
+ ],
+ "Ouverture de {label}…": [
+  "ui/js/pages/store.js"
  ],
  "Ouverture de {name}…": [
   "ui/js/pages/game.js"
@@ -4953,6 +5004,18 @@
  "Plus bas : moins de chaleur et plus d’autonomie": [
   "ui/js/pages/settings.js"
  ],
+ "Plus bas historique": [
+  "ui/js/pages/store.js"
+ ],
+ "Plus bas historique · −{pct} %": [
+  "ui/js/pages/store.js"
+ ],
+ "Plus bas historique connu : {price}": [
+  "ui/js/pages/store.js"
+ ],
+ "Plus bas prix historique atteint !": [
+  "ui/js/pages/store.js"
+ ],
  "Point de reprise introuvable": [
   "host/lib/emu-states.js"
  ],
@@ -5148,6 +5211,9 @@
  "Promotions": [
   "ui/js/pages/store.js"
  ],
+ "Promotions et comparateur élargis à Epic Games Store (promos payantes + gratuits), Ubisoft Store, Fanatical, Gamesplanet, GreenManGaming, GamersGate, GameBillet, WinGameStore et IndieGala avec conversion automatique en €, raccourcis 1 clic vers Instant Gaming, GG.deals, EA et Xbox, et support facultatif d’une clé gratuite IsThereAnyDeal (prix exacts en €, EA App, Humble Store, Xbox et plus bas historique).": [
+  "ui/js/whatsnew.js"
+ ],
  "Proposé en premier, automatiquement et dans « Parcourir »": [
   "ui/js/pages/settings.js"
  ],
@@ -5306,9 +5372,6 @@
  "Recherche en cours sur Windows Update…": [
   "ui/js/pages/settings.js"
  ],
- "Recherche sur Steam, GOG et Epic…": [
-  "ui/js/pages/store.js"
- ],
  "Recherche…": [
   "ui/js/pages/artpicker.js"
  ],
@@ -5366,6 +5429,9 @@
  ],
  "Reconnecter les manettes": [
   "ui/js/main.js"
+ ],
+ "Record": [
+  "ui/js/pages/store.js"
  ],
  "Récupération des visuels…": [
   "ui/js/pages/artpicker.js"
@@ -5543,6 +5609,9 @@
  "Réponse de la passerelle incomplète": [
   "host/lib/accounts.js"
  ],
+ "Réponse IsThereAnyDeal inattendue": [
+  "host/lib/deals.js"
+ ],
  "Reprend là où vous vous étiez arrêté": [
   "ui/js/pages/emulation.js"
  ],
@@ -5643,6 +5712,7 @@
   "ui/js/pages/settings.js"
  ],
  "Retirer": [
+  "ui/js/accounts-settings.js",
   "ui/js/pages/emulation.js",
   "ui/js/pages/settings.js",
   "ui/js/personalization-settings.js"
@@ -5671,6 +5741,12 @@
  ],
  "Retirer la clé": [
   "ui/js/pages/settings.js"
+ ],
+ "Retirer la clé IsThereAnyDeal": [
+  "ui/js/accounts-settings.js"
+ ],
+ "Retirer la clé IsThereAnyDeal ?": [
+  "ui/js/accounts-settings.js"
  ],
  "Retirer la clé SteamGridDB ?": [
   "ui/js/pages/settings.js"
@@ -5726,6 +5802,12 @@
  "Rétro grave": [
   "ui/js/personalization-settings.js"
  ],
+ "Revendeur officiel": [
+  "ui/js/pages/store.js"
+ ],
+ "Revendeurs officiels": [
+  "ui/js/pages/store.js"
+ ],
  "Revenir aux réglages de la console": [
   "ui/js/pages/emulation.js"
  ],
@@ -5740,6 +5822,9 @@
  ],
  "Revient au son KaneMode": [
   "ui/js/pages/settings.js"
+ ],
+ "Revient aux sources publiques gratuites sans clé": [
+  "ui/js/accounts-settings.js"
  ],
  "Rien": [
   "ui/js/pages/settings.js"
@@ -5897,6 +5982,9 @@
  ],
  "site du fabricant injoignable": [
   "ui/js/pages/settings.js"
+ ],
+ "Site ou titre invalide": [
+  "host/server.js"
  ],
  "Smart Launch, Auto-TDP & Clavier Select + Y": [
   "ui/js/whatsnew.js"
@@ -6290,6 +6378,9 @@
  "Tous les jeux renvoyés par les connecteurs, installés ou non · aucune sélection limitée aux jeux déjà joués": [
   "ui/js/accounts-settings.js"
  ],
+ "Tous les revendeurs (GG.deals)": [
+  "ui/js/pages/store.js"
+ ],
  "Tous les succès": [
   "ui/js/pages/game.js"
  ],
@@ -6497,6 +6588,7 @@
   "host/lib/storage-move.js"
  ],
  "Vérification de la clé…": [
+  "ui/js/accounts-settings.js",
   "ui/js/pages/settings.js"
  ],
  "Vérification des pilotes graphiques…": [
@@ -6516,6 +6608,9 @@
  ],
  "Vérifier au démarrage": [
   "ui/js/pages/settings.js"
+ ],
+ "Vérifier aussi sur :": [
+  "ui/js/pages/store.js"
  ],
  "Vérifier les mises à jour du constructeur": [
   "ui/js/pages/settings.js"
@@ -6614,6 +6709,9 @@
   "ui/js/pages/settings.js"
  ],
  "Voir le prix en boutique": [
+  "ui/js/pages/store.js"
+ ],
+ "Voir sur Instant Gaming": [
   "ui/js/pages/store.js"
  ],
  "Voir sur la boutique": [

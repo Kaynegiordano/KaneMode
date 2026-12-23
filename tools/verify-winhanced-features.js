@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const autoTdpLib = require('../host/lib/auto-tdp');
+const dealsLib = require('../host/lib/deals');
 const storeDiscoveryLib = require('../host/lib/store-discovery');
 const cloudConsoleLib = require('../host/lib/cloud-console');
 const gameMusicLib = require('../host/lib/game-music');
@@ -219,4 +220,66 @@ test('RecompLauncher : détection locale et sélection de l’installateur Windo
   }]);
   assert.equal(picked.tag, 'v0.95.0-beta.2');
   assert.equal(picked.name, 'RecompLauncher_0.95.0-beta.2_x64-setup.exe');
+});
+
+test('Boutique multi-boutiques : CheapShark, ITAD v2, conversion EUR, sécurité URL et raccourcis externes', () => {
+  // Mapping des boutiques CheapShark & ITAD
+  assert.deepEqual(dealsLib.mapCheapSharkStore('25'), { store: 'epic', shop: 'Epic' });
+  assert.deepEqual(dealsLib.mapCheapSharkStore('13'), { store: 'ubisoft', shop: 'Ubisoft' });
+  assert.deepEqual(dealsLib.mapCheapSharkStore('15'), { store: 'fanatical', shop: 'Fanatical' });
+  assert.deepEqual(dealsLib.mapCheapSharkStore('27'), { store: 'gamesplanet', shop: 'Gamesplanet' });
+  assert.deepEqual(dealsLib.mapItadShop({ name: 'EA App' }), { store: 'ea', shop: 'EA App' });
+  assert.deepEqual(dealsLib.mapItadShop({ name: 'Humble Store' }), { store: 'humble', shop: 'Humble Store' });
+  assert.deepEqual(dealsLib.mapItadShop({ name: 'Microsoft Store' }), { store: 'xbox', shop: 'Xbox / Microsoft' });
+
+  // Conversion USD → EUR et prix exact ITAD EUR + plus bas historique
+  const approx = dealsLib.usdPriceToEur('10.00', '50.00', '80', 0.92);
+  assert.equal(approx.cents, 920);
+  assert.equal(approx.final, '≈ 9,20 €');
+  assert.equal(approx.base, '≈ 46,00 €');
+  assert.equal(approx.pct, 80);
+  assert.equal(approx.approx, true);
+
+  const exact = dealsLib.formatItadPrice({ amountInt: 1499, currency: 'EUR' }, { amountInt: 5999, currency: 'EUR' }, 75);
+  assert.equal(exact.final, '14,99 €');
+  assert.equal(exact.base, '59,99 €');
+  assert.equal(exact.approx, false);
+
+  const low = dealsLib.formatHistoryLow({ amountInt: 1499, currency: 'EUR' }, 1499);
+  assert.equal(low.isHistoricLow, true);
+  assert.equal(low.final, '14,99 €');
+
+  // Sécurité des cibles d'ouverture : autorise uniquement les domaines vérifiés
+  assert.equal(
+    dealsLib.target({ store: 'fanatical', url: 'https://www.cheapshark.com/redirect?dealID=abc%3D' }),
+    'https://www.cheapshark.com/redirect?dealID=abc%3D',
+  );
+  assert.equal(
+    dealsLib.target({ store: 'ea', url: 'https://itad.link/o/12345/' }),
+    'https://itad.link/o/12345/',
+  );
+  assert.equal(dealsLib.target({ store: 'reseller', url: 'https://evil.example/phish' }), null);
+
+  // Raccourcis externes Instant Gaming / GG.deals / ITAD / EA / Xbox
+  assert.equal(dealsLib.externalCompareUrl('instantgaming', 'Elden Ring', 'fr'), 'https://www.instant-gaming.com/fr/rechercher/?query=Elden%20Ring');
+  assert.equal(dealsLib.externalCompareUrl('ggdeals', 'Elden Ring', 'fr'), 'https://gg.deals/fr/games/?title=Elden%20Ring');
+  assert.equal(dealsLib.externalCompareUrl('ea', 'FC 26', 'fr'), 'https://www.ea.com/fr-fr/search?q=FC%2026');
+  assert.equal(dealsLib.externalCompareUrl('xbox', 'Halo', 'fr'), 'https://www.xbox.com/fr-FR/search/results/games?q=Halo');
+  assert.equal(dealsLib.externalCompareUrl('unknown', 'Halo', 'fr'), null);
+
+  // Classement multi-boutiques : conserve Fanatical + Gamesplanet + Ubisoft + priorité EUR exact > USD estimé
+  const emptyProfile = storeDiscoveryLib.buildProfile([]);
+  const ranked = storeDiscoveryLib.rankCandidates([
+    { id: 'cs:1', store: 'ubisoft', shop: 'Ubisoft', kind: 'promo', title: 'Assassin Creed Mirage', price: { final: '≈ 18,80 €', pct: 60, cents: 1880, approx: true }, url: 'https://www.cheapshark.com/redirect?dealID=1' },
+    { id: 'itad:1', store: 'ubisoft', shop: 'Ubisoft', kind: 'promo', title: 'Assassin Creed Mirage', price: { final: '19,99 €', pct: 60, cents: 1999, approx: false }, historyLow: { final: '19,99 €', cents: 1999, isHistoricLow: true }, url: 'https://itad.link/o/1/' },
+    { id: 'cs:2', store: 'fanatical', shop: 'Fanatical', kind: 'promo', title: 'Assassin Creed Mirage', price: { final: '≈ 16,50 €', pct: 67, cents: 1650, approx: true }, url: 'https://www.cheapshark.com/redirect?dealID=2' },
+    { id: 'cs:3', store: 'gamesplanet', shop: 'Gamesplanet', kind: 'promo', title: 'Assassin Creed Mirage', price: { final: '≈ 17,90 €', pct: 64, cents: 1790, approx: true }, url: 'https://www.cheapshark.com/redirect?dealID=3' },
+  ], emptyProfile);
+
+  assert.equal(ranked.length, 1);
+  assert.equal(ranked[0].store, 'fanatical');
+  assert.equal(ranked[0].otherOffers.length, 2);
+  assert.equal(ranked[0].otherOffers[1].price.final, '19,99 €', 'EUR exact ITAD prioritaire sur USD estimé pour la même boutique');
+  assert.equal(ranked[0].otherOffers[0].url, 'https://www.cheapshark.com/redirect?dealID=3');
+  assert.equal(ranked[0].reason.kind, 'historicLow');
 });

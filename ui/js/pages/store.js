@@ -1,7 +1,8 @@
 // Boutique & espace « Pour vous » : recommandations personnalisées calculées d'après votre vraie
 // bibliothèque (genres les plus joués, coups de cœur, compatibilité manette, jeux déjà possédés exclus),
-// offres gratuites, promotions multi-boutiques (Steam, GOG, Epic, jeux offerts), comparateur de prix
-// en direct, liste de souhaits (« Suivis ») et accès direct aux boutiques/plateformes installées.
+// offres gratuites, promotions multi-boutiques (Steam, GOG, Epic, Ubisoft, EA, Humble, Xbox et
+// revendeurs officiels Fanatical, Gamesplanet, GreenManGaming…), comparateur de prix en direct avec
+// raccourcis Instant Gaming / GG.deals, liste de souhaits (« Suivis ») et plateformes installées.
 import { t, tn, locale } from '../i18n.js';
 import { el, esc, icon, api, lib, sourceOf, toast, store, native, sfx } from '../core.js';
 import { definePage, nav, focusIn, focused, glyph, renderHints } from '../nav.js';
@@ -12,8 +13,26 @@ const STORES = {
   steam: { label: t('Steam'), color: '#1a9fff' },
   epic: { label: t('Epic'), color: '#3a3a3a' },
   gog: { label: 'GOG', color: '#8f3fd1' },
+  ubisoft: { label: 'Ubisoft', color: '#0070ff' },
+  ea: { label: 'EA App', color: '#ff4747' },
+  xbox: { label: 'Xbox / Microsoft', color: '#107c10' },
+  humble: { label: 'Humble Store', color: '#cc2929' },
+  fanatical: { label: 'Fanatical', color: '#e67e22' },
+  gamesplanet: { label: 'Gamesplanet', color: '#2563eb' },
+  gmg: { label: 'GreenManGaming', color: '#2e9e4f' },
+  reseller: { label: t('Revendeur officiel'), color: '#5c6bc0' },
   gamerpower: { label: t('Offert'), color: '#1f9d55' },
 };
+
+const RESELLER_STORES = new Set(['fanatical', 'gamesplanet', 'gmg', 'humble', 'reseller']);
+
+const EXTERNAL_COMPARATORS = [
+  { id: 'instantgaming', label: 'Instant Gaming', color: '#ff5400' },
+  { id: 'ggdeals', label: 'GG.deals', color: '#2b6cb0' },
+  { id: 'itad', label: 'IsThereAnyDeal', color: '#1e88e5' },
+  { id: 'ea', label: 'EA App', color: '#ff4747' },
+  { id: 'xbox', label: 'Xbox / Microsoft', color: '#107c10' },
+];
 
 const shoulder = k => { const s = el('span', 'shoulder', glyph(k)); s.dataset.glyph = k; return s; };
 
@@ -26,13 +45,33 @@ const TABS = [
   { id: 'platforms', label: () => t('Plateformes') },
 ];
 
-const STORE_FILTERS = [
+const ALL_STORE_FILTERS = [
   ['all', () => t('Toutes les boutiques')],
   ['steam', () => 'Steam'],
   ['gog', () => 'GOG'],
   ['epic', () => 'Epic'],
+  ['ubisoft', () => 'Ubisoft'],
+  ['resellers', () => t('Revendeurs officiels')],
+  ['ea', () => 'EA App'],
+  ['xbox', () => 'Xbox / Microsoft'],
   ['gamerpower', () => t('Offert')],
 ];
+
+function matchesStoreFilter(item, filter) {
+  if (!filter || filter === 'all') return true;
+  if (filter === 'resellers') return RESELLER_STORES.has(item.store);
+  return item.store === filter;
+}
+
+function activeStoreFilters(rawList) {
+  const present = new Set((rawList || []).map(x => x.store));
+  const hasResellers = [...present].some(s => RESELLER_STORES.has(s));
+  return ALL_STORE_FILTERS.filter(([id]) => {
+    if (id === 'all' || id === 'steam' || id === 'gog' || id === 'epic') return true;
+    if (id === 'resellers') return hasResellers;
+    return present.has(id);
+  });
+}
 
 function reasonText(r) {
   if (!r || !r.kind) return t('Sélectionné pour vous');
@@ -40,6 +79,7 @@ function reasonText(r) {
     case 'becauseGame': return t('Parce que vous jouez à {game}', { game: r.game });
     case 'genre': return t('Recommandé · {genre}', { genre: r.genre });
     case 'free': return t('Gratuit à conserver');
+    case 'historicLow': return t('Plus bas historique · −{pct} %', { pct: r.pct });
     case 'handheldDeal': return t('Compatible manette · −{pct} %', { pct: r.pct });
     case 'acclaimed': return t('Plébiscité · Metacritic {score}', { score: r.score });
     case 'deal': return t('Forte remise · −{pct} %', { pct: r.pct });
@@ -78,6 +118,17 @@ definePage('store', {
     const data = this.data || feedCache || { profile: { topGenres: [], ownedCount: 0 }, forYou: [], free: [], promos: [], trending: [], wishlist: [] };
     this.itemsById = new Map();
 
+    const rawList = this.searchResults
+      ? this.searchResults.items
+      : this.tab === 'foryou' ? (data.forYou || [])
+        : this.tab === 'free' ? (data.free || [])
+          : this.tab === 'promos' ? (data.promos || [])
+            : this.tab === 'trending' ? (data.trending || [])
+              : (data.wishlist || []);
+
+    const filters = activeStoreFilters(rawList);
+    if (!filters.some(f => f[0] === this.storeFilter)) this.storeFilter = 'all';
+
     // Barre d'onglets façon SteamOS / Winhanced
     const bar = el('div', 'toolbar library-toolbar');
     bar.append(shoulder('lb'));
@@ -104,10 +155,10 @@ definePage('store', {
 
     const controls = el('div', 'library-actions');
     if (this.tab !== 'platforms' || this.searchResults) {
-      const curFilter = STORE_FILTERS.find(f => f[0] === this.storeFilter) || STORE_FILTERS[0];
+      const curFilter = filters.find(f => f[0] === this.storeFilter) || filters[0];
       controls.append(nav(el('div', 'chip-btn', `${icon('i-store')}${esc(curFilter[1]())}`), () => {
-        const idx = STORE_FILTERS.findIndex(f => f[0] === this.storeFilter);
-        this.storeFilter = STORE_FILTERS[(idx + 1) % STORE_FILTERS.length][0];
+        const idx = filters.findIndex(f => f[0] === this.storeFilter);
+        this.storeFilter = filters[(idx + 1) % filters.length][0];
         this.render();
         focusIn(this.el, 'sfilter');
       }, 'sfilter'));
@@ -167,17 +218,18 @@ definePage('store', {
 
     if (this.searchResults) {
       root.append(el('h2', 'row-title', `${esc(t('Comparateur multi-boutiques'))} <small>${esc(t('« {q} » · {n} offre(s)', { q: this.searchResults.query, n: this.searchResults.items.length }))}</small>`));
+      // Raccourcis directs 1 clic vers les boutiques / comparateurs externes (Instant Gaming, GG.deals, EA, Xbox…)
+      const extBar = el('div', 'row store-external-bar');
+      extBar.append(el('span', 'store-ext-label', t('Vérifier aussi sur :')));
+      for (const site of EXTERNAL_COMPARATORS) {
+        const btn = el('div', 'chip-btn store-ext-pill', `${icon('i-open')}<span>${esc(site.label)}</span>`);
+        btn.style.setProperty('--src', site.color);
+        extBar.append(nav(btn, () => this.openExternalCompare(site.id, this.searchResults.query, site.label), 'sext:' + site.id));
+      }
+      root.append(extBar);
     }
 
-    const rawList = this.searchResults
-      ? this.searchResults.items
-      : this.tab === 'foryou' ? (data.forYou || [])
-        : this.tab === 'free' ? (data.free || [])
-          : this.tab === 'promos' ? (data.promos || [])
-            : this.tab === 'trending' ? (data.trending || [])
-              : (data.wishlist || []);
-
-    const list = this.storeFilter === 'all' ? rawList : rawList.filter(x => x.store === this.storeFilter);
+    const list = rawList.filter(x => matchesStoreFilter(x, this.storeFilter));
 
     // Carte vedette « Pour vous » (numéro 1 des recommandations)
     if (this.tab === 'foryou' && !this.searchResults && list.length) {
@@ -185,12 +237,14 @@ definePage('store', {
       this.itemsById.set(hero.id, hero);
       const sm = storeMeta(hero.store, hero.shop);
       const pct = hero.price && hero.price.pct;
+      const isLow = !!(hero.historyLow && hero.historyLow.isHistoricLow);
       const spot = el('div', 'card store-spotlight',
         `<span class="spot-art"></span>` +
         `<div class="spot-body">` +
           `<div class="spot-badges">` +
             `<span class="pill src" style="--src:${sm.color}">${esc(sm.label)}</span>` +
             `<span class="store-reason">${esc(reasonText(hero.reason))}</span>` +
+            (isLow ? `<span class="store-low-pill">${esc(t('Plus bas historique'))}</span>` : '') +
             (hero.controller === 'full' ? `<span class="pill pad full">${icon('i-gamepad')}${esc(t('Compatible manette'))}</span>` : '') +
             (hero.wishlisted ? `<span class="store-wish-pill">★ ${esc(t('Suivi'))}</span>` : '') +
           `</div>` +
@@ -219,7 +273,7 @@ definePage('store', {
         : this.tab === 'wishlist'
           ? t('Aucun jeu suivi pour l’instant. Placez-vous sur une offre et appuyez sur {glyph} pour suivre son prix.', { glyph: glyph('x') })
           : this.searchResults
-            ? t('Aucune offre trouvée pour cette recherche.')
+            ? t('Aucune offre directe trouvée ; essayez Instant Gaming ou GG.deals ci-dessus.')
             : t('Aucune offre disponible hors ligne pour ce filtre.');
       root.append(el('div', 'empty', msg));
     }
@@ -234,9 +288,10 @@ definePage('store', {
   buildCard(d) {
     const sm = storeMeta(d.store, d.shop);
     const pct = d.price && d.price.pct;
+    const isLow = !!(d.historyLow && d.historyLow.isHistoricLow);
     const badge = d.owned ? t('Possédé') : (d.kind === 'free' || pct === 100) ? t('Gratuit') : d.kind === 'soon-free' ? t('Gratuit bientôt') : pct ? `−${pct} %` : d.kind === 'soon' ? t('Bientôt') : d.kind === 'new' ? t('Nouveau') : null;
     const badgeCls = d.owned ? 'owned' : (d.kind === 'free' || pct === 100) ? 'free' : d.kind === 'soon-free' || d.kind === 'soon' ? 'soon' : pct ? 'promo' : 'new';
-    const subReason = d.reason ? reasonText(d.reason) : (d.genres && d.genres.length ? d.genres.slice(0, 2).join(' · ') : '');
+    const subReason = d.reason ? reasonText(d.reason) : (isLow ? t('Plus bas historique') : (d.genres && d.genres.length ? d.genres.slice(0, 2).join(' · ') : ''));
     const c = el('div', 'card wide deal-card store-card' + (d.wishlisted ? ' is-wish' : ''),
       `${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy" decoding="async">` : ''}` +
       `<span class="deal-store" style="--src:${sm.color}">${esc(sm.label)}</span>` +
@@ -245,7 +300,7 @@ definePage('store', {
       `<div class="deal-foot">` +
         `<b>${esc(d.title)}</b>` +
         (subReason ? `<em class="store-sub">${esc(subReason)}</em>` : '') +
-        `<div class="store-card-row">${priceHtml(d.price)}${d.otherOffers && d.otherOffers.length ? `<span class="store-multi">+${d.otherOffers.length}</span>` : ''}</div>` +
+        `<div class="store-card-row">${priceHtml(d.price)}${d.otherOffers && d.otherOffers.length ? `<span class="store-multi">+${d.otherOffers.length}</span>` : (isLow ? `<span class="store-low-tag">${esc(t('Record'))}</span>` : '')}</div>` +
       `</div>`);
     const img = c.querySelector('img');
     if (img) { img.onload = () => img.classList.add('ready'); img.onerror = () => img.remove(); if (img.complete && img.naturalWidth) img.classList.add('ready', 'instant'); }
@@ -284,13 +339,13 @@ definePage('store', {
     });
     if (!q || !q.trim()) return;
     this.loading = true;
-    toast(t('Recherche sur Steam, GOG et Epic…'));
+    toast(t('Comparaison multi-boutiques en cours…'));
     try {
       const r = await api.get('/api/store/search?q=' + encodeURIComponent(q.trim()));
       this.searchResults = { query: r.query || q.trim(), items: r.items || [] };
       this.render();
       const first = this.el.querySelector('[data-store-id]');
-      focusIn(this.el, first ? first.dataset.key : 'ssearch');
+      focusIn(this.el, first ? first.dataset.key : 'sext:instantgaming');
     } catch (e) { toast(e.message, { error: true }); }
     finally { this.loading = false; }
   },
@@ -325,6 +380,17 @@ definePage('store', {
     }
   },
 
+  async openExternalCompare(site, title, label) {
+    native.send('foreground');
+    try {
+      await api.post('/api/store/compare-external', { site, title });
+      toast(t('Ouverture de {label}…', { label }));
+    } catch (e) {
+      native.send('external-cancel');
+      toast(e.message, { error: true });
+    }
+  },
+
   async openOffer(d) {
     const sm = storeMeta(d.store, d.shop);
     const details = [];
@@ -339,11 +405,17 @@ definePage('store', {
     if (tags.length) details.push(tags.join(' · '));
 
     const priceSummary = d.price && d.price.final
-      ? `${d.price.base && d.price.base !== d.price.final ? `${esc(d.price.base)} → ` : ''}<b>${esc(d.price.final)}</b>${d.price.pct && d.price.pct < 100 ? ` (−${d.price.pct} %)` : ''}`
+      ? `${d.price.base && d.price.base !== d.price.final ? `${esc(d.price.base)} → ` : ''}<b>${esc(d.price.final)}</b>${d.price.pct && d.price.pct < 100 ? ` (−${d.price.pct} %)` : ''}${d.price.approx ? ` <small>(${esc(t('conversion € estimée'))})</small>` : ''}`
       : esc(t('Voir le prix en boutique'));
     details.push(`${esc(sm.label)} : ${priceSummary}`);
 
-    const otherBtns = (d.otherOffers || []).map((o, idx) => {
+    if (d.historyLow && d.historyLow.final) {
+      details.push(d.historyLow.isHistoricLow
+        ? `<b>${esc(t('Plus bas prix historique atteint !'))}</b>`
+        : esc(t('Plus bas historique connu : {price}', { price: d.historyLow.final })));
+    }
+
+    const otherBtns = (d.otherOffers || []).slice(0, 4).map((o, idx) => {
       const osm = storeMeta(o.store, o.shop);
       const p = o.price && o.price.final ? ` · ${o.price.final}` : '';
       return { label: t('Ouvrir sur {store}{price}', { store: osm.label, price: p }), value: 'other:' + idx, icon: 'i-open' };
@@ -357,6 +429,8 @@ definePage('store', {
         ...otherBtns,
         { label: d.wishlisted ? t('Retirer des suivis') : t('Suivre ce jeu (liste de souhaits)'), value: 'wish', icon: 'i-star' },
         { label: t('Comparer sur toutes les boutiques'), value: 'compare', icon: 'i-search' },
+        { label: t('Voir sur Instant Gaming'), value: 'ext:instantgaming', icon: 'i-open' },
+        { label: t('Tous les revendeurs (GG.deals)'), value: 'ext:ggdeals', icon: 'i-open' },
         { label: t('Fermer'), value: null },
       ],
     });
@@ -365,6 +439,8 @@ definePage('store', {
       const o = (d.otherOffers || [])[+choice.slice(6)];
       if (o) return this.launchStoreOffer({ ...d, ...o });
     }
+    if (choice === 'ext:instantgaming') return this.openExternalCompare('instantgaming', d.title, 'Instant Gaming');
+    if (choice === 'ext:ggdeals') return this.openExternalCompare('ggdeals', d.title, 'GG.deals');
     if (choice === 'wish') return this.toggleWish(d);
     if (choice === 'compare') {
       this.loading = true;
@@ -374,7 +450,7 @@ definePage('store', {
         this.searchResults = { query: d.title, items: r.items || [] };
         this.render();
         const first = this.el.querySelector('[data-store-id]');
-        focusIn(this.el, first ? first.dataset.key : 'ssearch');
+        focusIn(this.el, first ? first.dataset.key : 'sext:instantgaming');
       } catch (e) { toast(e.message, { error: true }); }
       finally { this.loading = false; }
     }

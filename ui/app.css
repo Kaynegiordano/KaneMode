@@ -367,6 +367,16 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
   color: #bfe4ff; font-size: 12px; font-weight: 700;
 }
 .store-wish-pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 99px; background: rgba(255, 210, 87, 0.2); color: #ffd257; font-size: 12px; font-weight: 700; }
+.store-low-pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 99px; background: rgba(46, 204, 113, 0.22); color: #6ef0a4; font-size: 12px; font-weight: 700; }
+.store-external-bar {
+  align-items: center; flex-wrap: wrap; gap: 8px; margin: 2px 0 14px;
+}
+.store-ext-label { color: var(--muted); font-size: 13px; margin-right: 4px; }
+.store-ext-pill {
+  flex: none; padding: 6px 12px; gap: 6px; font-size: 13px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--src, var(--accent)) 32%, rgba(25, 34, 46, 0.92)), rgba(20, 27, 36, 0.92));
+  border: 1px solid color-mix(in srgb, var(--src, var(--accent)) 45%, rgba(255, 255, 255, 0.1));
+}
 .deal-pct { padding: 3px 8px; border-radius: 6px; background: #4c6b22; color: #d4ff4a; font-weight: 800; font-size: 14px; }
 .store-price b { color: #d4ff4a; font-size: 15px; }
 .store-price.free b { color: #57e389; }
@@ -381,6 +391,7 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
 .store-card .store-sub { font-style: normal; font-size: 11.5px; color: #bfe4ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .store-card .store-card-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .store-card .store-multi { padding: 1px 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.16); color: #fff; font-size: 11px; font-weight: 700; }
+.store-card .store-low-tag { padding: 1px 6px; border-radius: 99px; background: rgba(46, 204, 113, 0.24); color: #6ef0a4; font-size: 10.5px; font-weight: 800; }
 .store-card .store-wish-dot { position: absolute; top: 8px; right: 68px; z-index: 2; padding: 2px 6px; border-radius: 6px; background: rgba(0, 0, 0, 0.72); color: #ffd257; font-size: 12px; font-weight: 800; }
 @media (max-width: 780px) {
   .store-spotlight { grid-template-columns: 1fr; }
