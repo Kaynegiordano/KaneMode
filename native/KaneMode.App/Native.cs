@@ -541,8 +541,7 @@ public static class Native
     {
         if (hwnd == IntPtr.Zero || !IsWindow(hwnd) || !IsWindowVisible(hwnd)) return true;
         if (DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
-        string cls = WindowClass(hwnd);
-        return cls == "Progman" || cls == "WorkerW";
+        return IsDesktopShellClass(WindowClass(hwnd));
     }
 
     public const ushort VK_LWIN = 0x5B, VK_F11 = 0x7A, VK_TAB = 0x09, VK_MENU = 0x12, VK_SNAPSHOT = 0x2C,

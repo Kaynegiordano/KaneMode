@@ -32,6 +32,57 @@ public sealed class HidGamepads : IDisposable
     /// <summary>Joy-Con seul : − et + sont sur deux manettes (Select + Start se lit sur la paire).</summary>
     public bool JoyConSlot(int slot) { lock (_lock) return _kind[slot] == PadKind.JoyCon && Connected[slot]; }
     public bool Snapshot(int slot, out XState state) { lock (_lock) { state = States[slot]; return Connected[slot]; } }
+    /// <summary>Vrai si au moins une interface HID de manette est actuellement ouverte.</summary>
+    public bool HasAnyOpenDevice { get { lock (_lock) return _open.Count > 0; } }
+    /// <summary>Vrai si l'interface HID de la manette intégrée (ROG Ally / Ally X) est ouverte.</summary>
+    public bool HasBuiltinOpen { get { lock (_lock) return _devices.Values.Any(d => IsBuiltin(d.Vendor, d.Product)); } }
+
+    /// <summary>
+    /// Une manette PlayStation en Bluetooth diffuse des rapports en continu (~100–250 Hz) tant qu'elle est
+    /// allumée : un silence complet de plus de 4 s signifie qu'elle s'est éteinte (ex. batterie vide) avant
+    /// même l'expiration du délai Bluetooth de Windows (~20 s). Les manettes Nintendo en mode simple (0x3F)
+    /// n'émettent qu'aux appuis et ne sont donc pas coupées sur simple silence.
+    /// </summary>
+    internal static bool ShouldSilenceStaleBluetooth(PadKind kind, bool bluetooth, long lastReportAt, long nowMs) =>
+        bluetooth && DualShockReports.IsSony(kind) && lastReportAt > 0 && nowMs - lastReportAt > 4000;
+
+    /// <summary>
+    /// Synchronise l'état des interfaces HID XInput externes (Bluetooth LE, adaptateur sans fil Xbox) avec
+    /// xinput1_4.dll : quand une manette Xbox sans fil s'éteint faute de batterie, son nœud HID BLE ou son
+    /// dongle USB peut rester ouvert dans ReadFile alors que XInput sait déjà qu'elle est déconnectée.
+    /// </summary>
+    internal void SyncExternalXInput(bool anyExternalXInputActive)
+    {
+        List<SafeFileHandle>? toCancel = null;
+        lock (_lock)
+        {
+            foreach (var (path, d) in _devices)
+            {
+                if (d.Kind != PadKind.XInput || IsBuiltin(d.Vendor, d.Product)) continue;
+                if (!anyExternalXInputActive)
+                {
+                    if (Connected[d.Slot])
+                    {
+                        Connected[d.Slot] = false;
+                        States[d.Slot] = default;
+                        Log.Write($"Manette HID {d.Slot} : manette XInput externe éteinte ou déconnectée, libération");
+                    }
+                    if (d.Instance != null && !DeviceTree.IsActiveAndConnected(d.Instance) && _open.TryGetValue(path, out var o))
+                    {
+                        toCancel ??= new();
+                        toCancel.Add(o.Handle);
+                    }
+                }
+                else if (!Connected[d.Slot] && (d.Instance == null || DeviceTree.IsActiveAndConnected(d.Instance)))
+                {
+                    States[d.Slot] = default;
+                    Connected[d.Slot] = true;
+                }
+            }
+        }
+        if (toCancel != null)
+            foreach (var h in toCancel) { try { CancelIoEx(h, IntPtr.Zero); h.Dispose(); } catch { } }
+    }
 
     /// <summary>État de la batterie d'une manette HID connectée (PlayStation, Nintendo), si elle le remonte.</summary>
     internal (PadKind Kind, bool Builtin, bool Bluetooth, bool HasBattery, byte Battery, bool Charging)? BatteryInfo(int slot)
@@ -129,12 +180,14 @@ public sealed class HidGamepads : IDisposable
             }
             States[d.Slot] = s; Connected[d.Slot] = true;
             _rawReports[d.Slot]++;
+            _lastReportAt[d.Slot] = Environment.TickCount64;
             _last[d.Slot] = report.AsSpan(0, Math.Min(report.Length, 24)).ToArray();
         }
     }
 
     // Diagnostic : ce que la manette envoie vraiment (nombre de rapports, dernier rapport en hexadécimal)
     private readonly long[] _reports = new long[Max];
+    private readonly long[] _lastReportAt = new long[Max];
     private readonly byte[][] _last = new byte[Max][];
     public string Describe(int slot)
     {
@@ -181,8 +234,9 @@ public sealed class HidGamepads : IDisposable
             // Lectures en cours interrompues, puis manettes fermées
             foreach (var (_, h) in _open.Values) { try { CancelIoEx(h, IntPtr.Zero); h.Dispose(); } catch (IOException) { } }
             _open.Clear();
+            _devices.Clear();
             _ignored.Clear();
-            for (int i = 0; i < Max; i++) { Connected[i] = false; States[i] = default; }
+            for (int i = 0; i < Max; i++) { Connected[i] = false; States[i] = default; _lastReportAt[i] = 0; }
         }
         Log.Write("Manettes HID : déconnexion et reconnexion");
         try { Scan(); } catch (Exception ex) { Log.Write("Manettes HID : " + ex.Message); }
@@ -194,6 +248,8 @@ public sealed class HidGamepads : IDisposable
         HidD_GetHidGuid(out Guid hidGuid);
         IntPtr set = SetupDiGetClassDevs(ref hidGuid, IntPtr.Zero, IntPtr.Zero, 0x12 /* DIGCF_PRESENT | DIGCF_DEVICEINTERFACE */);
         if (set == new IntPtr(-1)) return;
+        var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var candidates = new List<string>();
         try
         {
             var iface = new SP_DEVICE_INTERFACE_DATA { cbSize = Marshal.SizeOf<SP_DEVICE_INTERFACE_DATA>() };
@@ -202,11 +258,49 @@ public sealed class HidGamepads : IDisposable
                 string? path = InterfacePath(set, ref iface);
                 // Dispositions connues : XInput et DualShock 4 ; jamais clavier ou souris HID.
                 if (path == null || (!path.Contains("&ig_", StringComparison.OrdinalIgnoreCase) && !DualShockReports.Candidate(path))) continue;
-                lock (_lock) { if (_open.ContainsKey(path) || _ignored.Contains(path)) continue; }
-                TryOpen(path);
+                present.Add(path);
+                candidates.Add(path);
             }
         }
         finally { SetupDiDestroyDeviceInfoList(set); }
+
+        // Purge les manettes disparues ou éteintes (ex. Bluetooth batterie vide dont ReadFile resterait bloqué)
+        long now = Environment.TickCount64;
+        List<(string Path, int Slot, SafeFileHandle Handle)>? dead = null;
+        lock (_lock)
+        {
+            foreach (var (openPath, entry) in _open)
+            {
+                _devices.TryGetValue(openPath, out var dev);
+                bool pnpGone = !present.Contains(openPath) || (dev?.Instance != null && !DeviceTree.IsActiveAndConnected(dev.Instance));
+                if (pnpGone)
+                {
+                    dead ??= new();
+                    dead.Add((openPath, entry.Slot, entry.Handle));
+                    continue;
+                }
+                if (dev != null && Connected[entry.Slot] && ShouldSilenceStaleBluetooth(dev.Kind, dev.Bluetooth, _lastReportAt[entry.Slot], now))
+                {
+                    Connected[entry.Slot] = false;
+                    States[entry.Slot] = default;
+                    Log.Write($"Manette HID {entry.Slot} : plus aucun signal Bluetooth (manette éteinte ou hors de portée)");
+                }
+            }
+        }
+        if (dead != null)
+        {
+            foreach (var (_, slot, handle) in dead)
+            {
+                Log.Write($"Manette HID {slot} retirée ou éteinte : libération immédiate");
+                try { CancelIoEx(handle, IntPtr.Zero); handle.Dispose(); } catch { }
+            }
+        }
+
+        foreach (string path in candidates)
+        {
+            lock (_lock) { if (_open.ContainsKey(path) || _ignored.Contains(path)) continue; }
+            TryOpen(path);
+        }
     }
 
     private void TryOpen(string path)
@@ -214,11 +308,12 @@ public sealed class HidGamepads : IDisposable
         // Manette virtuelle de ViGEmBus (celle de KaneMode, de Sunshine…) : ignorée, elle recopie une vraie manette
         string? instance = DeviceTree.InstanceFromInterface(path);
         if (instance != null && DeviceTree.IsVirtual(instance)) { lock (_lock) _ignored.Add(path); return; }
+        if (instance != null && !DeviceTree.IsActiveAndConnected(instance)) return;
         var handle = CreateFile(path, 0x80000000 /* GENERIC_READ */, 3 /* FILE_SHARE_READ | FILE_SHARE_WRITE */, IntPtr.Zero, 3 /* OPEN_EXISTING */, 0, IntPtr.Zero);
         if (handle.IsInvalid) { handle.Dispose(); return; }
         var attrs = new HIDD_ATTRIBUTES { Size = Marshal.SizeOf<HIDD_ATTRIBUTES>() };
         var kind = HidD_GetAttributes(handle, ref attrs) ? DualShockReports.Kind(attrs.VendorID, attrs.ProductID) : PadKind.XInput;
-        bool bluetooth = path.Contains("{00001124-", StringComparison.OrdinalIgnoreCase);
+        bool bluetooth = path.Contains("{00001124-", StringComparison.OrdinalIgnoreCase) || path.Contains("{00001812-", StringComparison.OrdinalIgnoreCase) || path.Contains("bthle", StringComparison.OrdinalIgnoreCase);
         if (kind == PadKind.XInput && !path.Contains("&ig_", StringComparison.OrdinalIgnoreCase)) { handle.Dispose(); return; }
         if (!HidD_GetPreparsedData(handle, out IntPtr pre)) { handle.Dispose(); return; }
         HIDP_CAPS caps;
@@ -226,6 +321,7 @@ public sealed class HidGamepads : IDisposable
         {
             HidD_FreePreparsedData(pre); handle.Dispose(); return;
         }
+        bool isBuiltin = IsBuiltin(attrs.VendorID, attrs.ProductID);
         int slot;
         lock (_lock)
         {
@@ -233,6 +329,10 @@ public sealed class HidGamepads : IDisposable
             if (slot < 0) { HidD_FreePreparsedData(pre); handle.Dispose(); return; }
             _open[path] = (slot, handle);
             _kind[slot] = kind;
+            _lastReportAt[slot] = 0;
+            // La manette intégrée de la console est soudée et n'émet aucun rapport HID au repos :
+            // on la marque présente dès son ouverture pour ne jamais l'oublier au démarrage ou après OrdreManettes.
+            if (isBuiltin) { States[slot] = default; Connected[slot] = true; }
         }
         var ranges = ValueRanges(pre, caps);
         lock (_lock) _devices[path] = new Dev(slot, pre, ranges, kind, bluetooth, caps.InputReportByteLength, instance, attrs.VendorID, attrs.ProductID, caps.OutputReportByteLength);
@@ -257,7 +357,7 @@ public sealed class HidGamepads : IDisposable
             {
                 int n = stream.Read(report, 0, length);
                 if (n <= 0) break;
-                lock (_lock) { _reports[slot]++; _last[slot] = report.AsSpan(0, Math.Min(n, 24)).ToArray(); }
+                lock (_lock) { _reports[slot]++; _lastReportAt[slot] = Environment.TickCount64; _last[slot] = report.AsSpan(0, Math.Min(n, 24)).ToArray(); }
                 if (_reports[slot] <= 2) Log.Write($"Manette HID {slot} : premier rapport reçu ({BitConverter.ToString(report, 0, Math.Min(n, 24))})");
                 Snapshot(slot, out var s);
                 if (kind != PadKind.XInput)
@@ -294,7 +394,7 @@ public sealed class HidGamepads : IDisposable
                 // Les données de description ne sont libérées qu'ici, sous verrou : Raw Input les utilise aussi
                 HidD_FreePreparsedData(pre);
                 try { handle.Dispose(); } catch (IOException) { }
-                if (!_open.Values.Any(x => x.Slot == slot)) { Connected[slot] = false; States[slot] = default; }
+                if (!_open.Values.Any(x => x.Slot == slot)) { Connected[slot] = false; States[slot] = default; _lastReportAt[slot] = 0; }
             }
             if (!_stop.IsCancellationRequested) Log.Write($"Manette HID {slot} fermée");
         }

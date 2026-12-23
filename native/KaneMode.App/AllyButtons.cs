@@ -34,7 +34,38 @@ public sealed class AllyButtons : IDisposable
     private FileStream? _stream;
     private long _lastGamepadEnforcedAt = -60000;
 
-    public void Start() => Task.Run(ReadLoopAsync);
+    public void Start()
+    {
+        DetectHardware();
+        Task.Run(ReadLoopAsync);
+    }
+
+    /// <summary>
+    /// Détecte immédiatement et de façon synchrone la présence d'une manette intégrée ASUS ROG Ally
+    /// pour activer Raw Input et le mode manette dès la toute première milliseconde du démarrage.
+    /// </summary>
+    public bool DetectHardware()
+    {
+        if (IsAllyDevice) return true;
+        try
+        {
+            HidD_GetHidGuid(out Guid hidGuid);
+            IntPtr set = SetupDiGetClassDevs(ref hidGuid, IntPtr.Zero, IntPtr.Zero, 0x12 /* DIGCF_PRESENT | DIGCF_DEVICEINTERFACE */);
+            if (set == new IntPtr(-1)) return false;
+            try
+            {
+                var iface = new SP_DEVICE_INTERFACE_DATA { cbSize = Marshal.SizeOf<SP_DEVICE_INTERFACE_DATA>() };
+                for (uint i = 0; SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref hidGuid, i, ref iface); i++)
+                {
+                    string? path = InterfacePath(set, ref iface);
+                    if (path != null && IsAlly(path)) { IsAllyDevice = true; return true; }
+                }
+            }
+            finally { SetupDiDestroyDeviceInfoList(set); }
+        }
+        catch { }
+        return IsAllyDevice;
+    }
 
     /// <summary>Après une sortie de veille, la manette interne est réénumérée : on la rouvre.</summary>
     public void Reopen()
@@ -107,9 +138,11 @@ public sealed class AllyButtons : IDisposable
             if (!bootPassesScheduled)
             {
                 bootPassesScheduled = true;
-                // Armoury Crate SE (mode Auto) peut rebasculer le MCU en Mode Bureau quelques secondes après l'ouverture de session
-                ScheduleEnsureGamepadMode(3500, fullInit: false, reason: "vérification post-démarrage", throttleMs: 0);
-                ScheduleEnsureGamepadMode(7500, fullInit: false, reason: null, throttleMs: 0);
+                // Armoury Crate SE (mode Auto ou Bureau) finit souvent de charger entre 8 et 35 s après
+                // l'ouverture de session à froid et rebascule alors le MCU en Mode Bureau (clavier/souris) :
+                // on réaffirme le Mode Manette Xbox sur toute la fenêtre de démarrage.
+                foreach (int delay in new[] { 2000, 5000, 10000, 18000, 30000, 45000 })
+                    ScheduleEnsureGamepadMode(delay, fullInit: false, reason: delay == 10000 ? "vérification post-démarrage" : null, throttleMs: 0);
             }
             var buffer = new byte[Math.Max(length, 64)];
             try

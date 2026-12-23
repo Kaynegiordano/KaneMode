@@ -98,7 +98,22 @@ public partial class MainWindow : Window
         // Manettes XInput lues par l'app tant que KaneMode a la main (voir XInputPads), et mode souris
         _pads = new XInputPads(PadFocus) { OverlayInterceptor = (b, lx, ly) => _osk.HandlePad(b, lx, ly) };
         _osk.VisibilityChanged += open => { if (_ready) Post(new { type = "system-osk", open }); };
-        _xbox = new VirtualXbox(_pads.Hid, XboxUse, (dx, dy) => Native.Mouse(Native.MOUSE_MOVE, dx, dy, 0)) { IsXboxExperience = () => Native.FullScreenExperienceActive };
+        _xbox = new VirtualXbox(_pads.Hid, XboxUse, (dx, dy) => Native.Mouse(Native.MOUSE_MOVE, dx, dy, 0))
+        {
+            IsXboxExperience = () => Native.FullScreenExperienceActive,
+            IsAllyDevice = () => _buttons.IsAllyDevice,
+        };
+        _xbox.OnPadsCycled = why =>
+        {
+            _pads.NotifyDeviceChange();
+            if (_buttons.IsAllyDevice && _xbox.BuiltinOn)
+            {
+                // OrdreManettes coupe xinputhid (MI_05) ~4 s puis le rallume : on réaffirme le Mode Manette Xbox
+                // pendant et juste après sa réénumération pour empêcher Armoury Crate SE d'imposer le Mode Bureau.
+                foreach (int delay in new[] { 600, 2200, 5500, 8500 })
+                    _buttons.ScheduleEnsureGamepadMode(delay, fullInit: delay == 5500, reason: delay == 5500 ? why : null, throttleMs: 0);
+            }
+        };
         _buttons.ShouldForceGamepadMode = () => _xbox.BuiltinOn && !_closing;
         _perf = new PerfOverlay(() => _ready ? _host.Url : null, () => _game is { Seen: true, Cover: false } && Native.GetForegroundWindow() != _hwnd);
         _pads.Changed += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson("{\"type\":\"xpad\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
@@ -135,6 +150,22 @@ public partial class MainWindow : Window
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         LocationChanged += (_, _) => PostDisplayIdentity();
         PreviewKeyDown += OnKeyDown;
+        PreviewMouseDown += (_, _) => MaybeHealAllyDesktopInput();
+    }
+
+    private void MaybeHealAllyDesktopInput()
+    {
+        if (_closing || !_buttons.IsAllyDevice || !_xbox.BuiltinOn || _pads.MouseMode) return;
+        if (Environment.TickCount64 - _pads.LastPadInputTick < 1500) return;
+        _buttons.ScheduleEnsureGamepadMode(0, fullInit: false, reason: "activité clavier/souris sans entrée manette sur ROG Ally", throttleMs: 2500);
+    }
+
+    private void PushPadSnapshotIfOurs()
+    {
+        if (!_ready || _closing) return;
+        if (ComputePadFocus() is not (XInputPads.Focus.Ours or XInputPads.Focus.Orphan)) return;
+        try { Core?.PostWebMessageAsJson("{\"type\":\"xpad\",\"pads\":" + _pads.CurrentSnapshotJson() + "}"); }
+        catch (InvalidOperationException) { }
     }
 
     // ---------- Démarrage ----------
@@ -192,6 +223,7 @@ public partial class MainWindow : Window
                 // _xbox.Start() restaure d'abord HidHide de façon synchrone (après une mise à jour MSIX,
                 // l'ancienne version tuée net pouvait laisser les vraies manettes masquées à la nouvelle).
                 _servicesStarted = true;
+                _buttons.DetectHardware();
                 _xbox.Start();
                 _buttons.Start();
                 _pads.Start();
@@ -398,6 +430,7 @@ public partial class MainWindow : Window
         if (f == Hwnd) Web.Focus();
         _buttons.ScheduleEnsureGamepadMode(450, fullInit: false, reason: null, throttleMs: 2500);
         Post(new { type = "resume" });
+        PushPadSnapshotIfOurs();
     }
 
     private async void ReclaimAfterOverlayClosedAsync()
@@ -462,9 +495,10 @@ public partial class MainWindow : Window
             // fenêtre possédée, dialogue) située DEVANT KaneMode dans l'ordre Z garde le focus (Other).
             if (Native.HasVisibleWindowAbove(me, f)) return XInputPads.Focus.Other;
             if (Native.IsOrphanForeground(f)) return XInputPads.Focus.Orphan;
-            // Fenêtre d'application cachée DERRIÈRE KaneMode : on peut reprendre la main.
+            // Fenêtre ou barre système cachée DERRIÈRE KaneMode (HasVisibleWindowAbove a déjà vérifié qu'aucune
+            // fenêtre visible > 1×1 px ni superposition n'est devant nous) : KaneMode peut reprendre la main.
             IntPtr top = Native.VisibleWindows().FirstOrDefault(Native.IsAppWindow);
-            if (top == me) return Native.IsAppWindow(f) ? XInputPads.Focus.Orphan : XInputPads.Focus.Other;
+            if (top == me) return XInputPads.Focus.Orphan;
         }
         // KaneMode en arrière-plan devant le bureau Windows (bureau, barre des tâches, Explorateur) : Start
         // maintenu y active le mode souris. Pas ailleurs (2.6.1) : un jeu en fenêtre lancé hors de
@@ -508,6 +542,7 @@ public partial class MainWindow : Window
         Web.Focus();
         _buttons.ScheduleEnsureGamepadMode(450, fullInit: false, reason: null, throttleMs: 2500);
         Post(new { type = "resume" });
+        PushPadSnapshotIfOurs();
     }
 
     /// <summary>Récupération immédiate après une erreur ou une perte de focus interne de WebView2.</summary>
@@ -525,6 +560,7 @@ public partial class MainWindow : Window
     }
 
     private long _lastDeviceWake;
+    private int _deviceFollowupPending;
 
     /// <summary>
     /// Messages des autres programmes de KaneMode. KanePlay envoie « open	qam » ou « open	menu »
@@ -532,7 +568,8 @@ public partial class MainWindow : Window
     /// </summary>
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        // Arrivée, réveil Bluetooth ou réactivation PnP d'une manette : détection immédiate sans attendre 20 s
+        // Arrivée, réveil Bluetooth ou réactivation PnP d'une manette : détection immédiate + passe différée
+        // (Windows émet une rafale de WM_DEVICECHANGE dont la dernière interface HID &IG_00 arrive 200–500 ms après le parent).
         if (msg == 0x0219 /* WM_DEVICECHANGE */ && ((int)wParam is 0x0007 /* DBT_DEVNODES_CHANGED */ or 0x8000 /* DBT_DEVICEARRIVAL */ or 0x8004 /* DBT_DEVICEREMOVECOMPLETE */))
         {
             long now = Environment.TickCount64;
@@ -541,6 +578,19 @@ public partial class MainWindow : Window
                 _lastDeviceWake = now;
                 _pads.NotifyDeviceChange();
                 _xbox.Wake();
+                if (_buttons.IsAllyDevice && _xbox.BuiltinOn)
+                    _buttons.ScheduleEnsureGamepadMode(500, fullInit: false, reason: null, throttleMs: 1500);
+            }
+            if (Interlocked.Exchange(ref _deviceFollowupPending, 1) == 0)
+            {
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(550);
+                    Interlocked.Exchange(ref _deviceFollowupPending, 0);
+                    if (_closing) return;
+                    _pads.NotifyDeviceChange();
+                    _xbox.Wake();
+                });
             }
         }
         // Extinction volontaire de l’écran / veille moderne : aucune impulsion ne doit le rallumer.
@@ -1117,8 +1167,16 @@ public partial class MainWindow : Window
                     break;
                 case "hello":
                     PostDisplayIdentity(force: true);
-                    Post(new { type = "native", version = typeof(App).Assembly.GetName().Version?.ToString(3), data = Paths.Data });
+                    Post(new
+                    {
+                        type = "native",
+                        version = typeof(App).Assembly.GetName().Version?.ToString(3),
+                        data = Paths.Data,
+                        handheld = _buttons.IsAllyDevice || Native.FullScreenExperienceActive,
+                        padConnected = _pads.HasConnectedPad,
+                    });
                     if (_pads.MouseMode) Post(new { type = "mouse-mode", on = true });
+                    PushPadSnapshotIfOurs();
                     try { Core?.PostWebMessageAsJson("{\"type\":\"pad-battery\",\"pads\":" + _pads.CurrentBatteryJson + "}"); } catch (InvalidOperationException) { }
                     break;
                 case "xbox-pad":
@@ -1265,6 +1323,7 @@ public partial class MainWindow : Window
     /// <summary>Écran d'erreur : Échap quitte, Entrée réessaie (clavier ou manette via Steam Input / pilotes).</summary>
     private async void OnKeyDown(object sender, KeyEventArgs e)
     {
+        MaybeHealAllyDesktopInput();
         if (!_failed) return;
         if (e.Key == Key.Escape) { e.Handled = true; ExitToDesktop(quit: true); } // démarrage raté : on quitte vraiment
         else if (e.Key == Key.Enter)

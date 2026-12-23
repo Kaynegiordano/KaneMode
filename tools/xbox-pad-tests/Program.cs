@@ -74,13 +74,28 @@ Check(!VirtualXbox.NeedsVirtualController(new[]
 }, builtinOff: true),
     "ROG Ally X seule avec manette intégrée désactivée : aucune manette virtuelle à créer");
 
-// Priorité automatique des manettes externes sur la manette intégrée
+// Priorité automatique des manettes externes sur la manette intégrée + récupération immédiate après panne de batterie
 Check(!VirtualXbox.ShouldYieldBuiltin(builtinOn: true, builtinPresent: true, externalPresent: false),
     "Manette intégrée seule : reste active par défaut");
 Check(VirtualXbox.ShouldYieldBuiltin(builtinOn: true, builtinPresent: true, externalPresent: true),
-    "Manette intégrée + manette externe : la manette externe prend automatiquement le dessus");
-Check(VirtualXbox.ShouldYieldBuiltin(builtinOn: false, builtinPresent: true, externalPresent: false),
-    "Manette intégrée coupée manuellement : reste ignorée même sans manette externe");
+    "Manette intégrée + manette externe active : la manette externe prend automatiquement le dessus");
+Check(!VirtualXbox.ShouldYieldBuiltin(builtinOn: true, builtinPresent: true, externalPresent: true, builtinReclaimed: true),
+    "Manette externe éteinte/muette (dongle ou Bluetooth lent) + reprise demandée : la manette intégrée reprend immédiatement la main");
+Check(VirtualXbox.ShouldYieldBuiltin(builtinOn: false, builtinPresent: true, externalPresent: false, builtinReclaimed: true),
+    "Manette intégrée coupée manuellement : reste ignorée même en cas d'appui");
+Check(!VirtualXbox.ShouldReclaimBuiltin(builtinOn: true, externalPresent: true, alreadyReclaimed: false, builtinButtons: 0x1000, lastExternalInputAt: 5000, nowMs: 6000),
+    "Manette externe sollicitée il y a 1 s : pas de bascule intempestive vers la manette intégrée");
+Check(!VirtualXbox.ShouldReclaimBuiltin(builtinOn: true, externalPresent: true, alreadyReclaimed: false, builtinButtons: 0, lastExternalInputAt: 1000, nowMs: 9000),
+    "Manette externe muette mais aucun bouton franc pressé sur la console (dérive stick ignorée) : la manette externe garde la priorité");
+Check(VirtualXbox.ShouldReclaimBuiltin(builtinOn: true, externalPresent: true, alreadyReclaimed: false, builtinButtons: 0x1000, lastExternalInputAt: 1000, nowMs: 4000),
+    "Manette externe muette depuis >= 2,5 s (batterie vide) + bouton A sur la console : reprise immédiate de la manette intégrée");
+Check(HidGamepads.ShouldSilenceStaleBluetooth(PadKind.DualSense, bluetooth: true, lastReportAt: 1000, nowMs: 5500) &&
+      !HidGamepads.ShouldSilenceStaleBluetooth(PadKind.DualSense, bluetooth: true, lastReportAt: 1000, nowMs: 3000) &&
+      !HidGamepads.ShouldSilenceStaleBluetooth(PadKind.DualSense, bluetooth: false, lastReportAt: 1000, nowMs: 9000) &&
+      !HidGamepads.ShouldSilenceStaleBluetooth(PadKind.Nintendo, bluetooth: true, lastReportAt: 1000, nowMs: 9000),
+    "Silence Bluetooth > 4 s : libère les DualSense/DS4 éteintes faute de batterie sans couper l'USB ni les Switch en mode 0x3F");
+Check(!DeviceTree.IsActiveAndConnected(@"HID\VID_0000&PID_0000\NOEUD_INEXISTANT"),
+    "Arbre PnP : un nœud absent ou déconnecté est détecté comme inactif");
 Check(VirtualXbox.NeedsVirtualController(new[]
 {
     new HidGamepads.PadDevice(0, @"HID\VID_0B05&PID_1B4C&MI_05&IG_00\1", PadKind.XInput, Builtin: true, Bluetooth: false),

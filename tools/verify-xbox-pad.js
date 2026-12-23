@@ -14,11 +14,11 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   // Émulation, streaming et jeux en manettes directes : vraies manettes, pas de manette virtuelle
   assert.match(vx, /bool realPads = use is Use\.RealPads or Use\.DirectPads;/);
   assert.match(vx, /bool needsVirtual = NeedsVirtualController\(devices, builtinOff, hasRemap, externalXInput\);/);
-  assert.match(vx, /_enabled && !realPads && \(needsVirtual \|\| keepDuringReorder\) && VigemPresent\(\) && HidHideControl\.Installed\(\)/);
+  assert.match(vx, /_enabled && !realPads && \(needsVirtual \|\| keepDuringReorder \|\| keepForActiveGame\) && VigemPresent\(\) && HidHideControl\.Installed\(\)/);
   // HidHide n'est actif que pendant un jeu (jamais dans KaneMode ni pendant le Multitâche / Game Bar)
   assert.match(vx, /bool hideAllForGame = wantPad && \(use == Use\.Live \|\| _gameLaunching\);/);
-  // Manette intégrée active par défaut, cède automatiquement à une manette externe (reprend à sa déconnexion)
-  assert.match(vx, /bool builtinOff = ShouldYieldBuiltin\(_builtinOn, builtinPresent, externalPresent\);/);
+  // Manette intégrée active par défaut, cède automatiquement à une manette externe et reprend dès sa déconnexion ou son extinction
+  assert.match(vx, /bool builtinOff = ShouldYieldBuiltin\(_builtinOn, builtinPresent, externalPresent, _builtinReclaimed\);/);
   assert.match(vx, /if \(on\) Task\.Run\(RepairBuiltin\);/);
   // Multitâche / Game Bar : mode Overlay dédié (manette intégrée libre, non-Xbox recopiées)
   assert.match(vx, /Overlay,/);
@@ -64,7 +64,7 @@ test('Interface et hôte : réglages envoyés à l’app, pilotes installés dep
 test('Joueur 1 : les vraies manettes XInput sont coupées le temps de brancher la manette virtuelle, puis toujours réactivées', () => {
   const vx = read('native', 'KaneMode.App', 'VirtualXbox.cs');
   assert.match(vx, /if \(UserIndex > 0 && allowReorder\) Reorder\(\);/);
-  assert.match(vx, /_reorders >= 3 \|\| t - _reorderAt < 120000/, 'jamais en boucle');
+  assert.match(vx, /_reorders >= 3 \|\| t - _reorderAt < 25000/, 'jamais en boucle');
   const order = read('setup', 'manette-xbox', 'OrdreManettes.ps1');
   assert.match(order, /finally \{[\s\S]*Enable-PnpDevice/);
   assert.match(order, /ConfigManagerErrorCode -eq 22/, 'manette restée coupée : réactivée');
@@ -85,7 +85,7 @@ test('Manettes directes par jeu : exclusion automatique anti-triche (Infinity Ni
   const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
   assert.match(mw, /return VirtualXbox\.Use\.DirectPads;/);
   const vx = read('native', 'KaneMode.App', 'VirtualXbox.cs');
-  assert.match(vx, /RestorePhysicalPlayerOne\(\)/);
+  assert.match(vx, /Task\.Run\(RestorePhysicalPlayerOne\)/);
   const gameJs = read('ui', 'js', 'pages', 'game.js');
   assert.match(gameJs, /function gamePadDialog\(g\)/);
   // Résilience anti-perte de manettes : verrou global, déduplication parent/enfant PnP, HidHide d'urgence et WM_DEVICECHANGE
@@ -112,4 +112,31 @@ test('Multitâche et Game Bar : jamais volés comme focus orphelin, reprise imm�
   assert.match(read('native', 'KaneMode.App', 'XInputPads.cs'), /class TaskViewPadNav/);
   assert.match(read('native', 'KaneMode.App', 'RawInputSink.cs'), /StartsWith\(@"\\\?\?\\"/);
   assert.match(read('ui', 'js', 'nav.js'), /next\.length && bgSuspended && !handoffTimer && !document\.hidden/);
+});
+
+test('Solidité démarrage & récupération après panne de batterie d’une manette externe', () => {
+  const hid = read('native', 'KaneMode.App', 'HidGamepads.cs');
+  const hh = read('native', 'KaneMode.App', 'HidHideControl.cs');
+  const vx = read('native', 'KaneMode.App', 'VirtualXbox.cs');
+  const ally = read('native', 'KaneMode.App', 'AllyButtons.cs');
+  const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
+  const nav = read('ui', 'js', 'nav.js');
+  // 1. Purge active des manettes Bluetooth/BLE éteintes faute de batterie et ouverture immédiate de la manette intégrée
+  assert.match(hh, /DEVPKEY_Device_IsConnected/);
+  assert.match(hh, /public static bool HasDisabledXInputPad\(\)/);
+  assert.match(hid, /ShouldSilenceStaleBluetooth/);
+  assert.match(hid, /SyncExternalXInput/);
+  assert.match(hid, /if \(isBuiltin\) \{ States\[slot\] = default; Connected\[slot\] = true; \}/);
+  // 2. Reprise immédiate par appui sur la console, continuité XInput 0 en plein jeu, et garde-fou Joueur 1
+  assert.match(vx, /ShouldReclaimBuiltin\(_builtinOn, _externalPresent, _builtinReclaimed, builtinButtons, _lastExternalInputAt, t\)/);
+  assert.match(vx, /bool keepForActiveGame = _pad != null && use == Use\.Live && builtinPresent && !builtinOff && !BuiltinAtXInputZero\(\);/);
+  assert.match(vx, /bool anyDisabled = DeviceTree\.HasDisabledXInputPad\(\);/);
+  assert.match(vx, /OnPadsCycled\?\.Invoke/);
+  // 3. Démarrage console pur (jamais bloqué en mode clavier/souris par Armoury Crate SE ou une absence d'appui initial)
+  assert.match(ally, /public bool DetectHardware\(\)/);
+  assert.match(ally, /2000, 5000, 10000, 18000, 30000, 45000/);
+  assert.match(mw, /_buttons\.DetectHardware\(\);/);
+  assert.match(mw, /PushPadSnapshotIfOurs\(\);/);
+  assert.match(nav, /maybeHealAllyDesktopPointer\(\)/);
+  assert.match(nav, /setInput\('pad'/);
 });

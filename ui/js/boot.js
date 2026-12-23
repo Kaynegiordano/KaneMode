@@ -2,7 +2,7 @@
 // Les mêmes sons servent à la mise en veille et au réveil.
 import { t } from './i18n.js';
 import { $, api, settings, saveSettings } from './core.js';
-import { inputLock } from './nav.js';
+import { inputLock, padLive } from './nav.js';
 import { chimeEnabled } from './sound-settings.js';
 
 // ---------------------------------------------------------------- sons synthétisés
@@ -370,8 +370,8 @@ export function playBoot({ force = false, kind = 'boot', mode = settings.bootMod
     const onKey = e => { e.preventDefault(); e.stopPropagation(); onSkip(); };
     let held = true; // un bouton déjà enfoncé au lancement ne compte pas
     const pollPad = () => {
-      const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
-      const down = pads.some(p => p.buttons.some(b => b.pressed));
+      const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected !== false) : [];
+      const down = padLive.buttons.some(Boolean) || pads.some(p => p.buttons.some(b => b.pressed));
       if (down && !held) { held = true; onSkip(); } else if (!down) held = false;
       raf = requestAnimationFrame(pollPad);
     };

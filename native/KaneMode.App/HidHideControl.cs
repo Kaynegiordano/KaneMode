@@ -285,6 +285,77 @@ internal static class DeviceTree
     public static string? Class(uint dev) => Property(dev, 0x08 /* CM_DRP_CLASS */);
     public static string? Service(uint dev) => Property(dev, 0x05 /* CM_DRP_SERVICE */);
 
+    private const uint DN_STARTED = 0x00000008, DN_HAS_PROBLEM = 0x00000400, CM_PROB_DISABLED = 22;
+    private const uint DEVPROP_TYPE_BOOLEAN = 0x00000011;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DEVPROPKEY { public Guid fmtid; public uint pid; }
+
+    private static DEVPROPKEY DEVPKEY_Device_IsConnected = new()
+    {
+        fmtid = new Guid(0x83da6326, 0x97a6, 0x4088, 0x94, 0x53, 0xa1, 0x92, 0x3f, 0x57, 0x3b, 0x29),
+        pid = 15,
+    };
+
+    /// <summary>
+    /// Vrai si le nœud PnP existe, est démarré sans erreur (pas désactivé code 22) et qu'aucun nœud
+    /// parent (ex. BTHLEDEVICE / BTHENUM d'une manette Bluetooth éteinte faute de batterie) n'est marqué déconnecté.
+    /// </summary>
+    public static bool IsActiveAndConnected(string? instance)
+    {
+        if (string.IsNullOrEmpty(instance)) return true;
+        if (Node(instance) is not uint leaf) return false;
+        if (CM_Get_DevNode_Status(out uint st, out uint prob, leaf, 0) != 0) return false;
+        if ((st & DN_STARTED) == 0 || ((st & DN_HAS_PROBLEM) != 0 && prob != 0)) return false;
+
+        uint? cur = leaf;
+        var key = DEVPKEY_Device_IsConnected;
+        var buf = new byte[4];
+        for (int depth = 0; depth < 6 && cur is uint d; depth++)
+        {
+            string? id = depth == 0 ? instance : Id(d);
+            if (id != null && id.StartsWith(@"ROOT\", StringComparison.OrdinalIgnoreCase)) break;
+            uint size = (uint)buf.Length;
+            if (CM_Get_DevNode_PropertyW(d, ref key, out uint propType, buf, ref size, 0) == 0 &&
+                propType == DEVPROP_TYPE_BOOLEAN && size >= 1 && buf[0] == 0)
+                return false;
+            cur = Parent(d);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Vrai si au moins une vraie manette XInput / HID présente sur la machine est restée désactivée (erreur 22).
+    /// Vérification directe en moins d'une milliseconde sans lancer PowerShell ni couper les manettes saines.
+    /// </summary>
+    public static bool HasDisabledXInputPad()
+    {
+        IntPtr set = SetupDiGetClassDevs(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0x06 /* DIGCF_PRESENT | DIGCF_ALLCLASSES */);
+        if (set == new IntPtr(-1)) return false;
+        try
+        {
+            var info = new SP_DEVINFO_DATA { cbSize = Marshal.SizeOf<SP_DEVINFO_DATA>() };
+            for (uint i = 0; SetupDiEnumDeviceInfo(set, i, ref info); i++)
+            {
+                if (CM_Get_DevNode_Status(out uint st, out uint prob, info.DevInst, 0) != 0) continue;
+                if ((st & DN_HAS_PROBLEM) == 0 || prob != CM_PROB_DISABLED) continue;
+                string? id = Id(info.DevInst);
+                if (string.IsNullOrEmpty(id) || IsVirtual(id)) continue;
+                string? cls = Class(info.DevInst);
+                if (cls is "XnaComposite" or "XboxComposite") return true;
+                if (string.Equals(cls, "HIDClass", StringComparison.OrdinalIgnoreCase))
+                {
+                    string? svc = Service(info.DevInst);
+                    if (string.Equals(svc, "xinputhid", StringComparison.OrdinalIgnoreCase) ||
+                        id.Contains("&IG_0", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+        }
+        finally { SetupDiDestroyDeviceInfoList(set); }
+        return false;
+    }
+
     /// <summary>Manette virtuelle de ViGEmBus (la nôtre, ou celle de Sunshine, DS4Windows…) : un ancêtre est le bus ViGEm.</summary>
     public static bool IsVirtual(string instance)
     {
@@ -297,8 +368,16 @@ internal static class DeviceTree
         return false;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SP_DEVINFO_DATA { public int cbSize; public Guid ClassGuid; public uint DevInst; public IntPtr Reserved; }
+
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Locate_DevNodeW(out uint dev, string id, int flags);
     [DllImport("cfgmgr32.dll")] private static extern int CM_Get_Parent(out uint parent, uint dev, int flags);
+    [DllImport("cfgmgr32.dll")] private static extern int CM_Get_DevNode_Status(out uint status, out uint problemNumber, uint dev, int flags);
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_IDW(uint dev, StringBuilder buffer, int length, int flags);
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_DevNode_Registry_PropertyW(uint dev, uint property, out uint type, byte[] buffer, ref uint length, int flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_DevNode_PropertyW(uint dev, ref DEVPROPKEY propertyKey, out uint propertyType, byte[]? buffer, ref uint bufferSize, int flags);
+    [DllImport("setupapi.dll", SetLastError = true)] private static extern IntPtr SetupDiGetClassDevs(IntPtr classGuid, IntPtr enumerator, IntPtr parent, int flags);
+    [DllImport("setupapi.dll", SetLastError = true)] private static extern bool SetupDiEnumDeviceInfo(IntPtr deviceInfoSet, uint memberIndex, ref SP_DEVINFO_DATA deviceInfoData);
+    [DllImport("setupapi.dll")] private static extern bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
 }

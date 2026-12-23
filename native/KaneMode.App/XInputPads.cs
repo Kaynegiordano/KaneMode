@@ -116,12 +116,23 @@ public sealed class XInputPads : IDisposable
     private volatile bool _mousePaused;
     private bool _interactive = true;
     private long _desktopChecked;
+    private long _lastPadInputTick = -100000;
+    private string _latestJson = "[]";
     private ushort _prevAll;
 
     /// <param name="focus">Qui a la main (KaneMode, personne, une autre fenêtre).</param>
     public XInputPads(Func<Focus> focus) { _focus = focus; }
 
     public bool MouseMode => _mouse;
+
+    /// <summary>Horodatage (Environment.TickCount64) de la dernière entrée manette réelle (bouton, gâchette ou stick).</summary>
+    public long LastPadInputTick => Interlocked.Read(ref _lastPadInputTick);
+
+    /// <summary>Vrai si au moins une manette XInput ou HID est connectée.</summary>
+    public bool HasConnectedPad => _hid.HasAnyOpenDevice || _connected.Take(UI).Any(c => c);
+
+    /// <summary>Dernier instantané JSON des manettes pour initialiser ou resynchroniser l'interface immédiatement.</summary>
+    public string CurrentSnapshotJson() => Volatile.Read(ref _latestJson);
 
     /// <summary>Pause pendant la veille ou le verrouillage, sans changer le choix de l'utilisateur.</summary>
     public void PauseMouse(bool paused) { _mousePaused = paused; if (paused) _mouseInput.Pause(); }
@@ -243,6 +254,7 @@ public sealed class XInputPads : IDisposable
                             || Math.Abs((int)gp.ThumbRX) > 16000 || Math.Abs((int)gp.ThumbRY) > 16000)
                             stickOrTrigger = true;
                     }
+                    if (all != 0 || stickOrTrigger) Interlocked.Exchange(ref _lastPadInputTick, t);
                     bool pressed = (all & ~_prevAll) != 0;
                     _prevAll = all;
                     if (shortcutWatch) CheckShortcuts(t, all);
@@ -277,6 +289,7 @@ public sealed class XInputPads : IDisposable
             }
             if (!_mouse) _mouseInput.Step(0, 0, 0, t, 0, false);
             if (_mouse != mouseShown) { mouseShown = _mouse; MouseModeChanged?.Invoke(_mouse); }
+            Volatile.Write(ref _latestJson, Json());
             if (now != last) { last = now; Changed?.Invoke(now); }
             if (!dllMissing && t - _batteryCheckedAt >= 5000)
             {

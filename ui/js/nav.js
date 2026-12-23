@@ -6,7 +6,8 @@ import { prioritizeArt } from './cards.js';
 import { createInputGate } from './input-gate.js';
 import { createMouseFreshness } from './mouse-relay.js';
 const inputGate = createInputGate();
-let handoffTimer, bgSuspended = false, systemOskOpen = false, xpads = [];
+let handoffTimer, bgSuspended = false, systemOskOpen = false, isHandheld = false, xpads = [];
+let lastTouchAt = -1e9, lastRealPadAt = -1e9;
 const canNavigate = () => !systemOskOpen && inputGate.allows(!document.hidden, document.hasFocus() || xpads.length > 0);
 export function suspendNavigation() {
   bgSuspended = false;
@@ -22,7 +23,10 @@ export function resumeNavigation() {
   inputGate.resume(); swallow = true;
 }
 native.on(m => {
-  if (m.type === 'background') {
+  if (m.type === 'native') {
+    isHandheld = !!m.handheld;
+    if ((m.handheld || m.padConnected) && state.input === 'kbd' && !input.last) setInput('pad', state.padStyle);
+  } else if (m.type === 'background') {
     bgSuspended = true;
     inputGate.suspend(); swallow = true;
     for (const k in startAt) delete startAt[k];
@@ -35,6 +39,8 @@ native.on(m => {
   }
 });
 window.addEventListener('focus', () => { if (bgSuspended && !handoffTimer && !document.hidden) resumeNavigation(); });
+document.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') lastTouchAt = performance.now(); }, true);
+document.addEventListener('pointermove', e => { if (e.pointerType === 'touch') lastTouchAt = performance.now(); }, true);
 
 export const DIRS = ['up', 'down', 'left', 'right'];
 export const narrowSettingsMq = matchMedia('(max-width: 800px)');
@@ -526,15 +532,26 @@ const KEYS = {
   m: 'menu', M: 'menu', q: 'view', Q: 'view', x: 'x', X: 'x', f: 'x', F: 'x', y: 'y', Y: 'y', '/': 'y',
   PageUp: 'lb', PageDown: 'rb', Home: 'lt', End: 'rt',
 };
-const ALLY_DESKTOP_KEYS = new Set(['Enter', 'Escape', 'Tab', 'PageUp', 'PageDown']);
-let lastAllyHealAt = 0;
+const ALLY_DESKTOP_KEYS = new Set(['Enter', 'Escape', 'Tab', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Backspace']);
+let lastAllyHealAt = -1e9;
 function maybeHealAllyDesktopMode(key) {
   if (!native.available || !ALLY_DESKTOP_KEYS.has(key)) return;
   const now = performance.now();
-  if (now - lastAllyHealAt < 3500) return;
+  if (now - lastAllyHealAt < 2500 || now - lastRealPadAt < 1500) return;
   if (xpads.some(p => p.buttons.some(b => b.pressed))) return;
   lastAllyHealAt = now;
   native.send('ally-heal', {});
+}
+function maybeHealAllyDesktopPointer() {
+  if (!native.available || !isHandheld || mouseMode.on) return false;
+  const now = performance.now();
+  if (now - lastTouchAt < 800 || now - lastRealPadAt < 1500) return false;
+  if (xpads.some(p => p.buttons.some(b => b.pressed))) return false;
+  if (now - lastAllyHealAt >= 2500) {
+    lastAllyHealAt = now;
+    native.send('ally-heal', {});
+  }
+  return true;
 }
 
 addEventListener('keydown', e => {
@@ -637,6 +654,8 @@ export function setNativePads(list) {
   // Retour du multitâche (l'app native n'envoie une liste non vide que lorsque KaneMode est devant) :
   // si l'évènement de premier plan est arrivé directement sur WebView2 sans réveiller WPF, on reprend.
   if (next.length && bgSuspended && !handoffTimer && !document.hidden) { bgSuspended = false; inputGate.resume(); }
+  // Dès qu'une vraie manette est présente au lancement, l'interface démarre en mode console (icônes manette, curseur masqué)
+  if (next.length && state.input === 'kbd' && !input.last) setInput('pad', next.some(p => isSony(p.id)) ? 'ps' : 'xbox');
   // Retour au premier plan : un bouton encore enfoncé (celui qui a quitté KanePlay ou le multitâche) ne compte pas
   if (next.length && !xpads.length) swallow = true;
   xpads = next;
@@ -699,14 +718,15 @@ function readPads() {
     swallow = true;
     for (const k in startAt) delete startAt[k];
     // Le relais souris est distinct de la navigation : il reste permis derrière une autre fenêtre.
-    if (mouseMode.on) relayMouse(navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [], performance.now());
+    if (mouseMode.on) relayMouse(navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected !== false) : [], performance.now());
     return; // Chromium peut toujours exposer une DualShock lorsque KanePlay a le premier plan.
   }
-  const web = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  const web = navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected !== false) : [];
   const pads = [...xpads, ...web];
   const now = performance.now();
   let source = null;
   padLive.connected = Math.max(xpads.length, web.length);
+  if (pads.length && state.input === 'kbd' && !input.last) setInput('pad', pads.some(p => isSony(p.id)) ? 'ps' : 'xbox');
   const seen = new Set();
   for (const p of pads) {
     const down = new Set();
@@ -724,6 +744,7 @@ function readPads() {
       if (horiz && Math.abs(x) > 0.55) down.add(x < 0 ? 'left' : 'right');
       else if (!horiz && Math.abs(y) > 0.55) down.add(y < 0 ? 'up' : 'down');
     }
+    if (down.size) lastRealPadAt = now;
     if (down.size || !source) {
       source = p;
       padLive.id = p.id;
@@ -835,9 +856,14 @@ native.on(m => {
 });
 
 // ---------- Souris ----------
+document.addEventListener('mousedown', () => { maybeHealAllyDesktopPointer(); }, true);
 document.addEventListener('mousemove', e => {
-  // Le défilement ou un léger contact de la souris ne doit pas voler le focus à la manette
+  const now = performance.now();
+  // Le tactile sur console portable ou un léger tremblement ne doit jamais basculer l'interface en mode clavier/souris
+  if (now - lastTouchAt < 800) return;
   if (Math.abs(e.movementX) + Math.abs(e.movementY) < 3 || (!mouseMode.on && Date.now() - input.last < 600)) return;
+  // Si Armoury Crate SE avait basculé le stick droit ROG Ally en souris (Mode Bureau), on répare le MCU sans afficher les touches clavier
+  if (maybeHealAllyDesktopPointer() && xpads.length) return;
   if (document.body.classList.contains('pad-mode')) setInput('kbd');
   const t = e.target.closest('[data-nav]');
   if (t && scope().contains(t) && t !== focused) setFocus(t, { scroll: false, sound: false });
