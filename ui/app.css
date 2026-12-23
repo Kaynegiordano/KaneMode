@@ -34,8 +34,10 @@ html, body {
   -webkit-font-smoothing: antialiased; user-select: none;
 }
 body.pad-mode:not(.mouse-mode), body.pad-mode:not(.mouse-mode) * { cursor: none !important; }
-/* Interface masquée derrière un jeu : coupe toutes les animations et transitions CSS */
-body.bg-paused *, body.bg-paused *::before, body.bg-paused *::after { animation-play-state: paused !important; transition: none !important; }
+/* Interface masquée derrière un jeu : coupe les animations/transitions de fond (jamais #boot ni #splash) */
+body.bg-paused #bg, body.bg-paused #bg *,
+body.bg-paused #pages *, body.bg-paused #topbar *, body.bg-paused #hints *,
+body.bg-paused .panel *, body.bg-paused #status-panel * { animation-play-state: paused !important; transition: none !important; }
 img { display: block; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
 [data-nav] { outline: none; -webkit-tap-highlight-color: transparent; }

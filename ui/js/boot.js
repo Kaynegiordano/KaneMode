@@ -144,15 +144,25 @@ function build(ac, kind) {
   }
 }
 
+// Garde-fou : aucune étape audio ou réseau du démarrage ne peut bloquer indéfiniment l'intro
+const withTimeout = (promise, ms, fallback = null) => Promise.race([
+  Promise.resolve(promise).catch(() => fallback),
+  new Promise(r => setTimeout(() => r(fallback), ms)),
+]);
+
 // Sons calculés à la demande uniquement (évite la réverbération 4,6 s au boot quand inutile)
 const rendered = {};
 function renderSound(kind) {
   if (!rendered[kind]) {
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (!OAC) return Promise.resolve(null);
-    const off = new OAC(2, Math.ceil(44100 * LENGTH[kind]), 44100);
-    build(off, kind);
-    rendered[kind] = off.startRendering().catch(() => null);
+    try {
+      const off = new OAC(2, Math.ceil(44100 * LENGTH[kind]), 44100);
+      build(off, kind);
+      rendered[kind] = withTimeout(off.startRendering(), 2000, null);
+    } catch {
+      return Promise.resolve(null);
+    }
   }
   return rendered[kind];
 }
@@ -188,8 +198,8 @@ let custom = null; // { key, buffer, peak, onset }
 /** Un son choisi ailleurs (autre profil, installation) est adopté une fois. */
 async function adoptSound() {
   try {
-    const c = await api.get('/api/config');
-    if (c.bootSound && c.bootSoundAt && c.bootSoundAt !== settings.bootSoundAt) {
+    const c = await withTimeout(api.get('/api/config'), 1200, null);
+    if (c && c.bootSound && c.bootSoundAt && c.bootSoundAt !== settings.bootSoundAt) {
       settings.bootSoundAt = c.bootSoundAt;
       settings.bootSound = 'custom';
       saveSettings();
@@ -221,9 +231,12 @@ export function analyseSound(buf) {
 async function loadCustom(ac, cfg) {
   const key = cfg ? `${cfg.bootSound}|${cfg.bootSoundAt}` : '?';
   if (custom && custom.key === key) return custom;
-  const r = await fetch('/bootsound?t=' + Date.now());
-  if (!r.ok) return null;
-  const buffer = await ac.decodeAudioData(await r.arrayBuffer());
+  const r = await withTimeout(fetch('/bootsound?t=' + Date.now()), 1800, null);
+  if (!r || !r.ok) return null;
+  const arr = await withTimeout(r.arrayBuffer(), 1800, null);
+  if (!arr) return null;
+  const buffer = await withTimeout(ac.decodeAudioData(arr), 2000, null);
+  if (!buffer) return null;
   custom = { key, buffer, ...analyseSound(buffer) };
   return custom;
 }
@@ -268,10 +281,11 @@ async function playSynced(box, snd) {
   // Filet de sécurité si les images ne sont pas dessinées (fenêtre masquée) : le logo apparaît quand même
   timer = setTimeout(() => show(true), untilShow * 1000 + 250);
   const tail = (snd.length || snd.buffer.duration) - snd.peak; // son restant après le pic
+  const total = Math.min(5.2, Math.max(1.8, untilShow + appear + Math.min(3.2, Math.max(2.4, tail))));
   return {
     // Le logo reste assez longtemps pour finir toute son animation (le nom se pose ~1,7 s après l'éclat,
     // l'éclat lumineux dure 1,9 s), puis un instant de plus ; la fin du son continue sur l'accueil
-    total: untilShow + appear + Math.min(3.2, Math.max(2.4, tail)),
+    total,
     cancel: () => { cancelAnimationFrame(raf); clearTimeout(timer); }, // fin normale : plus rien à insérer
     stop: () => {
       cancelAnimationFrame(raf); clearTimeout(timer);
@@ -300,23 +314,29 @@ const LOGO_HTML = `<div class="boot-logo">
 /** Logo animé seul (démarrage ou réveil). Se termine tout seul, ou au premier bouton. */
 function showLogo(box, kind) {
   return new Promise(async resolve => {
+    let settled = false;
+    const done = () => { if (!settled) { settled = true; resolve(); } };
     box.classList.toggle('wake', kind === 'wake');
     let t = 0, stop = () => {}, skipped = false;
-    box._skip = () => { skipped = true; clearTimeout(t); stop(); resolve(); };
-    if (kind === 'boot' && settings.bootSound !== 'none') {
-      const cfg = await adoptSound();
-      const synced = await playSynced(box, await bootSource(cfg));
-      if (synced) {
-        stop = synced.stop;
-        if (skipped) return stop();
-        t = setTimeout(() => { synced.cancel(); resolve(); }, synced.total * 1000);
-        return;
+    box._skip = () => { skipped = true; clearTimeout(t); stop(); done(); };
+    try {
+      if (kind === 'boot' && settings.bootSound !== 'none') {
+        const cfg = await adoptSound();
+        const synced = await playSynced(box, await bootSource(cfg));
+        if (synced) {
+          stop = synced.stop;
+          if (skipped) { stop(); return done(); }
+          t = setTimeout(() => { synced.cancel(); done(); }, synced.total * 1000);
+          return;
+        }
       }
+      if (skipped) return done();
+      box.insertAdjacentHTML('beforeend', LOGO_HTML);
+      if (settings.bootSound !== 'none') chime(kind).catch(() => {});
+      t = setTimeout(done, kind === 'wake' ? 1800 : 3800);
+    } catch {
+      done();
     }
-    if (skipped) return;
-    box.insertAdjacentHTML('beforeend', LOGO_HTML);
-    if (settings.bootSound !== 'none') chime(kind);
-    t = setTimeout(resolve, kind === 'wake' ? 1800 : 3800);
   });
 }
 
@@ -351,13 +371,14 @@ export function playBoot({ force = false, kind = 'boot', mode = settings.bootMod
     box.classList.remove('fade', 'sleeping', 'sync');
     box._skip = null;
     inputLock.on = true;
-    let done = false, raf = 0;
+    let done = false, raf = 0, padPollTimer = 0;
     const finish = () => {
       if (done) return;
       done = true;
       removeEventListener('keydown', onKey, true);
       box.removeEventListener('click', onSkip);
       cancelAnimationFrame(raf);
+      clearInterval(padPollTimer);
       clearTimeout(safety);
       box._skip = null;
       box.classList.add('fade');
@@ -369,22 +390,34 @@ export function playBoot({ force = false, kind = 'boot', mode = settings.bootMod
     const onSkip = () => (box._skip ? box._skip() : finish());
     const onKey = e => { e.preventDefault(); e.stopPropagation(); onSkip(); };
     let held = true; // un bouton déjà enfoncé au lancement ne compte pas
-    const pollPad = () => {
+    const checkPad = () => {
       const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected !== false) : [];
       const down = padLive.buttons.some(Boolean) || pads.some(p => p.buttons.some(b => b.pressed));
       if (down && !held) { held = true; onSkip(); } else if (!down) held = false;
+    };
+    const pollPad = () => {
+      if (done) return;
+      checkPad();
       raf = requestAnimationFrame(pollPad);
     };
     addEventListener('keydown', onKey, true);
     box.addEventListener('click', onSkip);
-    const safety = setTimeout(finish, 30000);
+    // Timeout dur maximal : 6 s pour le logo (3 s au réveil), 15 s pour une vidéo perso
+    const maxMs = kind === 'boot' && mode === 'video' ? 15000 : kind === 'wake' ? 3000 : 6000;
+    const safety = setTimeout(finish, maxMs);
     raf = requestAnimationFrame(pollPad);
+    // Filet de secours si rAF est bridé au démarrage (mode Xbox FSE avant focus) : le bouton passe quand même l'intro
+    padPollTimer = setInterval(checkPad, 50);
 
-    if (kind === 'boot' && mode === 'video' && (await playVideo(box))) return finish();
-    if (done) return;
-    box.querySelector('video')?.remove();
-    await showLogo(box, kind);
-    finish();
+    try {
+      if (kind === 'boot' && mode === 'video' && (await playVideo(box))) return finish();
+      if (done) return;
+      box.querySelector('video')?.remove();
+      await showLogo(box, kind);
+    } catch { /* ne jamais bloquer #boot */ }
+    finally {
+      finish();
+    }
   });
 }
 

@@ -114,14 +114,13 @@ public sealed class VirtualXbox : IDisposable
         _nextPlan = 0;
     }
 
-    private volatile bool _hidHideRestored;
+    private int _hidHideRestored;
 
-    /// <summary>Restaure HidHide hors du fil d'interface (appelable en parallèle dès le démarrage).</summary>
+    /// <summary>Restaure HidHide hors du fil d'interface (idempotent et thread-safe).</summary>
     public void PrepareHidHide()
     {
-        if (_hidHideRestored) return;
-        _hidHide.Restore();
-        _hidHideRestored = true;
+        if (Interlocked.Exchange(ref _hidHideRestored, 1) != 0) return;
+        lock (_lock) _hidHide.Restore();
     }
 
     /// <summary>
@@ -231,7 +230,6 @@ public sealed class VirtualXbox : IDisposable
 
     public void Start()
     {
-        if (!_hidHideRestored) { _hidHide.Restore(); _hidHideRestored = true; }
         RefreshOrderStatusAsync();
         new Thread(Loop) { IsBackground = true, Name = "Manette Xbox virtuelle", Priority = ThreadPriority.AboveNormal }.Start();
         if (_builtinOn) Task.Run(StartupCheckDisabledPads);
@@ -870,6 +868,7 @@ public sealed class VirtualXbox : IDisposable
 
     private void Loop()
     {
+        PrepareHidHide(); // garantit la restauration HidHide sur ce fil si _prepStart ne l'a pas encore terminée
         long lastError = -100000, useAt = 0, activityAt = 0;
         var use = Use.Idle;
         var prevUse = use;

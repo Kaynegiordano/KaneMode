@@ -1,7 +1,7 @@
 // Démarrage : pages, menus latéraux, accès rapide, barre d'état, synchronisation avec l'hôte.
 import { t, locale, translateDom } from './i18n.js';
-import { $, $$, el, esc, icon, api, lib, settings, saveSettings, applyTheme, toast, busy, on, fmt, native, store, isUiPaused } from './core.js';
-import { state, go, refresh, openLayer, closeLayer, topLayer, currentPage, actions, hooks, focusIn, nav, resetHistory, input, setNativePads, resumeNavigation } from './nav.js';
+import { $, $$, el, esc, icon, api, lib, settings, saveSettings, applyTheme, toast, busy, on, fmt, native, store, isUiPaused, setUiBooting } from './core.js';
+import { state, go, refresh, openLayer, closeLayer, topLayer, currentPage, actions, hooks, focusIn, nav, resetHistory, input, inputLock, setNativePads, resumeNavigation } from './nav.js';
 import { swapArt } from './cards.js';
 import { confirmDialog, dialog } from './widgets.js';
 import { playBoot } from './boot.js';
@@ -446,24 +446,51 @@ actions['update-open'] = () => {
 
 // ---------- Démarrage ----------
 (async () => {
+  // Pendant le démarrage, bg-paused ne doit jamais figer #boot ni #splash
+  setUiBooting(true);
   // La bibliothèque se charge et l'accueil se rend immédiatement sous l'écran de démarrage :
   // dès la fin de l'intro (ou son passage), l'accueil est déjà prêt et ses visuels décodés.
-  let homeMounted = false;
+  let homeMounted = false, uiRevealed = false;
   const mountHome = () => {
     if (homeMounted || state.page) return;
     homeMounted = true;
-    go('home', {}, { push: false });
+    try { go('home', {}, { push: false }); } catch { homeMounted = false; }
   };
+  const revealUi = () => {
+    if (uiRevealed) return;
+    uiRevealed = true;
+    clearTimeout(bootGuard);
+    mountHome();
+    const boot = $('#boot');
+    if (boot && !boot.hidden && !boot.classList.contains('fade')) {
+      boot.classList.add('fade');
+      setTimeout(() => { if (boot.classList.contains('fade')) { boot.hidden = true; boot.replaceChildren(); } }, 600);
+    }
+    const splash = $('#splash');
+    if (splash) splash.classList.add('hide');
+    inputLock.on = false;
+    setUiBooting(false);
+    const cur = currentPage();
+    if (cur && cur.el) focusIn(cur.el);
+  };
+  // Garde-fou absolu : quoi qu'il arrive (audio, vidéo, /api/library lent), l'intro et le splash disparaissent toujours
+  const bootGuard = setTimeout(revealUi, settings.bootMode === 'video' ? 16000 : 6500);
   const loading = lib.load()
     .then(() => { if (!RELOADED) mountHome(); })
     .catch(() => toast(t('Hôte injoignable : lancez « node host/server.js »'), { error: true }));
   const started = performance.now();
-  if (!RELOADED) await playBoot();
-  await loading;
-  mountHome();
-  // Après le logo animé, pas de second logo : l'accueil apparaît directement.
-  const wait = settings.splash && settings.bootMode === 'none' && !RELOADED ? Math.max(0, 1100 - (performance.now() - started)) : 0;
-  setTimeout(() => { $('#splash').classList.add('hide'); focusIn(currentPage().el); }, wait);
+  try {
+    if (!RELOADED) await playBoot();
+    // Ne jamais bloquer indéfiniment sur /api/library : si l'hôte est lent, l'accueil s'affiche et se met à jour à réception
+    await Promise.race([loading, new Promise(r => setTimeout(r, 4000))]);
+    mountHome();
+    // Après le logo animé, pas de second logo : l'accueil apparaît directement.
+    const wait = settings.splash && settings.bootMode === 'none' && !RELOADED ? Math.max(0, 1100 - (performance.now() - started)) : 0;
+    if (wait > 0) setTimeout(revealUi, wait);
+    else revealUi();
+  } catch {
+    revealUi();
+  }
   prefetchQam();
   // Nouvelle version de KaneMode ? Vérifiée au démarrage puis toutes les heures (canal choisi
   // dans Paramètres → Système) ; signalée dans le menu et en haut de l'écran.

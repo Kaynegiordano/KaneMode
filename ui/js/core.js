@@ -301,10 +301,15 @@ export const native = {
   on(fn) { if (webview && !WIDGET) webview.addEventListener('message', e => fn(e.data || {})); },
 };
 
-// Pause complète de l'interface derrière un jeu (document.hidden ou signal natif ui-background/background)
+// Pause complète de l'interface derrière un jeu (jamais active pendant le démarrage / l'intro #boot)
 let nativeBgPaused = false;
 let lastUiPaused = false;
-export const isUiPaused = () => document.hidden || nativeBgPaused;
+let uiBooting = false;
+export const isUiPaused = () => !uiBooting && (document.hidden || nativeBgPaused);
+export function setUiBooting(on) {
+  uiBooting = !!on;
+  syncUiPaused();
+}
 function syncUiPaused() {
   const paused = isUiPaused();
   if (paused === lastUiPaused) return;

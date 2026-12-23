@@ -8,6 +8,11 @@ import { createMouseFreshness } from './mouse-relay.js';
 const inputGate = createInputGate();
 let handoffTimer, bgSuspended = false, systemOskOpen = false, isHandheld = false, xpads = [];
 let lastTouchAt = -1e9, lastRealPadAt = -1e9;
+// Mode souris (Start maintenu, voir native/KaneMode.App/XInputPads.cs) : déclaré en tête pour éviter toute TDZ au démarrage masqué
+export const mouseMode = { on: false };
+export const mouseDiagnostic = { status: 'off', accepted: 0, rejected: 0, source: '', x: 0, y: 0 };
+const startAt = {};
+const START_HOLD_MS = 900;
 const canNavigate = () => !systemOskOpen && inputGate.allows(!document.hidden, document.hasFocus() || xpads.length > 0);
 export function suspendNavigation() {
   bgSuspended = false;
@@ -777,16 +782,6 @@ function ensurePadLoop() {
 // 60 fois par seconde, seulement quand il a le focus (à 20, un appui bref pouvait être manqué et la
 // navigation paraissait molle).
 const GAMEBAR_PAGE = /\/(widget|monitor)\.html$/.exec(location.pathname);
-if (!GAMEBAR_PAGE) {
-  ensurePadLoop();
-  on('ui-pause', paused => {
-    if (paused && !mouseMode.on) { clearTimeout(padTimer); padTimer = 0; }
-    else ensurePadLoop();
-  });
-  window.addEventListener('focus', ensurePadLoop);
-} else if (GAMEBAR_PAGE[1] === 'widget') {
-  setInterval(() => { if (!document.hidden && document.hasFocus()) readPads(); }, 16);
-}
 
 function readPads() {
   lastRead = performance.now();
@@ -914,11 +909,6 @@ native.on(m => {
   logged.clear();
 });
 
-// Mode souris (Start maintenu, voir native/KaneMode.App/XInputPads.cs) : l'app le signale
-export const mouseMode = { on: false };
-export const mouseDiagnostic = { status: 'off', accepted: 0, rejected: 0, source: '', x: 0, y: 0 };
-const startAt = {};
-const START_HOLD_MS = 900;
 native.on(m => {
   if (m.type === 'mouse-diagnostic') { Object.assign(mouseDiagnostic, m); return; }
   if (m.type !== 'mouse-mode') return;
@@ -956,3 +946,15 @@ document.addEventListener('click', e => {
     activate(t);
   }
 });
+
+// Démarrage de la boucle manettes en fin de module (toutes les variables du module sont initialisées)
+if (!GAMEBAR_PAGE) {
+  ensurePadLoop();
+  on('ui-pause', paused => {
+    if (paused && !mouseMode.on) { clearTimeout(padTimer); padTimer = 0; }
+    else ensurePadLoop();
+  });
+  window.addEventListener('focus', ensurePadLoop);
+} else if (GAMEBAR_PAGE[1] === 'widget') {
+  setInterval(() => { if (!document.hidden && document.hasFocus()) readPads(); }, 16);
+}

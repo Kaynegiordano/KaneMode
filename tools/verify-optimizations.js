@@ -103,3 +103,20 @@ test('Les tailles conservent leur précision en octets, Ko, Mo et Go', () => {
   assert.equal(format(1217845231), '1,22 Go');
   assert.equal(format(undefined), '—');
 });
+
+test('nav.js : mouseMode déclaré avant ensurePadLoop et appel top-level ensurePadLoop() après toutes les déclarations let/const', () => {
+  const source = fs.readFileSync(path.join(root, 'ui/js/nav.js'), 'utf8');
+  const mouseModeDecl = source.search(/^(?:export\s+)?(?:let|const)\s+mouseMode\b/m);
+  const ensureFn = source.indexOf('function ensurePadLoop(');
+  assert.ok(mouseModeDecl >= 0, 'déclaration de mouseMode introuvable dans ui/js/nav.js');
+  assert.ok(ensureFn >= 0, 'function ensurePadLoop introuvable dans ui/js/nav.js');
+  assert.ok(mouseModeDecl < ensureFn, 'mouseMode doit être déclaré avant function ensurePadLoop (évite toute TDZ)');
+
+  // L'appel top-level ensurePadLoop() (dans if (!GAMEBAR_PAGE)) doit intervenir après toutes les déclarations top-level let/const
+  const initBlock = source.match(/^if\s*\(!GAMEBAR_PAGE\)\s*\{\s*\r?\n\s*ensurePadLoop\(\);/m);
+  assert.ok(initBlock && initBlock.index >= 0, 'bloc d’initialisation top-level ensurePadLoop() introuvable');
+  let lastTopDecl = -1;
+  for (const m of source.matchAll(/^(?:export\s+)?(?:let|const)\s+\w+/gm)) lastTopDecl = m.index;
+  assert.ok(lastTopDecl >= 0, 'aucune déclaration top-level let/const trouvée');
+  assert.ok(initBlock.index > lastTopDecl, 'l’appel top-level ensurePadLoop() doit suivre toutes les déclarations let/const du module');
+});

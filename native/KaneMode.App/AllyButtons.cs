@@ -38,8 +38,12 @@ public sealed class AllyButtons : IDisposable
 
     public void Start()
     {
-        DetectHardware();
-        Task.Run(ReadLoopAsync);
+        // Détection matérielle exécutée sur le fil de fond pour ne jamais bloquer le fil UI au démarrage
+        Task.Run(async () =>
+        {
+            DetectHardware();
+            await ReadLoopAsync();
+        });
     }
 
     /// <summary>

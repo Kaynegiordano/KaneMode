@@ -4,7 +4,7 @@ import { t } from './i18n.js';
 import { esc } from './core.js';
 import { dialog } from './widgets.js';
 
-export async function showWhatsNew(version = '5.1.7') {
+export async function showWhatsNew(version = '5.1.8') {
   const items = [
     [t('Performances ROG Ally X, zéro surcharge en jeu & démarrage sécurisé'), t('Correctif critique de démarrage parallèle sur ROG Ally X, suspension automatique de WebView2 et des tâches d’arrière-plan pendant les jeux, enveloppes TDP AMD réalistes (sPPT/fPPT), CPU Boost adaptatif, Auto-TDP affiné, respect du VRR 120 Hz, démarrage/réveil accélérés et navigation 120 Hz sans saccade.')],
     [t('Boutique « Pour vous » multi-boutiques & comparateur étendu'), t('Promotions et comparateur élargis à Epic Games Store (promos payantes + gratuits), Ubisoft Store, Fanatical, Gamesplanet, GreenManGaming, GamersGate, GameBillet, WinGameStore et IndieGala avec conversion automatique en €, raccourcis 1 clic vers Instant Gaming, GG.deals, EA et Xbox, et support facultatif d’une clé gratuite IsThereAnyDeal (prix exacts en €, EA App, Humble Store, Xbox et plus bas historique).')],

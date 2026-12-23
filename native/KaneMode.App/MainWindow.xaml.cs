@@ -142,8 +142,22 @@ public partial class MainWindow : Window
         });
         Activated += (_, _) => OnActivated();
         // KaneMode quitte le premier plan (jeu, Game Bar, bureau) : l'interface le signale à l'hôte, et
-        // WebView2 passe en veille/mémoire réduite s'il y reste (voir SuspendWebViewAsync)
-        Deactivated += (_, _) => { _externalOpen.Observe(false); UpdateIdleProtection(); _perf.ProbeAfterReturn(); if (!_ready) return; if (!_webSuspended) Post(new { type = "background" }); _lighten.Stop(); _lighten.Start(); };
+        // WebView2 passe en veille/mémoire réduite s'il y reste derrière un jeu (voir SuspendWebViewAsync).
+        // Protégé contre les oscillations de focus en Xbox FSE pendant l'intro de démarrage (#boot).
+        Deactivated += (_, _) =>
+        {
+            _externalOpen.Observe(false);
+            UpdateIdleProtection();
+            _perf.ProbeAfterReturn();
+            if (!_ready) return;
+            bool startupGrace = _game == null && !_kanePlayOpen && !_externalOpen.Active && Environment.TickCount64 - _readyAt < 15000;
+            IntPtr fg = Native.GetForegroundWindow();
+            bool stillOurs = fg == Hwnd || (fg != IntPtr.Zero && Native.RootWindow(fg) == Hwnd);
+            if (startupGrace || stillOurs) return;
+            if (!_webSuspended) Post(new { type = "background" });
+            _lighten.Stop();
+            _lighten.Start();
+        };
         _lighten.Tick += (_, _) => { _lighten.Stop(); _ = SuspendWebViewAsync(); };
         // WebView2 libéré dès le début de la fermeture : sinon, la fenêtre qui se masque le sollicite alors
         // que son moteur s'arrête, et KaneMode plantait en se fermant (violation d'accès). Plus aucun
@@ -189,6 +203,7 @@ public partial class MainWindow : Window
     private Task? _prepStart;
     private Task<CoreWebView2Environment>? _envStart;
     private bool _servicesStarted;
+    private long _readyAt;
 
     /// <summary>Millisecondes écoulées depuis le lancement du processus (mesures dans le journal).</summary>
     private static long SinceLaunch()
@@ -238,14 +253,18 @@ public partial class MainWindow : Window
             Status.Text = "Démarrage de KaneMode…";
             BeginStart(); // nouvel essai après une erreur : ce qui a échoué repart
             Task web = Web.CoreWebView2 == null ? InitWebViewAsync() : Task.CompletedTask;
-            await Task.WhenAll(_hostStart!, web, _prepStart ?? Task.CompletedTask);
+            // Ne jamais attendre _prepStart (HidHide / SetupAPI) avant Navigate() : un périphérique lent au boot
+            // ne doit jamais retarder ni bloquer l'affichage de l'interface.
+            await Task.WhenAll(_hostStart!, web);
             var core = Web.CoreWebView2 ?? throw new InvalidOperationException("Moteur WebView2 non initialisé.");
+            Log.Write($"Navigation lancée ({SinceLaunch()} ms)");
             core.Navigate($"{_host.Url}/?native=1");
+            WatchStartupNavigationAsync();
             WidgetBridge.Start(_host.Url);
             if (!_servicesStarted)
             {
                 // Une seule fois, même si l'écran d'erreur fait réessayer (hôte qui plantait).
-                // _xbox.PrepareHidHide() et _buttons.DetectHardware() ont déjà tourné en parallèle hors fil UI.
+                // _xbox.PrepareHidHide() et _buttons.DetectHardware() tournent en tâche de fond sans bloquer le fil UI.
                 _servicesStarted = true;
                 _xbox.Start();
                 _buttons.Start();
@@ -337,9 +356,13 @@ public partial class MainWindow : Window
         core.WebMessageReceived += OnWebMessage;
         core.NavigationCompleted += (_, e) =>
         {
-            if (!e.IsSuccess) { Log.Write($"Navigation : {e.WebErrorStatus}"); return; }
+            if (!e.IsSuccess) { Log.Write($"Navigation : {e.WebErrorStatus}"); Log.Flush(); return; }
             Log.Write($"Interface chargée ({SinceLaunch()} ms)");
             _ready = true;
+            _readyAt = Environment.TickCount64;
+            _webSuspended = false;
+            _uiBgPaused = false;
+            _lighten.Stop();
             Loading.Visibility = Visibility.Collapsed;
             Web.Visibility = Visibility.Visible;
             ClaimStartupForegroundAsync();
@@ -367,10 +390,27 @@ public partial class MainWindow : Window
     /// En mode Xbox Full Screen Experience, Windows ne livre la manette à WebView2 que si notre fenêtre
     /// détient effectivement le premier plan Win32 (l'écran d'accueil Xbox de Windows peut le retenir au boot).
     /// </summary>
+    /// <summary>Garde-fou démarrage : consigne un diagnostic et affiche WebView2 si NavigationCompleted tarde.</summary>
+    private async void WatchStartupNavigationAsync()
+    {
+        await Task.Delay(10000);
+        if (_closing || _failed || _ready) return;
+        Log.Write($"Démarrage : NavigationCompleted non reçu après 10 s (Web={Web.Visibility}, Loading={Loading.Visibility})");
+        Log.Flush();
+        if (Web.CoreWebView2 != null)
+        {
+            _ready = true;
+            _readyAt = Environment.TickCount64;
+            Loading.Visibility = Visibility.Collapsed;
+            Web.Visibility = Visibility.Visible;
+        }
+    }
+
     private async void ClaimStartupForegroundAsync()
     {
         if (_game == null && !_externalOpen.Active && !_kanePlayRunning)
         {
+            ResumeWebView();
             IntPtr fg = Native.GetForegroundWindow();
             if (fg != Hwnd && Native.RootWindow(fg) != Hwnd) Native.ForceForeground(Hwnd);
             Web.Focus();
@@ -380,6 +420,7 @@ public partial class MainWindow : Window
         {
             await Task.Delay(delay);
             if (_closing || _game != null || _externalOpen.Active || _kanePlayRunning) return;
+            ResumeWebView();
             IntPtr fg = Native.GetForegroundWindow();
             if (fg != Hwnd && Native.RootWindow(fg) != Hwnd && !Native.IsMinimized(Hwnd))
             {
@@ -1332,9 +1373,21 @@ public partial class MainWindow : Window
     private readonly System.Windows.Threading.DispatcherTimer _lighten = new() { Interval = TimeSpan.FromSeconds(8) };
     private bool _memoryLow, _uiBgPaused, _webSuspended;
 
+    private bool CanSuspendWebView()
+    {
+        if (_closing || !_ready || IsActive || _osk.IsOpen || _game is { Cover: true }) return false;
+        // Jamais pendant la fenêtre de démarrage sans jeu actif (protège l'intro #boot en Xbox FSE)
+        if (_game == null && !_kanePlayOpen && Environment.TickCount64 - _readyAt < 15000) return false;
+        // Jamais si KaneMode ou son hôte WebView2 détient le premier plan Win32
+        IntPtr fg = Native.GetForegroundWindow();
+        if (fg == _hwnd || (fg != IntPtr.Zero && Native.RootWindow(fg) == _hwnd)) return false;
+        // Ne masquer / suspendre WebView2 que derrière un jeu, KanePlay, réduit ou réellement recouvert par une autre fenêtre
+        return _game is { Seen: true, Cover: false } || _kanePlayOpen || WindowState == WindowState.Minimized || (_hwnd != IntPtr.Zero && !Native.IsTopVisibleWindow(_hwnd));
+    }
+
     private async Task SuspendWebViewAsync()
     {
-        if (_closing || !_ready || IsActive || _osk.IsOpen || _game is { Cover: true }) return;
+        if (!CanSuspendWebView()) return;
         SetMemoryLow(true);
         if (!_uiBgPaused)
         {
@@ -1343,7 +1396,11 @@ public partial class MainWindow : Window
         }
         // Laisse une courte fenêtre au rendu WebView2 pour traiter ui-background et appliquer body.bg-paused
         await Task.Delay(60);
-        if (_closing || !_ready || IsActive || _osk.IsOpen || _game is { Cover: true } || !_uiBgPaused) return;
+        if (!CanSuspendWebView() || !_uiBgPaused)
+        {
+            if (!_closing && _uiBgPaused) ResumeWebView();
+            return;
+        }
         var core = Core;
         if (core == null) return;
         _webSuspended = true;
