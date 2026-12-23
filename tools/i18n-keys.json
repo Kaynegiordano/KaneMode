@@ -4919,6 +4919,9 @@
  "Performance du jeu…": [
   "ui/js/pages/game.js"
  ],
+ "Performances ROG Ally X, zéro surcharge en jeu & interface 120 Hz": [
+  "ui/js/whatsnew.js"
+ ],
  "Perso": [
   "ui/js/core.js"
  ],
@@ -6248,6 +6251,9 @@
  ],
  "Surimpression des performances": [
   "ui/js/qam.js"
+ ],
+ "Suspension automatique de WebView2 et des tâches d’arrière-plan pendant les jeux, enveloppes TDP AMD réalistes (sPPT/fPPT), CPU Boost adaptatif, Auto-TDP affiné et respect du VRR 120 Hz, démarrage/réveil accélérés et navigation 120 Hz sans saccade.": [
+  "ui/js/whatsnew.js"
  ],
  "Symboles des boutons": [
   "ui/js/pages/settings.js"

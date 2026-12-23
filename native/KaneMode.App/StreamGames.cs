@@ -34,6 +34,7 @@ public partial class MainWindow
                     return JsonSerializer.Serialize(new { ok = true });
                 _stream = new StreamRequest { Id = id };
                 Log.Write($"Sunshine : lancement demandé par une console en streaming : {id}");
+                ResumeWebView();
                 Show();
                 Native.ForceForeground(Hwnd);
                 Post(new { type = "stream-launch", id });

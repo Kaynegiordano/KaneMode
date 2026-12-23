@@ -22,7 +22,8 @@ const thumbs = new IntersectionObserver(entries => {
     if (!e.isIntersecting) continue;
     const img = e.target;
     thumbs.unobserve(img);
-    img.onload = () => img.classList.add('ready');
+    img.onload = () => { img.classList.add('ready'); img.parentElement?.classList.remove('loading'); };
+    img.onerror = () => { img.parentElement?.classList.remove('loading'); };
     img.src = img.dataset.src;
   }
 }, { rootMargin: '300px' });
@@ -179,7 +180,7 @@ definePage('artpicker', {
       const append = items => { for (const a of items.slice(0, 96)) {
         if (shown.has(a.id)) continue;
         shown.add(a.id);
-        const item = el('div', 'art-item', `<img alt="" decoding="async"><small>${esc([a.author, a.style, a.width && `${a.width}×${a.height}`].filter(Boolean).join(' · '))}</small>`);
+        const item = el('div', 'art-item loading', `<img alt="" decoding="async"><small>${esc([a.author, a.style, a.width && `${a.width}×${a.height}`].filter(Boolean).join(' · '))}</small>`);
         const img = item.firstElementChild;
         img.dataset.src = a.thumb;
         thumbs.observe(img);

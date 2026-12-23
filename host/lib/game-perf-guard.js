@@ -149,9 +149,12 @@ function buildDesiredOverrides({ mode = null, fps = null, refresh = null, opti =
   const active = Boolean(mode || hasFpsCap || optiOn);
   if (!active) return { active: false, desired: {}, existingOnly: new Set() };
 
-  const desired = { bUseDynamicResolution: 'False' };
+  const desired = {};
   const existingOnly = new Set();
 
+  // Préserve la résolution dynamique (DRS) quand seul un mode d'énergie de base est actif :
+  // elle aide à lisser les 1 % lows ; on ne la coupe qu'avec OptiScaler ou un plafond d'images strict.
+  if (optiOn || hasFpsCap) desired.bUseDynamicResolution = 'False';
   if (hasFpsCap || optiFg) desired.FrameRateLimit = '0.000000';
   if (optiFg || (hasFpsCap && refresh)) desired.bUseVSync = 'False';
   if (optiFg) {
@@ -163,7 +166,7 @@ function buildDesiredOverrides({ mode = null, fps = null, refresh = null, opti =
     desired.bUseHDRDisplayOutput = 'False';
     existingOnly.add('bUseHDRDisplayOutput');
   }
-  return { active: true, desired, existingOnly };
+  return { active: Object.keys(desired).length > 0, desired, existingOnly };
 }
 
 function syncGameConfigs(game, opts = {}, localAppData) {
@@ -191,16 +194,17 @@ function create({ gfx, localAppData } = {}) {
       try {
         const st = await gfx.state(true).catch(() => null);
         if (st && st.available) {
-          // 1. Coupe toute génération d'images globale du pilote (AFMF / Smooth Motion) qui ferait doublon
+          const toRestore = [];
+          // 1. Suspend temporairement la génération d'images globale du pilote (AFMF / Smooth Motion) pendant la partie
           for (const fgKey of ['afmf', 'smooth']) {
             if (st[fgKey] && st[fgKey].supported && st[fgKey].on) {
               await gfx.set(fgKey, 0).catch(() => {});
+              toRestore.push({ feature: fgKey, value: 1 });
               driverCleaned.push(fgKey);
             }
           }
           // 2. Si OptiScaler est actif sur ce jeu, suspend RSR / NIS du pilote pour éviter la double mise à l'échelle
           if (optiOn) {
-            const toRestore = [];
             for (const upKey of ['rsr', 'nis']) {
               if (st[upKey] && st[upKey].supported && st[upKey].on) {
                 await gfx.set(upKey, 0).catch(() => {});
@@ -208,8 +212,8 @@ function create({ gfx, localAppData } = {}) {
                 driverCleaned.push(upKey);
               }
             }
-            if (toRestore.length && game && game.id) savedDriver.set(game.id, toRestore);
           }
+          if (toRestore.length && game && game.id) savedDriver.set(game.id, toRestore);
         }
       } catch { /* pilote non disponible */ }
     }

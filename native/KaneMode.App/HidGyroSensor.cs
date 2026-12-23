@@ -20,14 +20,23 @@ internal sealed class HidGyroSensor : IDisposable
     private const int HIDP_STATUS_SUCCESS = 0x00110000;
 
     private readonly object _lock = new();
+    private readonly AutoResetEvent _deviceWake = new(false);
     private CancellationTokenSource? _cts;
     private Thread? _thread;
     private bool _enabled;
     private bool _available;
+    private bool _notFoundCached;
     private float _yaw, _pitch;
     private long _lastSampleAt;
 
     public bool Available { get { lock (_lock) return _available; } }
+
+    /// <summary>Invalide le cache négatif lorsqu'un périphérique HID est branché ou réveillé (WM_DEVICECHANGE).</summary>
+    public void NotifyDeviceChange()
+    {
+        _notFoundCached = false;
+        _deviceWake.Set();
+    }
 
     /// <summary>Active ou coupe la lecture du capteur intégré (uniquement pendant un jeu avec gyro actif).</summary>
     public void SetEnabled(bool enabled)
@@ -74,19 +83,32 @@ internal sealed class HidGyroSensor : IDisposable
 
     private void RunLoop(CancellationToken token)
     {
+        var handles = new WaitHandle[] { token.WaitHandle, _deviceWake };
         while (!token.IsCancellationRequested)
         {
-            if (!ReadOnce(token))
+            if (_notFoundCached)
+            {
+                // Aucun gyroscope HID détecté : on dort sans scanner SetupAPI jusqu'à un événement PnP (WM_DEVICECHANGE)
+                if (WaitHandle.WaitAny(handles) == 0) break;
+                continue;
+            }
+            if (!ReadOnce(token, out bool found))
             {
                 lock (_lock) _available = false;
-                if (token.WaitHandle.WaitOne(3000)) break;
+                if (!found)
+                {
+                    _notFoundCached = true;
+                    continue;
+                }
+                if (WaitHandle.WaitAny(handles, 3000) == 0) break;
             }
         }
     }
 
-    private bool ReadOnce(CancellationToken token)
+    private bool ReadOnce(CancellationToken token, out bool found)
     {
         string? path = FindGyroPath();
+        found = path != null;
         if (path == null) return false;
         using var handle = CreateFile(path, 0x80000000 /* GENERIC_READ */, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
         if (handle.IsInvalid) return false;

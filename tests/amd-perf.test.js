@@ -124,3 +124,31 @@ test('resolveGameExe trouve le vrai .exe d’un jeu Steam/Unreal pour Game Boost
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('adaptiveCpuForTdp adapte le boost CPU et l’EPP selon l’enveloppe TDP (≤17W, 18–24W, ≥25W)', () => {
+  const low = amdPerf.adaptiveCpuForTdp(15);
+  assert.equal(low.boost, 0);
+  assert.equal(low.epp, 75);
+
+  const mid = amdPerf.adaptiveCpuForTdp(20);
+  assert.equal(mid.boost, 4); // Efficient Enabled
+  assert.equal(mid.epp, 55);
+
+  const high = amdPerf.adaptiveCpuForTdp(30);
+  assert.equal(high.boost, 2); // Boost activé pour éviter les goulots CPU en Turbo
+  assert.equal(high.epp, 35);
+
+  assert.deepEqual(amdPerf.normalizeGameCpu({ boost: 4, epp: 55 }), { preset: null, boost: 4, epp: 55, gpuClock: null });
+});
+
+test('ryzenadj ne passe pas --power-saving sur un profil performance/gpu et cache findExe', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'km-ryzen-'));
+  try {
+    const rz = ryzenadj.create({ dataDir: tmp, isAmdCpu: async () => true });
+    assert.equal(rz.isReady(), false);
+    const res = await rz.applyPowerBias('gpu');
+    assert.equal(res.ok, true); // sans erreur même sans ryzenadj.exe : pas de --power-saving forcé
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

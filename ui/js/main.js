@@ -1,6 +1,6 @@
 // Démarrage : pages, menus latéraux, accès rapide, barre d'état, synchronisation avec l'hôte.
 import { t, locale, translateDom } from './i18n.js';
-import { $, $$, el, esc, icon, api, lib, settings, saveSettings, applyTheme, toast, busy, on, fmt, native, store } from './core.js';
+import { $, $$, el, esc, icon, api, lib, settings, saveSettings, applyTheme, toast, busy, on, fmt, native, store, isUiPaused } from './core.js';
 import { state, go, refresh, openLayer, closeLayer, topLayer, currentPage, actions, hooks, focusIn, nav, resetHistory, input, setNativePads, resumeNavigation } from './nav.js';
 import { swapArt } from './cards.js';
 import { confirmDialog, dialog } from './widgets.js';
@@ -276,21 +276,36 @@ hooks.qam = () => openLayer({
 });
 
 // ---------- Barre d'état ----------
-// Horloge : 24 h ou 12 h, secondes au choix (Paramètres → Apparence)
+// Horloge : 24 h ou 12 h, secondes au choix (Paramètres → Apparence) — en pause derrière un jeu
+let clockTimer = 0;
 const tick = () => {
-  $('#clock').textContent = new Date().toLocaleTimeString(locale, {
+  if (isUiPaused()) return;
+  const clock = $('#clock');
+  const text = new Date().toLocaleTimeString(locale, {
     hour: settings.clock24 ? '2-digit' : 'numeric', minute: '2-digit', ...(settings.clockSeconds ? { second: '2-digit' } : {}), hour12: !settings.clock24,
   });
-  $('#battery span').hidden = !settings.batteryPct;
+  if (clock.textContent !== text) clock.textContent = text;
+  const batPct = $('#battery span');
+  if (batPct.hidden !== !settings.batteryPct) batPct.hidden = !settings.batteryPct;
 };
-tick();
-setInterval(tick, 1000);
+function startClock() {
+  if (clockTimer || isUiPaused()) return;
+  tick();
+  clockTimer = setInterval(tick, 1000);
+}
+function stopClock() {
+  if (!clockTimer) return;
+  clearInterval(clockTimer);
+  clockTimer = 0;
+}
+on('ui-pause', paused => (paused ? stopClock() : startClock()));
+startClock();
 // Batterie, notifications, réseau et météo de la barre d'état : voir statusbar.js
 // Réseau : câble, Wi-Fi (plus pâle quand le signal est faible) ou hors ligne. Relu toutes les 20 s
 // et au retour sur KaneMode ; l'icône Wi-Fi restait affichée même en filaire.
 const NET = { ethernet: ['i-ethernet', t('Connecté par câble')], wifi: ['i-wifi', t('Wi-Fi')], none: ['i-wifi-off', t('Hors ligne')] };
 async function paintNet() {
-  if (document.hidden) return;
+  if (isUiPaused()) return;
   try {
     const n = await api.get('/api/net');
     if (!NET[n.kind]) { setTimeout(paintNet, 3000); return; } // réglages système pas encore prêts
@@ -303,7 +318,11 @@ async function paintNet() {
   } catch { setTimeout(paintNet, 5000); } // hôte pas encore prêt
 }
 paintNet();
-setInterval(paintNet, 20000);
+let netTimer = 0;
+function startNetPoll() { if (!netTimer && !isUiPaused()) netTimer = setInterval(paintNet, 20000); }
+function stopNetPoll() { if (netTimer) { clearInterval(netTimer); netTimer = 0; } }
+on('ui-pause', paused => { if (paused) stopNetPoll(); else { paintNet(); startNetPoll(); } });
+startNetPoll();
 native.on(m => { if (m.type === 'resume' || m.type === 'wake') paintNet(); });
 window.addEventListener('kanemode-net', paintNet); // connexion changée depuis le panneau Réseau
 // Mode souris (Start maintenu 1 s, comme dans KanePlay) : l'app native déplace la vraie souris
@@ -352,13 +371,18 @@ on('library-soft', ({ art = [] } = {}) => {
 });
 
 // Les métadonnées arrivent en arrière-plan, sans indicateur : on relit quand l'hôte signale du nouveau.
-setInterval(async () => {
-  if (document.hidden || !document.hasFocus()) return;
+let statusTimer = 0;
+async function pollLibStatus() {
+  if (isUiPaused() || !document.hasFocus()) return;
   try {
     const s = await api.get('/api/status');
     if (s.version !== lib.version) await lib.load({ background: true });
   } catch { /* hôte injoignable */ }
-}, 4000);
+}
+function startStatusPoll() { if (!statusTimer && !isUiPaused()) statusTimer = setInterval(pollLibStatus, 4000); }
+function stopStatusPoll() { if (statusTimer) { clearInterval(statusTimer); statusTimer = 0; } }
+on('ui-pause', paused => (paused ? stopStatusPoll() : startStatusPoll()));
+startStatusPoll();
 
 // ---------- Mises à jour de KaneMode ----------
 function paintUpdate(last) {
@@ -422,12 +446,21 @@ actions['update-open'] = () => {
 
 // ---------- Démarrage ----------
 (async () => {
-  // La bibliothèque se charge pendant le logo (ou la vidéo) de démarrage.
-  const loading = lib.load().catch(() => toast(t('Hôte injoignable : lancez « node host/server.js »'), { error: true }));
-  if (!RELOADED) await playBoot();
+  // La bibliothèque se charge et l'accueil se rend immédiatement sous l'écran de démarrage :
+  // dès la fin de l'intro (ou son passage), l'accueil est déjà prêt et ses visuels décodés.
+  let homeMounted = false;
+  const mountHome = () => {
+    if (homeMounted || state.page) return;
+    homeMounted = true;
+    go('home', {}, { push: false });
+  };
+  const loading = lib.load()
+    .then(() => { if (!RELOADED) mountHome(); })
+    .catch(() => toast(t('Hôte injoignable : lancez « node host/server.js »'), { error: true }));
   const started = performance.now();
+  if (!RELOADED) await playBoot();
   await loading;
-  go('home', {}, { push: false });
+  mountHome();
   // Après le logo animé, pas de second logo : l'accueil apparaît directement.
   const wait = settings.splash && settings.bootMode === 'none' && !RELOADED ? Math.max(0, 1100 - (performance.now() - started)) : 0;
   setTimeout(() => { $('#splash').classList.add('hide'); focusIn(currentPage().el); }, wait);

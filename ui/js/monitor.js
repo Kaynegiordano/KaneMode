@@ -32,8 +32,10 @@ function paint() {
     else if (gpu && gpu.gpuPower != null) cells.push(['power', fmtW(gpu.gpuPower), 'GPU']);
   }
   if (p.limit) { const w = limitWatts(); if (w) cells.push(['limit', `${w} W`, modeName()]); }
-  $('#mon-cells').innerHTML = cells.map(([k, v, l]) => `<div class="mon-cell ${k}"><b>${esc(v)}</b><small>${esc(l)}</small></div>`).join('')
+  const cellsEl = $('#mon-cells');
+  const cellsHtml = cells.map(([k, v, l]) => `<div class="mon-cell ${k}"><b>${esc(v)}</b><small>${esc(l)}</small></div>`).join('')
     || t('<div class="mon-cell"><small>Choisissez les mesures dans le widget KaneMode (Moniteur)</small></div>');
+  if (cellsEl._html !== cellsHtml) { cellsEl._html = cellsHtml; cellsEl.innerHTML = cellsHtml; }
 
   // Réglages actifs : ce que le pilote applique en ce moment
   const badges = [];
@@ -47,7 +49,8 @@ function paint() {
   }
   const b = $('#mon-badges');
   b.hidden = !badges.length;
-  b.innerHTML = badges.map(x => `<span>${esc(x)}</span>`).join('');
+  const badgesHtml = badges.map(x => `<span>${esc(x)}</span>`).join('');
+  if (b._html !== badgesHtml) { b._html = badgesHtml; b.innerHTML = badgesHtml; }
 }
 
 // Dernier réglage fait dans le widget : affiché 6 s, avec sa vérification

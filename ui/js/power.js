@@ -1,7 +1,7 @@
 // Veille et réveil façon SteamOS : veille immédiate, écran qui s'éteint en fondu, réveil animé,
 // manettes et bibliothèque rafraîchies ; atténuation puis veille automatiques après inactivité.
 import { t } from './i18n.js';
-import { $, api, lib, settings, toast, native } from './core.js';
+import { $, api, lib, settings, toast, native, on, isUiPaused } from './core.js';
 import { inputLock } from './nav.js';
 import { playBoot, sleepCurtain, clearCurtain } from './boot.js';
 import { showScreensaver, hideScreensaver, screensaverShown } from './screensaver.js';
@@ -118,13 +118,19 @@ function undim() {
 /** Minutes avant la veille automatique selon l'alimentation (0 : jamais). */
 const sleepAfter = () => +(onBattery ? settings.sleepAfterBattery : settings.sleepAfterAC) || 0;
 
-setInterval(() => {
+let idlePoll = 0;
+function tickIdle() {
+  // KaneMode en arrière-plan (un jeu tourne) : aucun polling manette ni calcul d'inactivité
+  if (isUiPaused() || !document.hasFocus()) {
+    lastInput = Date.now();
+    hideScreensaver();
+    if (isUiPaused()) stopIdleWatch();
+    return;
+  }
   // État des manettes : toute pression ou tout mouvement compte comme une activité
   const snap = pads().map(p => p.buttons.map(b => (b.pressed ? 1 : 0)).join('') + p.axes.map(a => Math.round(a * 4)).join(',')).join('|');
   if (snap !== lastPad) { lastPad = snap; mark(); }
   if (state !== 'awake') return;
-  // KaneMode en arrière-plan (un jeu tourne) : c'est Windows qui gère l'inactivité
-  if (document.hidden || !document.hasFocus()) { lastInput = Date.now(); hideScreensaver(); return; }
   const idle = (Date.now() - lastInput) / 1000;
   const sleepSec = sleepAfter() * 60;
   const dimSec = (+settings.dimAfter || 0) * 60;
@@ -133,7 +139,22 @@ setInterval(() => {
   if (ssSec && idle >= ssSec && (!sleepSec || idle < sleepSec - 20)) showScreensaver();
   if (sleepSec && idle >= sleepSec - 20) return dim(Math.ceil(sleepSec - idle));
   if (dimSec && idle >= dimSec) return dim(null);
-}, 500);
+}
+function startIdleWatch() {
+  if (idlePoll || isUiPaused()) return;
+  lastInput = Date.now();
+  idlePoll = setInterval(tickIdle, 500);
+}
+function stopIdleWatch() {
+  if (!idlePoll) return;
+  clearInterval(idlePoll);
+  idlePoll = 0;
+}
+on('ui-pause', paused => {
+  if (paused) { stopIdleWatch(); hideScreensaver(); }
+  else { lastInput = Date.now(); startIdleWatch(); }
+});
+startIdleWatch();
 
 // ---------------------------------------------------------------- batterie
 (async () => {

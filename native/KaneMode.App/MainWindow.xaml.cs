@@ -42,6 +42,9 @@ public partial class MainWindow : Window
     private readonly System.Windows.Threading.DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private bool _preventIdleLock = true, _idleSuspended, _sessionLocked;
     private IntPtr _displayPowerNotification;
+    private IntPtr _fgHook;
+    private Native.WinEventDelegate? _fgHookProc;
+    private int _fgSeq;
     private readonly ForegroundHandoff _externalOpen = new();
     private long _systemOverlayUntil;
     private (string Id, HashSet<IntPtr> Before, HashSet<IntPtr> BeforeAll, bool DirectPads, string PadMode, PadProfile? PadProfile)? _preparedLaunch;
@@ -94,10 +97,21 @@ public partial class MainWindow : Window
         BeginStart();
         Loaded += async (_, _) => await StartAsync();
         _host.Crashed += code => Dispatcher.BeginInvoke(() => OnHostCrashed(code));
-        SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(this).Handle; HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc); _displayPowerNotification = Native.WatchDisplayPower(_hwnd); };
+        SourceInitialized += (_, _) =>
+        {
+            _hwnd = new WindowInteropHelper(this).Handle;
+            HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
+            _displayPowerNotification = Native.WatchDisplayPower(_hwnd);
+            _fgHookProc = (_, _, _, _, _, _, _) => Interlocked.Increment(ref _fgSeq);
+            _fgHook = Native.WatchForegroundChanges(_fgHookProc);
+        };
         // Manettes XInput lues par l'app tant que KaneMode a la main (voir XInputPads), et mode souris
-        _pads = new XInputPads(PadFocus) { OverlayInterceptor = (b, lx, ly) => _osk.HandlePad(b, lx, ly) };
-        _osk.VisibilityChanged += open => { if (_ready) Post(new { type = "system-osk", open }); };
+        _pads = new XInputPads(PadFocus)
+        {
+            OverlayInterceptor = (b, lx, ly) => _osk.HandlePad(b, lx, ly),
+            OverlayActive = () => _osk.IsOpen,
+        };
+        _osk.VisibilityChanged += open => { if (_ready && !_webSuspended) Post(new { type = "system-osk", open }); };
         _xbox = new VirtualXbox(_pads.Hid, XboxUse, (dx, dy) => Native.Mouse(Native.MOUSE_MOVE, dx, dy, 0))
         {
             IsXboxExperience = () => Native.FullScreenExperienceActive,
@@ -116,9 +130,9 @@ public partial class MainWindow : Window
         };
         _buttons.ShouldForceGamepadMode = () => _xbox.BuiltinOn && !_closing;
         _perf = new PerfOverlay(() => _ready ? _host.Url : null, () => _game is { Seen: true, Cover: false } && Native.GetForegroundWindow() != _hwnd);
-        _pads.Changed += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson("{\"type\":\"xpad\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
-        _pads.BatteryChanged += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson("{\"type\":\"pad-battery\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
-        _pads.MouseDiagnosticChanged += json => Dispatcher.BeginInvoke(() => { try { Core?.PostWebMessageAsJson(json); } catch (InvalidOperationException) { } });
+        _pads.Changed += json => Dispatcher.BeginInvoke(() => { if (_webSuspended || _uiBgPaused) return; try { Core?.PostWebMessageAsJson("{\"type\":\"xpad\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
+        _pads.BatteryChanged += json => Dispatcher.BeginInvoke(() => { if (_webSuspended || _uiBgPaused) return; try { Core?.PostWebMessageAsJson("{\"type\":\"pad-battery\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
+        _pads.MouseDiagnosticChanged += json => Dispatcher.BeginInvoke(() => { if (_webSuspended || _uiBgPaused) return; try { Core?.PostWebMessageAsJson(json); } catch (InvalidOperationException) { } });
         _pads.Reclaim += () => Dispatcher.BeginInvoke(ReclaimForeground);
         _pads.Knock += () => Dispatcher.BeginInvoke(LogPadKnock);
         _pads.QuitRequested += (how, full) => Dispatcher.BeginInvoke(() => QuitEmulatedGame(how, full));
@@ -126,21 +140,22 @@ public partial class MainWindow : Window
         _pads.MouseModeChanged += on => Dispatcher.BeginInvoke(() =>
         {
             _cursor.Set(on); // curseur de KaneMode quand Windows cache le sien (mode Xbox)
-            if (_ready) Post(new { type = "mouse-mode", on });
+            if (_ready && !_webSuspended) Post(new { type = "mouse-mode", on });
         });
         Activated += (_, _) => OnActivated();
         // KaneMode quitte le premier plan (jeu, Game Bar, bureau) : l'interface le signale à l'hôte, et
-        // WebView2 rend de la mémoire s'il y reste (voir LightenInBackground)
-        Deactivated += (_, _) => { _externalOpen.Observe(false); UpdateIdleProtection(); if (!_ready) return; Post(new { type = "background" }); _lighten.Stop(); _lighten.Start(); };
-        _lighten.Tick += (_, _) => { _lighten.Stop(); SetMemoryLow(true); };
+        // WebView2 passe en veille/mémoire réduite s'il y reste (voir SuspendWebViewAsync)
+        Deactivated += (_, _) => { _externalOpen.Observe(false); UpdateIdleProtection(); _perf.ProbeAfterReturn(); if (!_ready) return; if (!_webSuspended) Post(new { type = "background" }); _lighten.Stop(); _lighten.Start(); };
+        _lighten.Tick += (_, _) => { _lighten.Stop(); _ = SuspendWebViewAsync(); };
         // WebView2 libéré dès le début de la fermeture : sinon, la fenêtre qui se masque le sollicite alors
         // que son moteur s'arrête, et KaneMode plantait en se fermant (violation d'accès). Plus aucun
         // message ne lui est envoyé ensuite (Deactivated arrivait après et levait ObjectDisposedException).
-        Closing += (_, _) => { _closing = true; _idleTimer.Stop(); _idleProtection.Dispose(); if (_displayPowerNotification != IntPtr.Zero) { Native.UnregisterPowerSettingNotification(_displayPowerNotification); _displayPowerNotification = IntPtr.Zero; } _lighten.Stop(); try { Web.Dispose(); } catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { } };
+        Closing += (_, _) => { _closing = true; _idleTimer.Stop(); _idleProtection.Dispose(); if (_fgHook != IntPtr.Zero) { Native.UnhookWinEvent(_fgHook); _fgHook = IntPtr.Zero; } if (_displayPowerNotification != IntPtr.Zero) { Native.UnregisterPowerSettingNotification(_displayPowerNotification); _displayPowerNotification = IntPtr.Zero; } _lighten.Stop(); try { Web.Dispose(); } catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { } };
         Closed += (_, _) => { SystemEvents.SessionSwitch -= OnSessionSwitch; SystemEvents.PowerModeChanged -= OnPowerModeChanged; SystemEvents.DisplaySettingsChanged -= OnDisplayChanged; _buttons.Dispose(); _xbox.Dispose(); _pads.Dispose(); _cursor.Dispose(); _perf.Dispose(); _osk.Dispose(); _host.Dispose(); };
         _buttons.Pressed += b => Dispatcher.BeginInvoke(() => OnDeviceButton(b));
         // Widget Game Bar : ses messages « natifs » passent par le même traitement que ceux de l'interface
         WidgetBridge.NativeMessage = json => Dispatcher.Invoke(() => HandleMessage(json, fromWidget: true));
+        WidgetBridge.OverlayLevelChanged = level => Dispatcher.BeginInvoke(() => _perf.SetLevel(level));
         // Veille et réveil du système, quelle qu'en soit la cause (menu, bouton d'alimentation, capot…)
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
@@ -170,6 +185,7 @@ public partial class MainWindow : Window
 
     // ---------- Démarrage ----------
     private Task? _hostStart;
+    private Task? _prepStart;
     private Task<CoreWebView2Environment>? _envStart;
     private bool _servicesStarted;
 
@@ -181,8 +197,8 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Lance l'hôte (Node) et le moteur de WebView2 en parallèle, sans attendre que la fenêtre soit
-    /// affichée (auparavant : après l'évènement Loaded). Chacun note sa durée dans le journal.
+    /// Lance l'hôte (Node), le moteur de WebView2 et la préparation matérielle (détection ROG Ally +
+    /// restauration HidHide) en parallèle hors du fil d'interface.
     /// </summary>
     private void BeginStart()
     {
@@ -193,6 +209,11 @@ public partial class MainWindow : Window
             Paths.ImportPrototypeData();
             await _host.StartAsync();
             Log.Write($"Hôte prêt ({SinceLaunch()} ms)");
+        });
+        _prepStart ??= Task.Run(() =>
+        {
+            _buttons.DetectHardware();
+            _xbox.PrepareHidHide();
         });
         if (_envStart == null && Web.CoreWebView2 == null)
         {
@@ -214,16 +235,14 @@ public partial class MainWindow : Window
             Status.Text = "Démarrage de KaneMode…";
             BeginStart(); // nouvel essai après une erreur : ce qui a échoué repart
             Task web = Web.CoreWebView2 == null ? InitWebViewAsync() : Task.CompletedTask;
-            await Task.WhenAll(_hostStart!, web);
+            await Task.WhenAll(_hostStart!, web, _prepStart!);
             Web.CoreWebView2!.Navigate($"{_host.Url}/?native=1");
             WidgetBridge.Start(_host.Url);
             if (!_servicesStarted)
             {
                 // Une seule fois, même si l'écran d'erreur fait réessayer (hôte qui plantait).
-                // _xbox.Start() restaure d'abord HidHide de façon synchrone (après une mise à jour MSIX,
-                // l'ancienne version tuée net pouvait laisser les vraies manettes masquées à la nouvelle).
+                // _xbox.PrepareHidHide() et _buttons.DetectHardware() ont déjà tourné en parallèle hors fil UI.
                 _servicesStarted = true;
-                _buttons.DetectHardware();
                 _xbox.Start();
                 _buttons.Start();
                 _pads.Start();
@@ -365,10 +384,26 @@ public partial class MainWindow : Window
         }
     }
 
+    private IntPtr _overlayCacheFg;
+    private int _overlayCacheSeq = -1;
+    private long _overlayCacheAt;
+    private bool _overlayCacheVal;
+
     private bool IsSystemOverlayActive(IntPtr f)
     {
-        bool grace = Environment.TickCount64 < _systemOverlayUntil;
-        return grace || Native.IsSystemOverlay(f, grace) || (_hwnd != IntPtr.Zero && Native.HasVisibleSystemOverlayAbove(_hwnd));
+        long now = Environment.TickCount64;
+        if (now < _systemOverlayUntil) return true;
+        int seq = Volatile.Read(ref _fgSeq);
+        // Cache invalidé immédiatement au moindre changement de premier plan (EVENT_SYSTEM_FOREGROUND) ou après 200 ms :
+        // élimine les ~150 EnumWindows + DwmGetWindowAttribute par seconde en plein jeu.
+        if (f == _overlayCacheFg && seq == _overlayCacheSeq && now - _overlayCacheAt < 200)
+            return _overlayCacheVal;
+        bool active = Native.IsSystemOverlay(f, false) || (_hwnd != IntPtr.Zero && Native.HasVisibleSystemOverlayAbove(_hwnd));
+        _overlayCacheFg = f;
+        _overlayCacheSeq = seq;
+        _overlayCacheAt = now;
+        _overlayCacheVal = active;
+        return active;
     }
 
     private VirtualXbox.Use XboxUse()
@@ -424,8 +459,7 @@ public partial class MainWindow : Window
     private void EnsureUiResumed()
     {
         if (!_ready || _closing || _externalOpen.Active || _game is { Cover: true }) return;
-        _lighten.Stop();
-        SetMemoryLow(false);
+        ResumeWebView();
         IntPtr f = Native.GetForegroundWindow();
         if (f == Hwnd) Web.Focus();
         _buttons.ScheduleEnsureGamepadMode(450, fullInit: false, reason: null, throttleMs: 2500);
@@ -448,10 +482,9 @@ public partial class MainWindow : Window
         if (!_ready || me == IntPtr.Zero) return XInputPads.Focus.Hidden;
         IntPtr f = Native.GetForegroundWindow();
         long now = Environment.TickCount64;
-        bool overlayGrace = now < _systemOverlayUntil;
         // Multitâche (Gaming Task View / Vue des tâches), Alt+Tab, Game Bar ou ouverture en cours (ForegroundStaging) :
-        // vérifier avant même `f == me` si une superposition système visible recouvre déjà KaneMode.
-        if (overlayGrace || Native.IsSystemOverlay(f, overlayGrace) || Native.HasVisibleSystemOverlayAbove(me))
+        // vérifier avant même `f == me` si une superposition système visible recouvre déjà KaneMode (résultat mis en cache).
+        if (IsSystemOverlayActive(f))
             return XInputPads.Focus.Other;
         if (f == me || (f != IntPtr.Zero && Native.RootWindow(f) == me)) return XInputPads.Focus.Ours;
         // Autre fenêtre de KaneMode (curseur du mode souris) : c'est toujours nous
@@ -537,8 +570,7 @@ public partial class MainWindow : Window
     {
         _externalOpen.Observe(true);
         if (!_ready) return;
-        _lighten.Stop();
-        SetMemoryLow(false);
+        ResumeWebView();
         Web.Focus();
         _buttons.ScheduleEnsureGamepadMode(450, fullInit: false, reason: null, throttleMs: 2500);
         Post(new { type = "resume" });
@@ -553,6 +585,7 @@ public partial class MainWindow : Window
         if (f == Hwnd || Native.IsOrphanForeground(f))
         {
             _externalOpen.End();
+            ResumeWebView();
             if (f != Hwnd) Native.ForceForeground(Hwnd);
             Web.Focus();
             Post(new { type = "resume" });
@@ -577,7 +610,7 @@ public partial class MainWindow : Window
             {
                 _lastDeviceWake = now;
                 _pads.NotifyDeviceChange();
-                _xbox.Wake();
+                _xbox.NotifyDeviceChange();
                 if (_buttons.IsAllyDevice && _xbox.BuiltinOn)
                     _buttons.ScheduleEnsureGamepadMode(500, fullInit: false, reason: null, throttleMs: 1500);
             }
@@ -589,7 +622,7 @@ public partial class MainWindow : Window
                     Interlocked.Exchange(ref _deviceFollowupPending, 0);
                     if (_closing) return;
                     _pads.NotifyDeviceChange();
-                    _xbox.Wake();
+                    _xbox.NotifyDeviceChange();
                 });
             }
         }
@@ -643,6 +676,7 @@ public partial class MainWindow : Window
     public void OpenOverlay(string panel, IntPtr from)
     {
         if (!_ready) return;
+        ResumeWebView();
         _returnTo = from;
         Log.Write($"Ouverture de « {panel} » par-dessus une autre fenêtre");
         StopForegroundWatch();
@@ -720,12 +754,13 @@ public partial class MainWindow : Window
     private const string KanePlayTitle = "KaneMode · Streaming"; // titre de la fenêtre du moteur intégré (engine/KanePlay, main.qml)
     private System.Windows.Threading.DispatcherTimer? _kanePlayTimer;
     private bool _kanePlayOpen;
+    private IntPtr _kanePlayLastFg;
 
     /// <summary>
     /// Après une session KanePlay, la manette ne répondait plus dans KaneMode tant qu'on ne passait pas
     /// par la vue des tâches (2.0.0 n'a pas suffi). Désormais, dès que KanePlay est fermé (bouton
-    /// « KaneMode » / B, fin de session, plantage), KaneMode reprend le premier plan et recharge
-    /// entièrement son interface, sans le logo de démarrage.
+    /// « KaneMode » / B, fin de session, plantage), KaneMode reprend le premier plan et reconnecte
+    /// ses manettes.
     /// </summary>
     private void WatchKanePlay()
     {
@@ -734,9 +769,10 @@ public partial class MainWindow : Window
         _kanePlayTimer.Tick += (_, _) =>
         {
             if (!_ready) return;
-            // Léger : KanePlay est repéré quand sa fenêtre a le premier plan (pas d'énumération des
-            // fenêtres chaque seconde), puis on attend seulement la fin de son processus
             IntPtr front = Native.GetForegroundWindow();
+            // Aucun KanePlay en cours et la fenêtre active n'a pas bougé : zéro appel Win32 inutile pendant un jeu
+            if (!_kanePlayOpen && front == _kanePlayLastFg) return;
+            _kanePlayLastFg = front;
             if (front != Hwnd && (Native.WindowTitle(front) == KanePlayTitle || Native.IsProcessWindow(front, "KanePlay"))) { _kanePlayOpen = true; return; }
             if (!_kanePlayOpen) return;
             if (Native.ProcessRunning("KanePlay")) return;
@@ -755,6 +791,7 @@ public partial class MainWindow : Window
     private async void ReloadAfterKanePlay()
     {
         Log.Write("KanePlay fermé : KaneMode reprend la main et reconnecte les manettes");
+        ResumeWebView();
         _returnTo = IntPtr.Zero;
         StopForegroundWatch();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Maximized;
@@ -775,6 +812,7 @@ public partial class MainWindow : Window
     {
         if (!_ready) return;
         Log.Write("Streaming : le moteur rend la main, KaneMode revient devant");
+        ResumeWebView();
         _kanePlayOpen = true; // sa fermeture est attendue (reconnexion des manettes)
         _returnTo = IntPtr.Zero;
         StopForegroundWatch();
@@ -803,8 +841,11 @@ public partial class MainWindow : Window
     {
         if (_xbox.BuiltinOn)
         {
-            _buttons.EnsureGamepadMode(fullInit: true, reason: "reconnexion manettes");
-            _xbox.VerifyAfterWake();
+            _ = Task.Run(() =>
+            {
+                _buttons.EnsureGamepadMode(fullInit: true, reason: "reconnexion manettes");
+                _xbox.VerifyAfterWake();
+            });
         }
         _pads.Reconnect();
         Post(new { type = "pads-reset" });
@@ -892,10 +933,11 @@ public partial class MainWindow : Window
                 break;
             case "qam":
             case "menu":
-                if (ours) Post(new { type = "toggle", panel = action });
+                if (ours) { ResumeWebView(); Post(new { type = "toggle", panel = action }); }
                 else OpenOverlay(action, front);
                 break;
             case "home":
+                ResumeWebView();
                 _externalOpen.End();
                 _returnTo = IntPtr.Zero;
                 StopForegroundWatch();
@@ -910,32 +952,35 @@ public partial class MainWindow : Window
         }
     }
 
+    private static readonly System.Text.RegularExpressions.Regex AsusPromptRegex =
+        new("armou?ry|asus|rog live", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
     /// <summary>
     /// Sans Armoury Crate SE, les services ASUS proposent de l'installer à chaque appui sur ces
-    /// boutons. Pendant quelques secondes, les fenêtres qui apparaissent sont notées dans le journal ;
-    /// celles d'Armoury Crate (et le Microsoft Store ouvert sur sa page) sont refermées.
+    /// boutons. Exécuté hors du fil d'interface pour ne jamais freiner l'ouverture de Game Bar / Multitâche.
     /// </summary>
-    private async Task CloseAsusPromptAsync()
+    private Task CloseAsusPromptAsync() => Task.Run(async () =>
     {
         var before = new HashSet<IntPtr>(Native.VisibleWindows());
         uint self = (uint)Environment.ProcessId;
-        for (int i = 0; i < 30; i++)
+        for (int i = 0; i < 30 && !_closing; i++)
         {
             await Task.Delay(150);
+            if (_closing) return;
             foreach (IntPtr w in Native.VisibleWindows())
             {
                 if (!before.Add(w)) continue;
                 uint pid = Native.WindowProcessId(w);
                 if (pid == self) continue;
-                string title = Native.WindowTitle(w), process = "";
-                try { using var owner = System.Diagnostics.Process.GetProcessById((int)pid); process = owner.ProcessName; } catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { }
-                bool asus = System.Text.RegularExpressions.Regex.IsMatch(title + " " + process, "armou?ry|asus|rog live", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                string title = Native.WindowTitle(w);
+                string process = Native.ProcessName(pid);
+                bool asus = AsusPromptRegex.IsMatch(title + " " + process)
                     || process.Equals("WinStore.App", StringComparison.OrdinalIgnoreCase);
                 Log.Write($"Fenêtre apparue après le bouton : « {title} » ({process}){(asus ? " : fermée" : "")}");
                 if (asus) Native.PostMessage(w, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
             }
         }
-    }
+    });
 
     /// <summary>
     /// Nouvelle résolution : la fenêtre plein écran reprend toute la taille de l'écran (WPF laisse une
@@ -960,7 +1005,7 @@ public partial class MainWindow : Window
 
     private void PostDisplayIdentity(bool force = false)
     {
-        if (!_ready) return;
+        if (!_ready || (!force && (_webSuspended || _uiBgPaused))) return;
         var display = Native.DisplayIdentity(new WindowInteropHelper(this).Handle);
         if (string.IsNullOrEmpty(display.Id) || (!force && display.Id == _displayId)) return;
         _displayId = display.Id;
@@ -985,28 +1030,31 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Watchdog de reprise après veille (S3 ou veille moderne S0) : vérifie en deux temps que les boutons,
-    /// les manettes XInput/HID, HidHide, la manette virtuelle, le profil TDP et l'hôte Node sont sains.
+    /// Watchdog de reprise après veille (S3 ou veille moderne S0) : exécuté hors du fil UI pour ne
+    /// jamais figer l'affichage pendant le réveil du MCU USB/HID et de HidHide.
     /// </summary>
-    private async Task RunWakeWatchdogAsync()
+    private Task RunWakeWatchdogAsync()
     {
         long now = Environment.TickCount64;
-        if (now - _lastWakeWatchdogAt < 2500) return;
+        if (now - _lastWakeWatchdogAt < 2500) return Task.CompletedTask;
         _lastWakeWatchdogAt = now;
         _buttons.Reopen();
-        _buttons.EnsureGamepadMode(fullInit: true, reason: "sortie de veille");
-        foreach (int delay in new[] { 1200, 3800 })
+        return Task.Run(async () =>
         {
-            await Task.Delay(delay);
-            if (_closing || _idleSuspended) return;
-            _pads.NotifyDeviceChange();
-            _xbox.VerifyAfterWake();
-            if (_ready && !string.IsNullOrEmpty(_host.Url))
+            _buttons.EnsureGamepadMode(fullInit: true, reason: "sortie de veille");
+            foreach (int delay in new[] { 1200, 3800 })
             {
-                _host.PostQuiet("/api/power/wake", "{}");
+                await Task.Delay(delay);
+                if (_closing || _idleSuspended) return;
+                _pads.NotifyDeviceChange();
+                _xbox.VerifyAfterWake();
+                if (_ready && !string.IsNullOrEmpty(_host.Url))
+                {
+                    _host.PostQuiet("/api/power/wake", "{}");
+                }
             }
-        }
-        Log.Write("Watchdog de sortie de veille : manettes, HidHide et profil d'énergie vérifiés");
+            Log.Write("Watchdog de sortie de veille : manettes, HidHide et profil d'énergie vérifiés");
+        });
     }
 
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e) => HandleMessage(e.WebMessageAsJson, fromWidget: false);
@@ -1049,6 +1097,7 @@ public partial class MainWindow : Window
                     break;
                 case "show":
                     // Widget : « Ouvrir KaneMode » (accueil, ou une page)
+                    ResumeWebView();
                     _externalOpen.End();
                     _returnTo = IntPtr.Zero;
                     StopForegroundWatch();
@@ -1059,6 +1108,10 @@ public partial class MainWindow : Window
                     Native.ForceForeground(Hwnd);
                     Web.Focus();
                     Post(new { type = "home", page = Text(root, "page") });
+                    break;
+                case "overlay-level":
+                    if (root.TryGetProperty("level", out var lvl) && lvl.TryGetInt32(out int ovLevel))
+                        _perf.SetLevel(ovLevel);
                     break;
                 case "exit":
                     ExitToDesktop();
@@ -1266,11 +1319,56 @@ public partial class MainWindow : Window
         }
     }
 
-    // ---------- Mémoire de WebView2 en arrière-plan ----------
-    // KaneMode reste ouvert derrière les jeux : après 15 s en arrière-plan, WebView2 est prié de rendre
-    // la mémoire qu'il peut (caches), et reprend son niveau normal dès le retour sur KaneMode.
-    private readonly System.Windows.Threading.DispatcherTimer _lighten = new() { Interval = TimeSpan.FromSeconds(15) };
-    private bool _memoryLow;
+    // ---------- Suspension et mémoire de WebView2 en arrière-plan ----------
+    // KaneMode reste ouvert derrière les jeux : après 8 s en arrière-plan, le front met en pause ses
+    // boucles/animations (ui-background), WebView2 est masqué, passe en mémoire réduite puis suspendu
+    // via TrySuspendAsync() (~0 % CPU/GPU derrière un jeu), et reprend instantanément au retour.
+    private readonly System.Windows.Threading.DispatcherTimer _lighten = new() { Interval = TimeSpan.FromSeconds(8) };
+    private bool _memoryLow, _uiBgPaused, _webSuspended;
+
+    private async Task SuspendWebViewAsync()
+    {
+        if (_closing || !_ready || IsActive || _osk.IsOpen || _game is { Cover: true }) return;
+        SetMemoryLow(true);
+        if (!_uiBgPaused)
+        {
+            _uiBgPaused = true;
+            Post(new { type = "ui-background", paused = true });
+        }
+        // Laisse une courte fenêtre au rendu WebView2 pour traiter ui-background et appliquer body.bg-paused
+        await Task.Delay(60);
+        if (_closing || !_ready || IsActive || _osk.IsOpen || _game is { Cover: true } || !_uiBgPaused) return;
+        var core = Core;
+        if (core == null) return;
+        _webSuspended = true;
+        Web.Visibility = Visibility.Hidden;
+        try
+        {
+            bool ok = await core.TrySuspendAsync();
+            if (ok) Log.Write("WebView2 suspendu en arrière-plan (mode jeu / économie d'énergie)");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or NotImplementedException) { }
+    }
+
+    private void ResumeWebView()
+    {
+        _lighten.Stop();
+        if (_webSuspended)
+        {
+            _webSuspended = false;
+            try { Core?.Resume(); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            Web.Visibility = Visibility.Visible;
+        }
+        SetMemoryLow(false);
+        if (_uiBgPaused)
+        {
+            _uiBgPaused = false;
+            Post(new { type = "ui-background", paused = false });
+            try { Core?.PostWebMessageAsJson("{\"type\":\"pad-battery\",\"pads\":" + _pads.CurrentBatteryJson + "}"); }
+            catch (InvalidOperationException) { }
+        }
+    }
 
     private void SetMemoryLow(bool low)
     {

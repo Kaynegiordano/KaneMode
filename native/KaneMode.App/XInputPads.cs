@@ -81,6 +81,8 @@ public sealed class XInputPads : IDisposable
     public volatile bool SuppressPadCombos;
     /// <summary>Surimpression interactive (ex. clavier virtuel système) : reçoit (boutons, lx, ly) et renvoie vrai si elle prend la main.</summary>
     public Func<ushort, short, short, bool>? OverlayInterceptor { get; set; }
+    /// <summary>Prédicat dynamique indiquant si la surimpression interactive est réellement ouverte (évite de rester bloqué à 83 Hz en jeu).</summary>
+    public Func<bool>? OverlayActive { get; set; }
     private readonly PadShortcuts _shortcuts = new();
     private readonly TaskViewPadNav _taskViewNav = new();
     private long _diagnosticAt, _acceptedBefore, _rejectedBefore;
@@ -177,8 +179,8 @@ public sealed class XInputPads : IDisposable
         var thread = new Thread(Loop) { IsBackground = true, Name = "Manettes XInput", Priority = ThreadPriority.AboveNormal };
         thread.Start();
         _hid.Start();
-        // Doit être créé sur le fil de l'interface (pompe de messages) ; le système livre les rapports même
-        // quand une autre fenêtre a le focus (inscrit uniquement pendant le mode souris)
+        // Fenêtre Raw Input sur son propre fil Win32 : le système livre les rapports en arrière-plan
+        // sans jamais réveiller le fil d'interface WPF
         try
         {
             _raw = new RawInputSink(_hid.Feed);
@@ -231,9 +233,10 @@ public sealed class XInputPads : IDisposable
             bool quitWatch = QuitArmed && !ours;
             var scCfg = _shortcuts.Current;
             bool shortcutWatch = scCfg.GuideEnabled || scCfg.ComboEnabled || (scCfg.ExtraAction != "none");
+            bool overlayActive = OverlayActive?.Invoke() == true;
             // Plus de jeu suivi (fermé par l'émulateur pendant l'appui…) : rien ne reste armé pour le suivant
             if (!quitWatch && (_quitReady || _quitFired || _quitPadSince != 0 || _quitKeySince != 0)) { _quitReady = _quitFired = false; _quitPadSince = _quitKeySince = 0; _quitSlot = -1; }
-            if (ours || _mouse || focus == Focus.Other || focus == Focus.Desktop || quitWatch || shortcutWatch)
+            if (ours || _mouse || overlayActive || focus == Focus.Other || focus == Focus.Desktop || quitWatch || shortcutWatch)
             {
                 try
                 {
@@ -258,7 +261,7 @@ public sealed class XInputPads : IDisposable
                     bool pressed = (all & ~_prevAll) != 0;
                     _prevAll = all;
                     if (shortcutWatch) CheckShortcuts(t, all);
-                    bool overlayTaken = OverlayInterceptor?.Invoke(all, bestLX, bestLY) == true;
+                    bool overlayTaken = (overlayActive || OverlayActive == null) && OverlayInterceptor?.Invoke(all, bestLX, bestLY) == true;
                     if (!overlayTaken)
                     {
                         // Start maintenu : seulement quand KaneMode a la main (ou pour quitter le mode souris)
@@ -289,19 +292,19 @@ public sealed class XInputPads : IDisposable
             }
             if (!_mouse) _mouseInput.Step(0, 0, 0, t, 0, false);
             if (_mouse != mouseShown) { mouseShown = _mouse; MouseModeChanged?.Invoke(_mouse); }
-            Volatile.Write(ref _latestJson, Json());
+            // Ne sérialise le JSON des manettes que lorsque KaneMode a la main (zéro allocation par tick en jeu)
+            if (ours) Volatile.Write(ref _latestJson, now);
             if (now != last) { last = now; Changed?.Invoke(now); }
-            if (!dllMissing && t - _batteryCheckedAt >= 5000)
+            int batPeriod = ours ? 5000 : 15000;
+            if (!dllMissing && t - _batteryCheckedAt >= batPeriod)
             {
                 _batteryCheckedAt = t;
                 string bat = PollBatteries();
                 if (bat != _batteryJson) { _batteryJson = bat; BatteryChanged?.Invoke(bat); }
             }
-            // KaneMode ou mode souris : lecture à 125 Hz ; autre fenêtre : un coup d'œil (journal) ; sinon rien
-            // (derrière une fenêtre ordinaire : 20 fois par seconde, assez pour un appui long sur Start ou Guide)
-            // Mode souris : 125 Hz (curseur fluide) ; interface : 60 Hz, assez pour naviguer et deux fois
-            // moins de réveils du processeur
-            Thread.Sleep(_mouse || OverlayInterceptor != null ? 12 : ours ? 16 : focus == Focus.Desktop || QuitArmed || shortcutWatch ? 50 : 150);
+            // Mode souris ou clavier virtuel ouvert : ~83 Hz (curseur/saisie fluides) ; interface : 60 Hz ;
+            // arrière-plan (jeu avec raccourcis / bureau / émulateur) : 20 Hz (50 ms) ; sinon veille 150 ms
+            Thread.Sleep(_mouse || overlayActive ? 12 : ours ? 16 : focus == Focus.Desktop || QuitArmed || shortcutWatch ? 50 : 150);
         }
         _mouseInput.SetActive(false);
     }

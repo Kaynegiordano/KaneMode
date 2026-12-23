@@ -21,7 +21,7 @@ test('Hôte : niveau gardé de 0 à 4, mesures seulement quand la surimpression 
 });
 
 test('App : demande l’hôte seulement quand un jeu est devant, fenêtre jamais activée ni cliquable', () => {
-  assert.match(overlay, /if \(!_gameInFront\(\) \|\| !Native\.InteractiveDesktop\(\)\) \{ Hide\(\);/);
+  assert.match(overlay, /if \(!_gameInFront\(\) \|\| !Native\.InteractiveDesktop\(\)\)\s*\{\s*Hide\(\);/);
   assert.match(overlay, /"\/api\/overlay"/);
   assert.match(overlay, /X-KaneMode/);
   assert.match(overlay, /WM_NCHITTEST[\s\S]*HTTRANSPARENT/);

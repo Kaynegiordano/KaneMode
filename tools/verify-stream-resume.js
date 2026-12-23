@@ -44,8 +44,10 @@ test('PC retiré ou plus appairé, session sans date : rien à reprendre', () =>
 
 test('Interface : l’entrée hors bibliothèque reste invisible ailleurs que sur la tuile', () => {
   const core = fs.readFileSync(path.join(__dirname, '..', 'ui', 'js', 'core.js'), 'utf8');
-  assert.match(core, /visible\(\) \{[^}]*!g\.resumeOnly/);
-  assert.match(core, /resumable\(\) \{(?![^}]*resumeOnly)/);
+  const visibleBody = core.slice(core.indexOf('visible() {'), core.indexOf('resumable() {'));
+  const resumableBody = core.slice(core.indexOf('resumable() {'), core.indexOf('launcher(id) {'));
+  assert.match(visibleBody, /!g\.resumeOnly/);
+  assert.doesNotMatch(resumableBody, /resumeOnly/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'ui', 'js', 'pages', 'home.js'), 'utf8'), /resumeEntry\(lib\.resumable\(\), running\)/);
 });
 

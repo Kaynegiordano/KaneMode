@@ -2,13 +2,24 @@
 // grandes illustrations des jeux défilent lentement en fondu, avec leur logo et l'heure. Le premier
 // bouton ferme l'écran de veille sans rien déclencher d'autre. Délai : Paramètres → Veille.
 import { locale } from './i18n.js';
-import { $, el, esc, lib, settings } from './core.js';
+import { $, el, esc, lib, settings, isUiPaused } from './core.js';
 import { inputLock } from './nav.js';
 
 const SLIDE_MS = 9000;
 const DVD_COLORS = ['#1a9fff', '#6a5cff', '#22c55e', '#f59e0b', '#ec4899', '#38bdf8'];
 let layer = null, timer = 0, clockTimer = 0, dvdRaf = 0, queue = [], shown = false, front = 0;
-let dvd = { x: 80, y: 80, vx: 2.2, vy: 1.7, color: 0 };
+// Vitesse exprimée en px/s (identique à 60 Hz et 120 Hz sur ROG Ally X) + dimensions mises en cache
+let dvd = { x: 80, y: 80, vx: 132, vy: 102, color: 0, w: 200, h: 72, maxX: 800, maxY: 500, lastT: 0 };
+let dvdBox = null;
+
+function measureDvd() {
+  if (!dvdBox) return;
+  dvd.w = dvdBox.offsetWidth || 200;
+  dvd.h = dvdBox.offsetHeight || 72;
+  dvd.maxX = Math.max(0, window.innerWidth - dvd.w);
+  dvd.maxY = Math.max(0, window.innerHeight - dvd.h);
+}
+window.addEventListener('resize', () => { if (shown && layer && layer.classList.contains('dvd-mode')) measureDvd(); });
 
 /** Jeux avec une grande illustration : les derniers joués d'abord, puis le reste au hasard. */
 function pickGames() {
@@ -35,22 +46,21 @@ function tick() {
   $('.ss-clock small', layer).textContent = now.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
-function stepDvd() {
-  if (!shown || !layer.classList.contains('dvd-mode')) return;
-  const box = $('.ss-dvd', layer);
-  const w = box.offsetWidth || 200, h = box.offsetHeight || 72;
-  const maxX = Math.max(0, window.innerWidth - w), maxY = Math.max(0, window.innerHeight - h);
-  dvd.x += dvd.vx; dvd.y += dvd.vy;
+function stepDvd(now) {
+  if (!shown || !layer.classList.contains('dvd-mode') || isUiPaused()) { dvdRaf = 0; return; }
+  const dt = dvd.lastT ? Math.min(0.05, Math.max(0, (now - dvd.lastT) / 1000)) : 1 / 60;
+  dvd.lastT = now;
+  dvd.x += dvd.vx * dt; dvd.y += dvd.vy * dt;
   let hit = false;
   if (dvd.x <= 0) { dvd.x = 0; dvd.vx = Math.abs(dvd.vx); hit = true; }
-  else if (dvd.x >= maxX) { dvd.x = maxX; dvd.vx = -Math.abs(dvd.vx); hit = true; }
+  else if (dvd.x >= dvd.maxX) { dvd.x = dvd.maxX; dvd.vx = -Math.abs(dvd.vx); hit = true; }
   if (dvd.y <= 0) { dvd.y = 0; dvd.vy = Math.abs(dvd.vy); hit = true; }
-  else if (dvd.y >= maxY) { dvd.y = maxY; dvd.vy = -Math.abs(dvd.vy); hit = true; }
+  else if (dvd.y >= dvd.maxY) { dvd.y = dvd.maxY; dvd.vy = -Math.abs(dvd.vy); hit = true; }
   if (hit) {
     dvd.color = (dvd.color + 1) % DVD_COLORS.length;
-    box.style.setProperty('--dvd-accent', DVD_COLORS[dvd.color]);
+    dvdBox.style.setProperty('--dvd-accent', DVD_COLORS[dvd.color]);
   }
-  box.style.transform = `translate3d(${dvd.x.toFixed(1)}px, ${dvd.y.toFixed(1)}px, 0)`;
+  dvdBox.style.transform = `translate3d(${dvd.x.toFixed(1)}px, ${dvd.y.toFixed(1)}px, 0)`;
   dvdRaf = requestAnimationFrame(stepDvd);
 }
 
@@ -92,8 +102,10 @@ export function showScreensaver() {
   tick();
   clockTimer = setInterval(tick, 10000);
   if (isDvd) {
-    dvd = { x: Math.max(24, window.innerWidth * 0.25), y: Math.max(24, window.innerHeight * 0.28), vx: 2.2, vy: 1.7, color: 0 };
-    $('.ss-dvd', layer).style.setProperty('--dvd-accent', DVD_COLORS[0]);
+    dvdBox = $('.ss-dvd', layer);
+    dvd = { x: Math.max(24, window.innerWidth * 0.25), y: Math.max(24, window.innerHeight * 0.28), vx: 132, vy: 102, color: 0, w: 200, h: 72, maxX: 800, maxY: 500, lastT: 0 };
+    dvdBox.style.setProperty('--dvd-accent', DVD_COLORS[0]);
+    measureDvd();
     dvdRaf = requestAnimationFrame(stepDvd);
   } else {
     queue = pickGames();

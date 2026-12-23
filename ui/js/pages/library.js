@@ -21,7 +21,9 @@ let letterEl, letterTimer;
 function showLetter(ch, ratio) {
   if (!letterEl) { letterEl = el('div', 'letter-hint'); document.body.append(letterEl); }
   if (letterEl.textContent !== ch) letterEl.textContent = ch;
-  letterEl.style.top = `${16 + Math.min(1, Math.max(0, ratio)) * 64}%`;
+  // Positionnement GPU-composité via translate3d(--ly) au lieu de top (zéro reflow)
+  const pct = 16 + Math.min(1, Math.max(0, ratio)) * 64;
+  letterEl.style.setProperty('--ly', `calc(${pct.toFixed(2)}vh - 56px)`);
   letterEl.classList.add('show');
   clearTimeout(letterTimer);
   letterTimer = setTimeout(() => letterEl.classList.remove('show'), 1100);
@@ -30,6 +32,7 @@ function hideLetter() {
   clearTimeout(letterTimer);
   if (letterEl) letterEl.classList.remove('show');
 }
+const countWhere = (list, fn) => { let n = 0; for (const x of list) if (fn(x)) n++; return n; };
 
 const SORTS = [
   { id: 'name', label: t('Nom'), fn: (a, b) => clean(a.name).localeCompare(clean(b.name), 'fr') },
@@ -74,7 +77,9 @@ definePage('library', {
     store.set('libtab', this.tab);
     const root = this.el;
     root.innerHTML = '';
-    this.lastTop = undefined;
+    this.lastRow = undefined;
+    this.alphaPills = new Map();
+    this.activePill = null;
 
     const bar = el('div', 'toolbar library-toolbar');
     bar.append(shoulder('lb'));
@@ -84,7 +89,7 @@ definePage('library', {
     for (const entry of list) {
       const pool = entry.all ? lib.games : visible;
       const b = el('div', 'tab' + (entry.id === cur.id ? ' active' : ''),
-        `${entry.color ? `<span class="dot" style="--src:${entry.color}"></span>` : ''}${entry.collection ? icon('i-collection') : ''}${esc(entry.label)}<span class="count">${pool.filter(entry.filter).length}</span>`);
+        `${entry.color ? `<span class="dot" style="--src:${entry.color}"></span>` : ''}${entry.collection ? icon('i-collection') : ''}${esc(entry.label)}<span class="count">${countWhere(pool, entry.filter)}</span>`);
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(entry.id === cur.id));
       strip.append(nav(b, () => this.setTab(entry.id, true), 'tab:' + entry.id));
@@ -103,9 +108,6 @@ definePage('library', {
     controls.append(nav(add, () => go('add'), 'add'));
     bar.append(controls);
     root.append(bar);
-    // Même avec beaucoup de collections, les catégories restent sur une ligne et l'onglet actif est visible.
-    const active = strip.querySelector('.active');
-    if (active) strip.scrollLeft = Math.max(0, active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2);
 
     let items = (cur.all ? lib.games : visible).filter(cur.filter);
     // Émulation : filtre secondaire par console
@@ -114,7 +116,7 @@ definePage('library', {
       if (!systems.some(([id]) => id === this.sys)) this.sys = 'all';
       const sub = el('div', 'subtabs');
       for (const [id, name] of [['all', t('Toutes les consoles')], ...systems]) {
-        const n = id === 'all' ? items.length : items.filter(g => g.system === id).length;
+        const n = id === 'all' ? items.length : countWhere(items, g => g.system === id);
         const entry = el('div', 'tab' + (this.sys === id ? ' active' : ''), `${esc(name)}<span class="count">${n}</span>`);
         sub.append(nav(entry, () => { this.sys = id; this.render(); focusIn(this.el, 'sys:' + id); }, 'sys:' + id));
       }
@@ -135,6 +137,8 @@ definePage('library', {
         for (const [ch, info] of firstByLetter) {
           const pill = el('div', 'alpha-pill' + (first ? ' active' : ''), esc(ch));
           pill.dataset.letter = ch;
+          this.alphaPills.set(ch, pill);
+          if (first) this.activePill = pill;
           alpha.append(nav(pill, () => {
             focusIn(this.el, info.game.id);
             showLetter(ch, items.length > 1 ? info.idx / (items.length - 1) : 0);
@@ -146,10 +150,12 @@ definePage('library', {
     }
     const grid = el('div', 'grid');
     let prevLetter = '';
-    items.forEach(g => {
+    items.forEach((g, idx) => {
       const card = gameCard(g, 'capsule', openGame);
+      card.dataset.idx = String(idx);
       if (byName) {
         const ch = initial(g);
+        card.dataset.letter = ch;
         if (ch !== prevLetter) {
           prevLetter = ch;
           card.append(el('span', 'letter-mark', esc(ch)));
@@ -160,6 +166,9 @@ definePage('library', {
       grid.append(card);
     });
     root.append(grid);
+    // Centrage de l'onglet actif après montage complet (évite un reflow forcé en milieu de rendu)
+    const active = strip.querySelector('.active');
+    if (active) strip.scrollLeft = Math.max(0, active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2);
     if (!items.length) {
       root.append(el('div', 'empty',
         cur.id === 'favs' ? t('Aucun favori pour l’instant. Sur la fiche d’un jeu, appuyez sur {glyph} pour l’ajouter.', { glyph: glyph('x') })
@@ -182,23 +191,31 @@ definePage('library', {
     setBackground(heroUrl(g));
     const grid = target.closest('.grid');
     if (settings.sort === 'name' && grid && grid.children.length >= MANY) {
-      const ch = initial(g);
-      this.el.querySelectorAll('.alpha-pill').forEach(p => p.classList.toggle('active', p.dataset.letter === ch));
-      const top = target.offsetTop;
-      if (this.lastTop === undefined || top !== this.lastTop) {
-        const denom = Math.max(1, grid.children.length - 1);
-        showLetter(ch, [...grid.children].indexOf(target) / denom);
+      const ch = target.dataset.letter || initial(g);
+      const nextPill = this.alphaPills && this.alphaPills.get(ch);
+      if (nextPill && nextPill !== this.activePill) {
+        if (this.activePill) this.activePill.classList.remove('active');
+        nextPill.classList.add('active');
+        this.activePill = nextPill;
       }
-      this.lastTop = top;
+      const idx = target.dataset.idx != null ? +target.dataset.idx : Array.prototype.indexOf.call(grid.children, target);
+      const cols = grid._cols || (grid._cols = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length || 1);
+      const row = Math.floor(idx / cols);
+      if (this.lastRow === undefined || row !== this.lastRow) {
+        const denom = Math.max(1, grid.children.length - 1);
+        showLetter(ch, idx / denom);
+      }
+      this.lastRow = row;
     }
   },
   leave() { hideLetter(); },
   /** Gâchettes (tri par nom) : début de la lettre suivante, ou de la lettre en cours puis de la précédente. */
   jumpLetter(dir) {
     if (settings.sort !== 'name') return false;
-    const cards = [...this.el.querySelectorAll('.grid [data-id]')];
+    const grid = this.el.querySelector('.grid');
+    const cards = grid ? [...grid.children] : [];
     if (cards.length < MANY) return false;
-    const letters = cards.map(c => { const g = lib.byId(c.dataset.id); return g ? initial(g) : '#'; });
+    const letters = cards.map(c => c.dataset.letter || '#');
     let i = Math.max(0, cards.findIndex(c => c.classList.contains('focused')));
     const start = j => { while (j > 0 && letters[j - 1] === letters[j]) j--; return j; };
     if (dir > 0) {
@@ -212,7 +229,8 @@ definePage('library', {
     }
     sfx('move');
     focusIn(this.el, cards[i].dataset.key);
-    this.lastTop = cards[i].offsetTop;
+    const cols = grid._cols || 1;
+    this.lastRow = Math.floor(i / cols);
     showLetter(letters[i], i / (cards.length - 1));
     return true;
   },

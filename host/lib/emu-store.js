@@ -234,7 +234,7 @@ function create({ home, isAlly = async () => false, onInstalled = async () => {}
       } finally {
         fs.rm(tmp, { recursive: true, force: true }, () => {});
         delete job.promise;
-        setTimeout(() => { if (jobs.get(id) === job && !job.promise) jobs.delete(id); }, 60e3);
+        setTimeout(() => { if (jobs.get(id) === job && !job.promise) jobs.delete(id); }, 60e3).unref();
       }
     })();
     return job.promise;
@@ -289,7 +289,7 @@ function create({ home, isAlly = async () => false, onInstalled = async () => {}
       } finally {
         fs.rm(tmp, { recursive: true, force: true }, () => {});
         delete job.promise;
-        setTimeout(() => { if (jobs.get(id) === job && !job.promise) jobs.delete(id); }, 60e3);
+        setTimeout(() => { if (jobs.get(id) === job && !job.promise) jobs.delete(id); }, 60e3).unref();
       }
     })();
     return job.promise;
@@ -318,7 +318,7 @@ function create({ home, isAlly = async () => false, onInstalled = async () => {}
       finally {
         fs.rm(tmp, { recursive: true, force: true }, () => {});
         delete job.promise;
-        setTimeout(() => { if (jobs.get(key) === job) jobs.delete(key); }, 60e3);
+        setTimeout(() => { if (jobs.get(key) === job) jobs.delete(key); }, 60e3).unref();
       }
     })();
     return job.promise;

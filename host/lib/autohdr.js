@@ -129,13 +129,16 @@ function create({ read, write, hdr, setHdr, paths, games, isEmulation = emulatio
     },
     /** Programmes ouverts : jeux lancés ailleurs, lecteurs vidéo, OBS. */
     poll: async () => {
-      const p = prefs(read());
+      // Lecture unique de la configuration pour tout le cycle (évite N lectures disque par jeu)
+      const cfg = read() || {};
+      const p = prefs(cfg);
+      const gameHdr = cfg.gameHdr || {};
       const list = (await paths()).map(x => String(x).toLowerCase());
       const names = new Set(list.map(base));
       // Jeux de la bibliothèque ouverts hors de KaneMode
       const seen = new Set();
       for (const g of await games()) {
-        const mode = gameMode(g.id);
+        const mode = gameHdr[g.id] || null;
         if (mode === 'off' || (mode !== 'on' && (!p.outside || (p.noEmulation && g.emulation)))) continue;
         const d = norm(g.dir);
         if (d && list.some(x => x.startsWith(d + '\\'))) { seen.add('outside:' + g.id); reasons.set('outside:' + g.id, g.name); }

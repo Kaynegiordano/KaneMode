@@ -5,7 +5,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const SCRIPT = path.join(__dirname, '..', 'syscontrol.ps1');
-const ALLOWED = ['state', 'live', 'policy', 'resolution', 'volume', 'mute', 'brightness', 'powermode', 'refresh', 'hdr', 'hdrstate', 'net', 'procs', 'procpaths', 'steamapp', 'radio', 'vendor', 'tdp', 'cpumax', 'boost', 'epp', 'ramclean', 'gameboost', 'chargelimit'];
+const ALLOWED = ['state', 'launchstate', 'live', 'policy', 'resolution', 'volume', 'mute', 'brightness', 'powermode', 'refresh', 'hdr', 'hdrstate', 'net', 'procs', 'procpaths', 'steamapp', 'radio', 'vendor', 'tdp', 'cpumax', 'boost', 'epp', 'ramclean', 'gameboost', 'chargelimit'];
 
 /** Constructeur dont on sait piloter les profils : d'après la console reconnue. */
 const vendorOf = handheld => (!handheld ? '' : /^rog-/.test(handheld.id) ? 'asus' : /^legion-/.test(handheld.id) ? 'lenovo' : '');
@@ -78,7 +78,10 @@ function create(getVendor) {
       if (value === undefined || value === null || value === '') return;
       try { await call(cmd, { value }); done.push(cmd); } catch (e) { errors.push(`${cmd} : ${e.message}`); }
     };
-    await step('powermode', profile.powerMode);
+    // Sous Windows 11 Modern Standby, l'overlay « performance » écrase le PERFEPP du plan :
+    // si un EPP personnalisé est demandé, on laisse l'overlay sur « balanced » (Guid.Empty).
+    const pm = profile.epp != null && profile.powerMode === 'performance' ? 'balanced' : profile.powerMode;
+    await step('powermode', pm);
     await step('vendor', profile.vendor);
     await step('tdp', profile.tdp);
     await step('cpumax', profile.cpuMax);

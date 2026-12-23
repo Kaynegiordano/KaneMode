@@ -98,33 +98,87 @@ internal sealed class PadProfile
         };
     }
 
-    /// <summary>Applique le profil de remapping (préréglage + surcharges personnalisées + sticks) sans effet de bord.</summary>
+    private sealed class CompiledRemap
+    {
+        public readonly (ushort SrcBit, ushort DstBit, byte DstTrigger)[] Buttons;
+        public readonly ushort LtDstBit;
+        public readonly byte LtDstTrigger;
+        public readonly ushort RtDstBit;
+        public readonly byte RtDstTrigger;
+        public readonly bool SwapSticks;
+        public readonly bool InvertRightY;
+
+        public CompiledRemap(PadProfile profile)
+        {
+            var list = new List<(ushort, ushort, byte)>(DigitalInputs.Length);
+            foreach (var (name, bit) in DigitalInputs)
+            {
+                var (db, dt) = ParseTarget(ResolveTarget(name, profile));
+                if (db != 0 || dt != 0) list.Add((bit, db, dt));
+            }
+            Buttons = list.ToArray();
+            (LtDstBit, LtDstTrigger) = ParseTarget(ResolveTarget("LT", profile));
+            (RtDstBit, RtDstTrigger) = ParseTarget(ResolveTarget("RT", profile));
+            SwapSticks = profile.SwapSticks || profile.Preset == "southpaw";
+            InvertRightY = profile.InvertRightY;
+        }
+
+        private static (ushort Bit, byte Trigger) ParseTarget(string dst) => dst switch
+        {
+            "LT" => (0, 1),
+            "RT" => (0, 2),
+            _ => (BitOf(dst), 0),
+        };
+    }
+
+    private volatile CompiledRemap? _compiled;
+
+    /// <summary>Applique le profil de remapping précompilé (zéro recherche dictionnaire dans la boucle rapide).</summary>
     public static RemapState ApplyRemap(RemapState raw, PadProfile? profile)
     {
         if (profile == null || !profile.HasRemap) return raw;
+        var map = profile._compiled;
+        if (map == null)
+        {
+            map = new CompiledRemap(profile);
+            profile._compiled = map;
+        }
+
         ushort outBtns = (ushort)(raw.Buttons & GUIDE); // Guide jamais remappé
         byte outLt = 0, outRt = 0;
 
-        void Emit(string dst, byte analog)
+        ushort inBtns = raw.Buttons;
+        if (inBtns != 0)
         {
-            if (dst == "LT") { if (analog > outLt) outLt = analog; return; }
-            if (dst == "RT") { if (analog > outRt) outRt = analog; return; }
-            if (analog >= 32) outBtns |= BitOf(dst);
+            var table = map.Buttons;
+            for (int i = 0; i < table.Length; i++)
+            {
+                var entry = table[i];
+                if ((inBtns & entry.SrcBit) == 0) continue;
+                if (entry.DstTrigger == 1) outLt = 255;
+                else if (entry.DstTrigger == 2) outRt = 255;
+                else outBtns |= entry.DstBit;
+            }
         }
 
-        foreach (var (name, bit) in DigitalInputs)
-            if ((raw.Buttons & bit) != 0)
-                Emit(ResolveTarget(name, profile), 255);
+        if (raw.LT > 0)
+        {
+            if (map.LtDstTrigger == 1) { if (raw.LT > outLt) outLt = raw.LT; }
+            else if (map.LtDstTrigger == 2) { if (raw.LT > outRt) outRt = raw.LT; }
+            else if (raw.LT >= 32) outBtns |= map.LtDstBit;
+        }
+        if (raw.RT > 0)
+        {
+            if (map.RtDstTrigger == 1) { if (raw.RT > outLt) outLt = raw.RT; }
+            else if (map.RtDstTrigger == 2) { if (raw.RT > outRt) outRt = raw.RT; }
+            else if (raw.RT >= 32) outBtns |= map.RtDstBit;
+        }
 
-        if (raw.LT > 0) Emit(ResolveTarget("LT", profile), raw.LT);
-        if (raw.RT > 0) Emit(ResolveTarget("RT", profile), raw.RT);
-
-        bool swapSticks = profile.SwapSticks || profile.Preset == "southpaw";
-        short lx = swapSticks ? raw.RX : raw.LX;
-        short ly = swapSticks ? raw.RY : raw.LY;
-        short rx = swapSticks ? raw.LX : raw.RX;
-        short ry = swapSticks ? raw.LY : raw.RY;
-        if (profile.InvertRightY) ry = ry == short.MinValue ? short.MaxValue : (short)-ry;
+        short lx = map.SwapSticks ? raw.RX : raw.LX;
+        short ly = map.SwapSticks ? raw.RY : raw.LY;
+        short rx = map.SwapSticks ? raw.LX : raw.RX;
+        short ry = map.SwapSticks ? raw.LY : raw.RY;
+        if (map.InvertRightY) ry = ry == short.MinValue ? short.MaxValue : (short)-ry;
 
         return new RemapState(outBtns, outLt, outRt, lx, ly, rx, ry);
     }

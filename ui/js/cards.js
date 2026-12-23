@@ -16,14 +16,22 @@ function loadArt(img, priority = 'auto') {
   delete img.dataset.artSrc;
   if (img.complete && img.naturalWidth) img.classList.add('ready', 'instant');
 }
-// Les pages sont reconstruites à certains changements : ne pas garder leurs anciennes images.
-new MutationObserver(records => {
-  for (const record of records) for (const node of record.removedNodes) {
-    if (node.nodeType !== 1 || node.isConnected) continue;
-    const removed = node.matches('img[data-art-src]') ? [node] : node.querySelectorAll('img[data-art-src]');
-    for (const img of removed) { images.unobserve(img); pendingImages.delete(img); }
+// Nettoyage explicite des images détachées (sans MutationObserver global sur tout document.body)
+export function prunePendingArt(root = null) {
+  if (root) {
+    for (const img of root.querySelectorAll('img[data-art-src]')) {
+      images.unobserve(img);
+      pendingImages.delete(img);
+    }
+    return;
   }
-}).observe(document.body, { childList: true, subtree: true });
+  for (const img of pendingImages) {
+    if (!img.isConnected) {
+      images.unobserve(img);
+      pendingImages.delete(img);
+    }
+  }
+}
 export function prioritizeArt(target) {
   const img = target.querySelector(':scope > img');
   if (img) { img.fetchPriority = 'high'; loadArt(img, 'high'); }
@@ -33,18 +41,22 @@ const hash = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>>
 const initials = name => String(name).replace(/[™®©]/g, '').split(/[\s:–-]+/).filter(w => /^[\p{L}\p{N}]/u.test(w))
   .slice(0, 2).map(w => w[0]).join('').toUpperCase();
 
-// Couleur dominante d'une icône, pour teinter les jaquettes générées.
+// Couleur dominante d'une icône, pour teinter les jaquettes générées (un seul canvas 24×24 partagé).
 const tints = new Map();
+let tintCanvas = null, tintCtx = null;
 function tintFrom(url, target) {
   if (tints.has(url)) return apply(target, tints.get(url));
   const img = new Image();
   img.onload = () => {
     try {
-      const c = document.createElement('canvas');
-      c.width = c.height = 24;
-      const x = c.getContext('2d', { willReadFrequently: true });
-      x.drawImage(img, 0, 0, 24, 24);
-      const d = x.getImageData(0, 0, 24, 24).data;
+      if (!tintCanvas) {
+        tintCanvas = document.createElement('canvas');
+        tintCanvas.width = tintCanvas.height = 24;
+        tintCtx = tintCanvas.getContext('2d', { willReadFrequently: true });
+      }
+      tintCtx.clearRect(0, 0, 24, 24);
+      tintCtx.drawImage(img, 0, 0, 24, 24);
+      const d = tintCtx.getImageData(0, 0, 24, 24).data;
       let r = 0, g = 0, b = 0, n = 0;
       for (let i = 0; i < d.length; i += 4) {
         const max = Math.max(d[i], d[i + 1], d[i + 2]), min = Math.min(d[i], d[i + 1], d[i + 2]);
@@ -93,8 +105,8 @@ export function art(g, urls, opts) {
   img.onload = () => img.classList.add('ready');
   img.onerror = () => { i++; if (i < list.length) img.src = list[i]; else img.replaceWith(generated(g, opts)); };
   img.dataset.artSrc = list[0];
+  if (pendingImages.size > 240) prunePendingArt();
   pendingImages.add(img); images.observe(img);
-  if (img.complete && img.naturalWidth) img.classList.add('ready', 'instant');
   wrap.append(img);
   return wrap;
 }

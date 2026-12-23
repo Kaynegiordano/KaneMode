@@ -47,14 +47,49 @@ test('OptiScaler par jeu : activation sûre sans écraser dxgi.dll existante et 
     assert.equal(st1.proxy, 'winmm.dll'); // dxgi.dll préservée !
     assert.equal(fs.readFileSync(path.join(binDir, 'dxgi.dll'), 'utf8'), 'EXISTING_DXGI');
     assert.equal(fs.readFileSync(path.join(binDir, 'winmm.dll'), 'utf8'), 'OPTI_BIN');
-    assert.match(fs.readFileSync(path.join(binDir, 'OptiScaler.ini'), 'utf8'), /Dx12Upscaler=fsr31/);
-    assert.match(fs.readFileSync(path.join(binDir, 'OptiScaler.ini'), 'utf8'), /QualityRatioPerformance=3\.0/);
+    const ini = fs.readFileSync(path.join(binDir, 'OptiScaler.ini'), 'utf8');
+    assert.match(ini, /Dx12Upscaler=fsr31/);
+    assert.match(ini, /FGType=optifg/);
+    assert.match(ini, /QualityRatioUltraQuality=1\.3/);
+    assert.match(ini, /QualityRatioQuality=1\.5/);
+    assert.match(ini, /QualityRatioBalanced=1\.7/);
+    assert.match(ini, /QualityRatioPerformance=2\.0/);
+    assert.match(ini, /QualityRatioUltraPerformance=3\.0/);
 
     const st2 = mgr.disableForGame(game);
     assert.equal(st2.enabled, false);
     assert.equal(fs.existsSync(path.join(binDir, 'winmm.dll')), false);
     assert.equal(fs.existsSync(path.join(binDir, 'OptiScaler.ini')), false);
     assert.equal(fs.readFileSync(path.join(binDir, 'dxgi.dll'), 'utf8'), 'EXISTING_DXGI');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('OptiScaler : Frame Gen désactivé par défaut et blocage automatique sur anti-triche noyau', async () => {
+  const defaultIni = upscalers.buildOptiScalerIni({ preset: 'performance', vendor: 'amd' });
+  assert.match(defaultIni, /FGType=nofg/);
+  assert.match(defaultIni, /Enabled=false/);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'km-opti-ac-'));
+  try {
+    const dataDir = path.join(tmp, 'data');
+    const optiDir = path.join(dataDir, 'tools', 'optiscaler');
+    fs.mkdirSync(optiDir, { recursive: true });
+    fs.writeFileSync(path.join(optiDir, 'OptiScaler.dll'), 'OPTI_BIN');
+
+    const gameRoot = path.join(tmp, 'ProtectedGame');
+    fs.mkdirSync(path.join(gameRoot, 'EasyAntiCheat'), { recursive: true });
+    fs.writeFileSync(path.join(gameRoot, 'Game.exe'), 'EXE');
+
+    const mgr = upscalers.create({ dataDir, getVendor: async () => 'amd' });
+    const game = { id: 'g-ac', name: 'ProtectedGame', installDir: gameRoot };
+    assert.equal(mgr.gameStatus(game).antiCheat, true);
+    await assert.rejects(() => mgr.enableForGame(game, { preset: 'balanced' }), err => err.code === 'ANTICHEAT');
+    // Forçage explicite autorisé si demandé
+    const forced = await mgr.enableForGame(game, { preset: 'balanced', fg: false, force: true });
+    assert.equal(forced.enabled, true);
+    assert.equal(forced.fg, false);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

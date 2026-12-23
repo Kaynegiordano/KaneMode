@@ -319,10 +319,36 @@ public static class Native
     /// <summary>Surface de l'écran principal, en pixels.</summary>
     public static long ScreenArea => (long)GetSystemMetrics(0 /* SM_CXSCREEN */) * GetSystemMetrics(1 /* SM_CYSCREEN */);
 
+    // Cache court PID → nom de processus : évite Process.GetProcessById répété à haute fréquence
+    private static readonly Dictionary<uint, (string Name, long At)> NameCache = new();
+    private static readonly object NameLock = new();
+
     public static string ProcessName(uint pid)
     {
-        try { using var p = Process.GetProcessById((int)pid); return p.ProcessName; }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return ""; }
+        if (pid == 0) return "";
+        long now = Environment.TickCount64;
+        lock (NameLock)
+        {
+            if (NameCache.TryGetValue(pid, out var cached) && now - cached.At < 1500)
+                return cached.Name;
+        }
+        string name = "";
+        string? fullPath = ProcessPath(pid);
+        if (!string.IsNullOrEmpty(fullPath))
+        {
+            name = System.IO.Path.GetFileNameWithoutExtension(fullPath);
+        }
+        else
+        {
+            try { using var p = Process.GetProcessById((int)pid); name = p.ProcessName; }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { name = ""; }
+        }
+        lock (NameLock)
+        {
+            if (NameCache.Count > 512) NameCache.Clear();
+            NameCache[pid] = (name, now);
+        }
+        return name;
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -352,8 +378,28 @@ public static class Native
     // Chemin de l'exécutable de chaque processus, lu une seule fois : le suivi d'un jeu passait en revue
     // tous les processus deux fois par demi-seconde en les ouvrant tous (du processeur pris au jeu)
     private static readonly Dictionary<uint, string?> PathCache = new();
+    private static readonly HashSet<uint> AlivePids = new();
+    private static readonly List<uint> DeadPids = new();
     private static readonly object PathLock = new();
     private static uint[] _pids = new uint[1024];
+
+    private static int SnapshotPidsLocked()
+    {
+        while (true)
+        {
+            if (!EnumProcesses(_pids, _pids.Length * 4, out int needed)) return 0;
+            if (needed < _pids.Length * 4) return needed / 4;
+            _pids = new uint[_pids.Length * 2]; // tableau trop petit : on recommence plus grand
+        }
+    }
+
+    private static void PrunePathCacheLocked()
+    {
+        DeadPids.Clear();
+        foreach (uint k in PathCache.Keys)
+            if (!AlivePids.Contains(k)) DeadPids.Add(k);
+        for (int i = 0; i < DeadPids.Count; i++) PathCache.Remove(DeadPids[i]);
+    }
 
     /// <summary>Processus dont l'exécutable est dans ce dossier (ou un sous-dossier). `dir` finit par « \ ».</summary>
     public static List<uint> ProcessesIn(string dir)
@@ -362,24 +408,19 @@ public static class Native
         uint self = (uint)Environment.ProcessId;
         lock (PathLock)
         {
-            int needed;
-            while (true)
-            {
-                if (!EnumProcesses(_pids, _pids.Length * 4, out needed)) return list;
-                if (needed < _pids.Length * 4) break;
-                _pids = new uint[_pids.Length * 2]; // tableau trop petit : on recommence plus grand
-            }
-            var alive = new HashSet<uint>();
-            for (int i = 0; i < needed / 4; i++)
+            int count = SnapshotPidsLocked();
+            if (count == 0) return list;
+            AlivePids.Clear();
+            for (int i = 0; i < count; i++)
             {
                 uint pid = _pids[i];
                 if (pid == self || pid <= 4) continue;
-                alive.Add(pid);
+                AlivePids.Add(pid);
                 if (!PathCache.TryGetValue(pid, out string? path)) PathCache[pid] = path = ProcessPath(pid);
                 if (path != null && path.StartsWith(dir, StringComparison.OrdinalIgnoreCase)) list.Add(pid);
             }
             // Processus terminés oubliés : leur numéro peut resservir à un autre programme
-            foreach (uint dead in PathCache.Keys.Where(k => !alive.Contains(k)).ToList()) PathCache.Remove(dead);
+            PrunePathCacheLocked();
         }
         return list;
     }
@@ -678,9 +719,32 @@ public static class Native
     /// S'assure que le bureau Windows est chargé : en mode Xbox, l'Explorateur (le bureau)
     /// peut ne pas tourner ; le relancer le réaffiche.
     /// </summary>
-    /// <summary>Un programme de ce nom tourne-t-il ? Les objets Process sont rendus (pas de fuite de handles).</summary>
+    /// <summary>Un programme de ce nom tourne-t-il ? Utilise EnumProcesses + PathCache (sans allouer tous les Process).</summary>
     public static bool ProcessRunning(string name)
     {
+        if (string.IsNullOrEmpty(name)) return false;
+        string needle = "\\" + name + ".exe";
+        uint self = (uint)Environment.ProcessId;
+        lock (PathLock)
+        {
+            int count = SnapshotPidsLocked();
+            if (count > 0)
+            {
+                bool found = false;
+                AlivePids.Clear();
+                for (int i = 0; i < count; i++)
+                {
+                    uint pid = _pids[i];
+                    if (pid == self || pid <= 4) continue;
+                    AlivePids.Add(pid);
+                    if (!PathCache.TryGetValue(pid, out string? path)) PathCache[pid] = path = ProcessPath(pid);
+                    if (!found && path != null && path.EndsWith(needle, StringComparison.OrdinalIgnoreCase))
+                        found = true;
+                }
+                PrunePathCacheLocked();
+                return found;
+            }
+        }
         var list = Process.GetProcessesByName(name);
         foreach (var p in list) p.Dispose();
         return list.Length > 0;
@@ -692,6 +756,17 @@ public static class Native
         Log.Write("Bureau absent : démarrage de l'Explorateur");
         Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true });
     }
+
+    // ---------- Événement système de changement de premier plan (SetWinEventHook) ----------
+    public delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc, WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
+    [DllImport("user32.dll")]
+    public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+
+    /// <summary>S'abonne aux changements de fenêtre active (EVENT_SYSTEM_FOREGROUND) sans polling.</summary>
+    public static IntPtr WatchForegroundChanges(WinEventDelegate callback) =>
+        SetWinEventHook(0x0003 /* EVENT_SYSTEM_FOREGROUND */, 0x0003, IntPtr.Zero, callback, 0, 0, 0 /* WINEVENT_OUTOFCONTEXT */);
 
     // ---------- Objet « job » : l'hôte Node s'arrête avec l'app ----------
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]

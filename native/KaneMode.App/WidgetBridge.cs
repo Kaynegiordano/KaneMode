@@ -26,6 +26,8 @@ public static class WidgetBridge
     /// réponse, ou null. Appelé hors du fil de l'interface.
     /// </summary>
     public static Func<string, string?>? NativeMessage;
+    /// <summary>Notifie l'app native dès que le widget Game Bar modifie le niveau de surimpression (POST /api/overlay).</summary>
+    public static Action<int>? OverlayLevelChanged;
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private static string? _host;
@@ -116,7 +118,14 @@ public static class WidgetBridge
                 req.Content = new StringContent(root.TryGetProperty("body", out var b) && b.ValueKind != JsonValueKind.Null ? b.GetRawText() : "{}", Encoding.UTF8, "application/json");
             using var res = await Http.SendAsync(req);
             string text = await res.Content.ReadAsStringAsync();
-            try { JsonDocument.Parse(text).Dispose(); } catch (JsonException) { text = JsonSerializer.Serialize(new { error = text }); }
+            try
+            {
+                using var parsed = JsonDocument.Parse(text);
+                if (method == "POST" && path == "/api/overlay" && res.IsSuccessStatusCode
+                    && parsed.RootElement.TryGetProperty("level", out var lvl) && lvl.TryGetInt32(out int level))
+                    OverlayLevelChanged?.Invoke(level);
+            }
+            catch (JsonException) { text = JsonSerializer.Serialize(new { error = text }); }
             return $"{{\"status\":{(int)res.StatusCode},\"body\":{text}}}";
         }
         catch (Exception ex) when (ex is JsonException or HttpRequestException or TaskCanceledException or KeyNotFoundException or InvalidOperationException)

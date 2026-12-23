@@ -15,12 +15,39 @@ const REPOS = {
 const MANIFEST_NAME = '.kanemode-optiscaler.json';
 const PROXY_CANDIDATES = ['dxgi.dll', 'winmm.dll', 'version.dll', 'dbghelp.dll'];
 const COMPANION_DLLS = /^((amd_fidelityfx|libxess|nvngx_dlss|ffx_fsr|sl\.)[^/\\]*\.dll)$/i;
-const PRESET_RATIOS = {
+const QUALITY_RATIOS = {
+  ultraQuality: '1.3',
   quality: '1.5',
   balanced: '1.7',
   performance: '2.0',
-  ultra: '3.0',
+  ultraPerformance: '3.0',
 };
+const ANTICHEAT_MARKERS = [
+  'AntiCheatExpert',
+  'EasyAntiCheat',
+  'EasyAntiCheat_EOS',
+  'BattlEye',
+  'Vanguard',
+  'vgk.sys',
+  'Ricochet',
+  'GameGuard',
+  'InfinityNikki.exe',
+  path.join('X6Game', 'Binaries', 'Win64', 'AntiCheatExpert'),
+  path.join('Client', 'Binaries', 'Win64', 'AntiCheatExpert'),
+  path.join('Engine', 'Extras', 'AntiCheatExpert'),
+];
+const ANTICHEAT_BLOCK_MSG = 'OptiScaler bloqué : anti-triche noyau détecté dans ce jeu.';
+
+/** Détecte les marqueurs d'anti-triche noyau dans le dossier du jeu (protège contre blocage/crash DLL). */
+function hasKernelAntiCheat(dir, rootDir = null) {
+  const dirs = [...new Set([dir, rootDir].filter(d => typeof d === 'string' && d.length > 3))];
+  for (const base of dirs) {
+    for (const rel of ANTICHEAT_MARKERS) {
+      try { if (fs.existsSync(path.join(base, rel))) return true; } catch { /* ignoré */ }
+    }
+  }
+  return false;
+}
 
 function httpGet(url, { maxRedirects = 6, timeout = 30000 } = {}) {
   return new Promise((resolve, reject) => {
@@ -159,32 +186,35 @@ function resolveGameDir(game) {
   return [game.installDir, game.dir, game.folder].find(d => typeof d === 'string' && fs.existsSync(d)) || null;
 }
 
-/** Génère un OptiScaler.ini calibré pour maximiser les IPS sur AMD (ROG Ally X) et NVIDIA. */
-function buildOptiScalerIni({ preset = 'performance', fg = true, vendor = 'amd' }) {
-  const ratio = PRESET_RATIOS[preset] || PRESET_RATIOS.performance;
+/**
+ * Génère un OptiScaler.ini calibré pour AMD (ROG Ally X) et NVIDIA.
+ * Préserve des ratios distincts pour chaque palier de qualité et n'active OptiFG que si demandé.
+ */
+function buildOptiScalerIni({ preset = 'performance', fg = false, vendor = 'amd' } = {}) {
   const upscaler = vendor === 'nvidia' ? 'auto' : 'fsr31';
+  const fgOn = fg === true;
   return [
-    '; Généré par KaneMode — OptiScaler (AMD & NVIDIA)',
+    `; Généré par KaneMode — OptiScaler (AMD & NVIDIA · profil ${preset})`,
     '[Upscalers]',
     `Dx12Upscaler=${upscaler}`,
     'Dx11Upscaler=fsr31',
     'VulkanUpscaler=fsr31',
     '',
     '[FrameGen]',
-    `FGType=${fg ? 'optifg' : 'nofg'}`,
+    `FGType=${fgOn ? 'optifg' : 'nofg'}`,
     '',
     '[OptiFG]',
-    `Enabled=${fg ? 'true' : 'false'}`,
+    `Enabled=${fgOn ? 'true' : 'false'}`,
     'AllowAsync=true',
     'HUDFix=true',
     '',
     '[QualityOverrides]',
     'QualityRatioOverrideEnabled=true',
-    `QualityRatioUltraQuality=${ratio}`,
-    `QualityRatioQuality=${ratio}`,
-    `QualityRatioBalanced=${ratio}`,
-    `QualityRatioPerformance=${ratio}`,
-    `QualityRatioUltraPerformance=${ratio}`,
+    `QualityRatioUltraQuality=${QUALITY_RATIOS.ultraQuality}`,
+    `QualityRatioQuality=${QUALITY_RATIOS.quality}`,
+    `QualityRatioBalanced=${QUALITY_RATIOS.balanced}`,
+    `QualityRatioPerformance=${QUALITY_RATIOS.performance}`,
+    `QualityRatioUltraPerformance=${QUALITY_RATIOS.ultraPerformance}`,
     '',
     '[Sharpness]',
     'OverrideSharpness=true',
@@ -209,31 +239,50 @@ function pickReleaseAsset(tool, assets) {
   return null;
 }
 
-function create({ dataDir, getVendor = async () => 'amd' }) {
+function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) {
   const toolsRoot = path.join(dataDir, 'tools');
   const dirOf = tool => path.join(toolsRoot, tool);
   const metaPath = tool => path.join(dirOf(tool), 'kanemode-tool.json');
   const readMeta = tool => { try { return JSON.parse(fs.readFileSync(metaPath(tool), 'utf8')); } catch { return null; } };
   const installing = new Map();
+  let cachedOptiDll = undefined, cachedMagpieExe = undefined, statusCache = null;
+
+  function invalidateCache() {
+    cachedOptiDll = undefined;
+    cachedMagpieExe = undefined;
+    statusCache = null;
+  }
 
   function findOptiDll() {
-    return findFileRecursive(dirOf('optiscaler'), name => /^optiscaler\.dll$/i.test(name) || /^nvngx\.dll$/i.test(name), 3);
+    if (cachedOptiDll !== undefined) return cachedOptiDll;
+    cachedOptiDll = findFileRecursive(dirOf('optiscaler'), name => /^optiscaler\.dll$/i.test(name) || /^nvngx\.dll$/i.test(name), 3);
+    return cachedOptiDll;
   }
   function findMagpieExe() {
+    if (cachedMagpieExe !== undefined) return cachedMagpieExe;
     const local = findFileRecursive(dirOf('magpie'), name => /^magpie\.exe$/i.test(name), 2);
-    if (local) return local;
+    if (local) { cachedMagpieExe = local; return cachedMagpieExe; }
     const base = process.env.LOCALAPPDATA || '';
-    return [
+    cachedMagpieExe = [
       path.join(base, 'Magpie', 'Magpie.exe'),
       'C:\\Program Files\\Magpie\\Magpie.exe',
     ].find(p => fs.existsSync(p)) || null;
+    return cachedMagpieExe;
   }
-  async function status() {
+  function checkAntiCheat(game, dir) {
+    if (isAntiCheat && isAntiCheat(game)) return true;
+    const root = game && (game.installDir || game.dir || game.folder) || null;
+    return hasKernelAntiCheat(dir, root);
+  }
+  async function status(force = false) {
+    // Cache court (15 s) pour éviter de lancer tasklist.exe et des parcours disque à chaque /api/widget
+    if (!force && !installing.size && statusCache && Date.now() - statusCache.t < 15000) return statusCache.v;
     const vendor = await getVendor().catch(() => 'amd');
-    const magpieRunning = findMagpieExe() ? await isProcessRunning('Magpie.exe') : false;
+    const magExe = findMagpieExe();
+    const magpieRunning = magExe ? await isProcessRunning('Magpie.exe') : false;
     const optiMeta = readMeta('optiscaler');
     const magMeta = readMeta('magpie');
-    return {
+    const v = {
       vendor,
       optiscaler: {
         installed: !!findOptiDll(),
@@ -242,14 +291,16 @@ function create({ dataDir, getVendor = async () => 'amd' }) {
         repo: REPOS.optiscaler,
       },
       magpie: {
-        installed: !!findMagpieExe(),
+        installed: !!magExe,
         running: magpieRunning,
-        exe: findMagpieExe(),
+        exe: magExe,
         version: magMeta?.version || null,
         installing: installing.has('magpie'),
         repo: REPOS.magpie,
       },
     };
+    statusCache = { t: Date.now(), v };
+    return v;
   }
 
   async function install(tool) {
@@ -288,9 +339,10 @@ function create({ dataDir, getVendor = async () => 'amd' }) {
           installedAt: new Date().toISOString(),
         }, null, 2));
       } finally {
+        invalidateCache();
         fs.rmSync(staging, { recursive: true, force: true });
       }
-      return status();
+      return status(true);
     })().finally(() => installing.delete(tool));
     installing.set(tool, task);
     return task;
@@ -299,7 +351,8 @@ function create({ dataDir, getVendor = async () => 'amd' }) {
   function gameStatus(game) {
     const dir = resolveGameDir(game);
     const optiReady = !!findOptiDll();
-    if (!dir) return { supported: false, optiReady, enabled: false, dir: null };
+    if (!dir) return { supported: false, optiReady, enabled: false, antiCheat: false, dir: null };
+    const antiCheat = checkAntiCheat(game, dir);
     const mfPath = path.join(dir, MANIFEST_NAME);
     let mf = null;
     try { mf = JSON.parse(fs.readFileSync(mfPath, 'utf8')); } catch { /* non activé */ }
@@ -307,17 +360,23 @@ function create({ dataDir, getVendor = async () => 'amd' }) {
       supported: true,
       optiReady,
       enabled: !!(mf && mf.proxy && fs.existsSync(path.join(dir, mf.proxy))),
+      antiCheat,
       preset: mf?.preset || 'performance',
-      fg: mf ? mf.fg !== false : true,
+      fg: mf ? mf.fg === true : false,
       proxy: mf?.proxy || null,
       version: mf?.version || null,
       dir,
     };
   }
 
-  async function enableForGame(game, { preset = 'performance', fg = true } = {}) {
+  async function enableForGame(game, { preset = 'performance', fg = false, force = false } = {}) {
     const dir = resolveGameDir(game);
     if (!dir) throw new Error('Dossier du jeu introuvable (jeu non installé ou jeu streamé).');
+    if (checkAntiCheat(game, dir) && !force) {
+      const err = new Error(ANTICHEAT_BLOCK_MSG);
+      err.code = 'ANTICHEAT';
+      throw err;
+    }
     const srcDll = findOptiDll();
     if (!srcDll) throw new Error('OptiScaler n’est pas encore installé. Installez-le dans Paramètres → Son et image.');
     // Nettoie une ancienne configuration KaneMode avant de réappliquer le préréglage
@@ -351,14 +410,15 @@ function create({ dataDir, getVendor = async () => 'amd' }) {
       fs.copyFileSync(iniPath, iniBackup);
       hadIni = true;
     }
-    fs.writeFileSync(iniPath, buildOptiScalerIni({ preset, fg, vendor }), 'utf8');
+    const fgOn = fg === true;
+    fs.writeFileSync(iniPath, buildOptiScalerIni({ preset, fg: fgOn, vendor }), 'utf8');
     if (!hadIni) created.push('OptiScaler.ini');
 
     const meta = readMeta('optiscaler');
     fs.writeFileSync(path.join(dir, MANIFEST_NAME), JSON.stringify({
       version: meta?.version || 'local',
       preset,
-      fg: !!fg,
+      fg: fgOn,
       vendor,
       proxy,
       created,
@@ -391,6 +451,7 @@ function create({ dataDir, getVendor = async () => 'amd' }) {
       if (!exe) throw new Error('Magpie n’est pas encore installé.');
       const child = spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore' });
       child.unref();
+      statusCache = null;
       return { ok: true, tool: 'magpie', exe };
     }
     throw new Error(`Lancement non pris en charge pour ${tool}`);
@@ -405,5 +466,6 @@ module.exports = {
   pickReleaseAsset,
   resolveGameExe,
   resolveGameDir,
+  hasKernelAntiCheat,
   buildOptiScalerIni,
 };

@@ -156,15 +156,26 @@ function cacheArt(steamRoot, appid) {
 }
 
 // ---------- Jeux non-Steam ajoutés dans Steam ----------
+// Cache par date de modification de shortcuts.vdf : évite une lecture disque synchrone toutes les 5 s
+const shortcutsCache = new Map();
 function shortcuts(userdata) {
   const out = [];
   for (const { uid } of users(userdata)) {
     const cfg = path.join(userdata, uid, 'config');
     const file = path.join(cfg, 'shortcuts.vdf');
-    if (!isFile(file)) continue;
+    let mtime = 0;
+    try { const st = fs.statSync(file); if (!st.isFile()) continue; mtime = st.mtimeMs; } catch { continue; }
+    const grid = path.join(cfg, 'grid');
+    let gridMtime = 0;
+    try { gridMtime = fs.statSync(grid).mtimeMs; } catch { /* pas de dossier grid */ }
+    const cached = shortcutsCache.get(file);
+    if (cached && cached.mtime === mtime && cached.gridMtime === gridMtime) {
+      out.push(...cached.entries);
+      continue;
+    }
     let root;
     try { root = parseBinaryVdf(fs.readFileSync(file)); } catch { continue; }
-    const grid = path.join(cfg, 'grid');
+    const entries = [];
     for (const sc of Object.values(root.shortcuts || root.Shortcuts || {})) {
       const name = sc.AppName || sc.appname;
       const exe = String(sc.Exe || sc.exe || '').replace(/^"|"$/g, '');
@@ -177,13 +188,15 @@ function shortcuts(userdata) {
       const icon = String(sc.icon || '').replace(/^"|"$/g, '');
       const art = gridArt(grid, appid);
       if (!art.icon && isFile(icon) && IMAGE_EXT.includes(path.extname(icon).toLowerCase())) art.icon = icon;
-      out.push({
+      entries.push({
         id: `steamsc:${uid}:${appid}`, source: 'steam', shortcut: true, name, type: 'game',
         installed: isFile(exe), lastPlayed: sc.LastPlayTime || 0, sizeOnDisk: 0,
         installDir: String(sc.StartDir || '').replace(/^"|"$/g, '') || path.dirname(exe),
         launch: { kind: 'uri', target: `steam://rungameid/${gameId}` }, art,
       });
     }
+    shortcutsCache.set(file, { mtime, gridMtime, entries });
+    out.push(...entries);
   }
   return out;
 }

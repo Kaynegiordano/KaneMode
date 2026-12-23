@@ -51,11 +51,15 @@ function runPs(script, args = [], timeout = 30000) {
 }
 
 // L'analyse de l'appareil (PowerShell + WMI) prend 2 s : son dernier résultat est gardé sur disque
-// et servi tout de suite au démarrage, puis rafraîchi en arrière-plan.
-let cache = null, cacheFile = null, pending = null;
+// et servi tout de suite au démarrage, puis rafraîchi en arrière-plan (jamais pendant un jeu).
+let cache = null, cacheFile = null, pending = null, refreshGuard = () => true;
 function setCacheFile(file) {
   cacheFile = file;
   try { cache = { t: 0, v: JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch { cache = null; }
+}
+/** Autorisation de rafraîchissement en arrière-plan (évite de lancer device.ps1 pendant un jeu). */
+function setRefreshGuard(fn) {
+  refreshGuard = typeof fn === 'function' ? fn : () => true;
 }
 function probe() {
   if (!pending) {
@@ -74,8 +78,11 @@ function probe() {
 }
 async function raw(force = false) {
   if (!force && cache && Date.now() - cache.t < 10 * 60e3) return cache.v;
-  // Résultat ancien (disque) : servi tout de suite, rafraîchi en arrière-plan
-  if (!force && cache && cache.v) { probe(); return cache.v; }
+  // Résultat ancien (disque ou expiré) : servi tout de suite ; rafraîchi en arrière-plan seulement hors jeu
+  if (!force && cache && cache.v) {
+    if (refreshGuard()) probe();
+    return cache.v;
+  }
   return (await probe()) || (cache && cache.v) || null;
 }
 
@@ -154,4 +161,4 @@ function drivers(dataDir) {
   };
 }
 
-module.exports = { info, setCacheFile, allowedTargets, drivers, HANDHELDS, SIMULATED };
+module.exports = { info, setCacheFile, setRefreshGuard, allowedTargets, drivers, HANDHELDS, SIMULATED };

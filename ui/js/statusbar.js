@@ -2,7 +2,7 @@
 // Notifications (cloche), Réseau (Wi-Fi ou câble : choix du réseau), Batterie (niveau, mode de
 // performance), Heure (date, heure, météo). À la manette : Haut depuis le haut d'une page.
 import { t, locale } from './i18n.js';
-import { $, $$, el, esc, icon, api, toast, on, getNotifications, clearNotifications, settings, saveSettings, store, padBatteries, padModelName } from './core.js';
+import { $, $$, el, esc, icon, api, toast, on, getNotifications, clearNotifications, settings, saveSettings, store, padBatteries, padModelName, isUiPaused } from './core.js';
 import { nav, openLayer, closeLayer, topLayer, focusIn, setFocus, focused, hooks, go, actions } from './nav.js';
 import { openKeyboard, dialog, switchRow } from './widgets.js';
 
@@ -59,19 +59,22 @@ function paintPadBattery() {
 }
 on('pad-battery', () => { paintPadBattery(); if (view.layer && view.tab === 'battery') render(); });
 async function pollBadge() {
-  if (document.hidden) return;
+  if (isUiPaused()) return;
   try { bat.badge = await api.get('/api/power/badge'); } catch { /* hôte injoignable */ }
   paintBattery();
 }
 if (navigator.getBattery) {
   navigator.getBattery().then(b => {
     bat.b = b;
+    let badgeTimer = 0;
+    const startBadge = () => { if (!badgeTimer && !isUiPaused()) badgeTimer = setInterval(pollBadge, 5000); };
+    const stopBadge = () => { if (badgeTimer) { clearInterval(badgeTimer); badgeTimer = 0; } };
     const upd = () => { paintBattery(); pollBadge(); };
     b.addEventListener('levelchange', paintBattery);
     b.addEventListener('chargingchange', upd);
     upd();
-    setInterval(pollBadge, 5000);
-    document.addEventListener('visibilitychange', pollBadge);
+    startBadge();
+    on('ui-pause', paused => { if (paused) stopBadge(); else { pollBadge(); startBadge(); } });
   }).catch(() => {});
 }
 
@@ -108,8 +111,8 @@ function paintMiniWeather() {
   if (v && v.now) m.textContent = `${wmo(v.now.code, v.now.day).emoji} ${v.now.temp}°`;
 }
 // Premier essai raté (position de Windows lente au démarrage, hors ligne) : nouvel essai 1 min après
-getWeather().catch(() => setTimeout(() => getWeather().catch(() => {}), 60e3));
-setInterval(() => { if (!document.hidden) getWeather().catch(() => {}); }, 20 * 60e3);
+getWeather().catch(() => setTimeout(() => { if (!isUiPaused()) getWeather().catch(() => {}); }, 60e3));
+setInterval(() => { if (!isUiPaused()) getWeather().catch(() => {}); }, 20 * 60e3);
 
 // ---------------------------------------------------------------- panneau
 function buildTabs() {

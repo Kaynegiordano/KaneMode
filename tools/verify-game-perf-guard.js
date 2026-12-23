@@ -86,8 +86,12 @@ test('Anti-doublons pilote : coupe AFMF/Smooth Motion et suspend RSR/NIS pendant
   assert.equal(driverState.afmf.on, false);
   assert.equal(driverState.rsr.on, false);
 
-  // Fermeture du jeu : RSR revient, AFMF global reste coupé
+  // Fermeture du jeu : RSR et AFMF suspendus pendant la partie sont restaurés
   await guard.afterGame('steam:999');
   assert.equal(driverState.rsr.on, true);
-  assert.equal(driverState.afmf.on, false);
+  assert.equal(driverState.afmf.on, true);
+
+  // Mode simple sans cap FPS ni OptiScaler : la résolution dynamique (DRS) en jeu est préservée
+  const basic = perfGuardLib.buildDesiredOverrides({ mode: 'balanced' });
+  assert.equal(basic.desired.bUseDynamicResolution, undefined);
 });

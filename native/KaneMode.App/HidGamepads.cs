@@ -23,7 +23,10 @@ public sealed class HidGamepads : IDisposable
 
     public struct XState { public ushort Buttons; public byte Extra; public short LX, LY, RX, RY; public byte LT, RT; public bool HasBattery; public byte Battery; public bool Charging; public bool HasGyro; public float GyroYaw, GyroPitch; }
     private readonly PadKind[] _kind = new PadKind[Max];
+    private readonly bool[] _builtinSlot = new bool[Max];
     public bool SonyConnected { get { lock (_lock) return Enumerable.Range(0, Max).Any(i => DualShockReports.IsSony(_kind[i]) && Connected[i]); } }
+    /// <summary>Vrai si cet emplacement HID correspond à la manette intégrée de la console (lecture sans allocation).</summary>
+    internal bool IsSlotBuiltin(int slot) => slot >= 0 && slot < Max && Volatile.Read(ref _builtinSlot[slot]);
     /// <summary>Manette non-Xbox lue en HID (PlayStation, Nintendo).</summary>
     public bool NonXboxSlot(int slot) { lock (_lock) return _kind[slot] != PadKind.XInput && Connected[slot]; }
     /// <summary>Manette XInput lue en HID (manette de la console, manette Xbox).</summary>
@@ -51,8 +54,9 @@ public sealed class HidGamepads : IDisposable
     /// xinput1_4.dll : quand une manette Xbox sans fil s'éteint faute de batterie, son nœud HID BLE ou son
     /// dongle USB peut rester ouvert dans ReadFile alors que XInput sait déjà qu'elle est déconnectée.
     /// </summary>
-    internal void SyncExternalXInput(bool anyExternalXInputActive)
+    internal bool SyncExternalXInput(bool anyExternalXInputActive)
     {
+        bool changed = false;
         List<SafeFileHandle>? toCancel = null;
         lock (_lock)
         {
@@ -65,23 +69,27 @@ public sealed class HidGamepads : IDisposable
                     {
                         Connected[d.Slot] = false;
                         States[d.Slot] = default;
+                        changed = true;
                         Log.Write($"Manette HID {d.Slot} : manette XInput externe éteinte ou déconnectée, libération");
                     }
                     if (d.Instance != null && !DeviceTree.IsActiveAndConnected(d.Instance) && _open.TryGetValue(path, out var o))
                     {
                         toCancel ??= new();
                         toCancel.Add(o.Handle);
+                        changed = true;
                     }
                 }
                 else if (!Connected[d.Slot] && (d.Instance == null || DeviceTree.IsActiveAndConnected(d.Instance)))
                 {
                     States[d.Slot] = default;
                     Connected[d.Slot] = true;
+                    changed = true;
                 }
             }
         }
         if (toCancel != null)
             foreach (var h in toCancel) { try { CancelIoEx(h, IntPtr.Zero); h.Dispose(); } catch { } }
+        return changed;
     }
 
     /// <summary>État de la batterie d'une manette HID connectée (PlayStation, Nintendo), si elle le remonte.</summary>
@@ -175,26 +183,28 @@ public sealed class HidGamepads : IDisposable
                     s.Buttons &= 15;
                     for (int k = 0; k < count; k++) s.Buttons |= Button(usages[k]);
                 }
-                uint? Read(ushort link, ushort usage) => HidP_GetUsageValue(0, 1, link, usage, out uint raw, d.Pre, report, d.Length) == HIDP_STATUS_SUCCESS ? raw : null;
-                s = ApplyValues(s, report[0], d.Ranges, Read);
+                s = ApplyValues(s, report[0], d.Ranges, d.Pre, report, d.Length);
             }
             States[d.Slot] = s; Connected[d.Slot] = true;
             _rawReports[d.Slot]++;
             _lastReportAt[d.Slot] = Environment.TickCount64;
-            _last[d.Slot] = report.AsSpan(0, Math.Min(report.Length, 24)).ToArray();
+            int copyLen = Math.Min(report.Length, 24);
+            Buffer.BlockCopy(report, 0, _last[d.Slot], 0, copyLen);
+            _lastLen[d.Slot] = copyLen;
         }
     }
 
-    // Diagnostic : ce que la manette envoie vraiment (nombre de rapports, dernier rapport en hexadécimal)
+    // Diagnostic : ce que la manette envoie vraiment (tampons préalloués : zéro allocation par paquet)
     private readonly long[] _reports = new long[Max];
     private readonly long[] _lastReportAt = new long[Max];
-    private readonly byte[][] _last = new byte[Max][];
+    private readonly byte[][] _last = { new byte[24], new byte[24], new byte[24], new byte[24] };
+    private readonly int[] _lastLen = new int[Max];
     public string Describe(int slot)
     {
         lock (_lock)
         {
             var s = States[slot];
-            string hex = _last[slot] == null ? "aucun" : BitConverter.ToString(_last[slot]);
+            string hex = _lastLen[slot] == 0 ? "aucun" : BitConverter.ToString(_last[slot], 0, _lastLen[slot]);
             return $"rapports={_reports[slot]} raw={_rawReports[slot]} dernier={hex} décodé=LX{s.LX} LY{s.LY} RX{s.RX} RY{s.RY} boutons=0x{s.Buttons:X}";
         }
     }
@@ -210,17 +220,55 @@ public sealed class HidGamepads : IDisposable
         var t = new Thread(() =>
         {
             var handles = new WaitHandle[] { _stop.Token.WaitHandle, _wake };
+            long lastFullScan = 0;
             while (!_stop.IsCancellationRequested)
             {
-                try { Scan(); } catch (Exception ex) { Log.Write("Manettes HID : " + ex.Message); }
-                // Nouvelles manettes, manettes revenues : toutes les 1,5 s tant qu'aucune n'est ouverte,
-                // toutes les 5 s ensuite, et réveil immédiat sur WM_DEVICECHANGE (WakeScan)
-                bool any;
-                lock (_lock) any = _open.Count > 0;
-                WaitHandle.WaitAny(handles, any ? 5000 : 1500);
+                long now = Environment.TickCount64;
+                bool any, sonyBt;
+                lock (_lock)
+                {
+                    any = _open.Count > 0;
+                    sonyBt = _devices.Values.Any(d => d.Bluetooth && DualShockReports.IsSony(d.Kind) && Connected[d.Slot]);
+                }
+                // Scan complet SetupAPI au démarrage, sur WM_DEVICECHANGE (_wake), toutes les 2,5 s sans manette,
+                // ou toutes les 15 s en régime établi. Le timeout Bluetooth Sony (4 s) est vérifié sans SetupAPI.
+                if (lastFullScan == 0 || now - lastFullScan >= (any ? 15000 : 2500))
+                {
+                    try { Scan(); } catch (Exception ex) { Log.Write("Manettes HID : " + ex.Message); }
+                    lastFullScan = Environment.TickCount64;
+                    lock (_lock)
+                    {
+                        any = _open.Count > 0;
+                        sonyBt = _devices.Values.Any(d => d.Bluetooth && DualShockReports.IsSony(d.Kind) && Connected[d.Slot]);
+                    }
+                }
+                else if (sonyBt)
+                {
+                    CheckStaleBluetooth(now);
+                }
+                int waitMs = !any ? 2500 : sonyBt ? 2000 : 15000;
+                int signaled = WaitHandle.WaitAny(handles, waitMs);
+                if (signaled == 1) lastFullScan = 0; // réveil WM_DEVICECHANGE / Reconnect : scan immédiat
             }
         }) { IsBackground = true, Name = "Manettes HID (recherche)" };
         t.Start();
+    }
+
+    private void CheckStaleBluetooth(long now)
+    {
+        lock (_lock)
+        {
+            foreach (var (openPath, entry) in _open)
+            {
+                if (_devices.TryGetValue(openPath, out var dev) && Connected[entry.Slot] &&
+                    ShouldSilenceStaleBluetooth(dev.Kind, dev.Bluetooth, _lastReportAt[entry.Slot], now))
+                {
+                    Connected[entry.Slot] = false;
+                    States[entry.Slot] = default;
+                    Log.Write($"Manette HID {entry.Slot} : plus aucun signal Bluetooth (manette éteinte ou hors de portée)");
+                }
+            }
+        }
     }
 
     /// <summary>Réveille immédiatement la recherche de manettes HID sans fermer celles déjà ouvertes (WM_DEVICECHANGE).</summary>
@@ -329,6 +377,7 @@ public sealed class HidGamepads : IDisposable
             if (slot < 0) { HidD_FreePreparsedData(pre); handle.Dispose(); return; }
             _open[path] = (slot, handle);
             _kind[slot] = kind;
+            Volatile.Write(ref _builtinSlot[slot], isBuiltin);
             _lastReportAt[slot] = 0;
             // La manette intégrée de la console est soudée et n'émet aucun rapport HID au repos :
             // on la marque présente dès son ouverture pour ne jamais l'oublier au démarrage ou après OrdreManettes.
@@ -348,8 +397,6 @@ public sealed class HidGamepads : IDisposable
     {
         var report = new byte[length];
         var usages = new ushort[32];
-        uint? ReadValue(ushort link, ushort usage) => HidP_GetUsageValue(0, 1, link, usage, out uint raw, pre, report, length) == HIDP_STATUS_SUCCESS ? raw : null;
-        Func<ushort, ushort, uint?> readValue = ReadValue;
         try
         {
             using var stream = new FileStream(handle, FileAccess.Read, 0, isAsync: false);
@@ -357,8 +404,15 @@ public sealed class HidGamepads : IDisposable
             {
                 int n = stream.Read(report, 0, length);
                 if (n <= 0) break;
-                lock (_lock) { _reports[slot]++; _lastReportAt[slot] = Environment.TickCount64; _last[slot] = report.AsSpan(0, Math.Min(n, 24)).ToArray(); }
-                if (_reports[slot] <= 2) Log.Write($"Manette HID {slot} : premier rapport reçu ({BitConverter.ToString(report, 0, Math.Min(n, 24))})");
+                int copyLen = Math.Min(n, 24);
+                lock (_lock)
+                {
+                    _reports[slot]++;
+                    _lastReportAt[slot] = Environment.TickCount64;
+                    Buffer.BlockCopy(report, 0, _last[slot], 0, copyLen);
+                    _lastLen[slot] = copyLen;
+                }
+                if (_reports[slot] <= 2) Log.Write($"Manette HID {slot} : premier rapport reçu ({BitConverter.ToString(report, 0, copyLen)})");
                 Snapshot(slot, out var s);
                 if (kind != PadKind.XInput)
                 {
@@ -372,7 +426,7 @@ public sealed class HidGamepads : IDisposable
                         s.Buttons &= 15;
                         for (int k = 0; k < count; k++) s.Buttons |= Button(usages[k]);
                     }
-                    s = ApplyValues(s, report[0], ranges, readValue);
+                    s = ApplyValues(s, report[0], ranges, pre, report, length);
                 }
                 lock (_lock)
                 {
@@ -394,7 +448,7 @@ public sealed class HidGamepads : IDisposable
                 // Les données de description ne sont libérées qu'ici, sous verrou : Raw Input les utilise aussi
                 HidD_FreePreparsedData(pre);
                 try { handle.Dispose(); } catch (IOException) { }
-                if (!_open.Values.Any(x => x.Slot == slot)) { Connected[slot] = false; States[slot] = default; _lastReportAt[slot] = 0; }
+                if (!_open.Values.Any(x => x.Slot == slot)) { Connected[slot] = false; States[slot] = default; _lastReportAt[slot] = 0; _lastLen[slot] = 0; Volatile.Write(ref _builtinSlot[slot], false); }
             }
             if (!_stop.IsCancellationRequested) Log.Write($"Manette HID {slot} fermée");
         }
@@ -403,6 +457,36 @@ public sealed class HidGamepads : IDisposable
     // Boutons HID des manettes XInput : A, B, X, Y, LB, RB, View, Menu, L3, R3, Guide → bits XInput
     private static readonly ushort[] ButtonBits = { 0x1000, 0x2000, 0x4000, 0x8000, 0x100, 0x200, 0x20, 0x10, 0x40, 0x80, 0x400 };
     private static ushort Button(ushort usage) => usage >= 1 && usage <= ButtonBits.Length ? ButtonBits[usage - 1] : (ushort)0;
+
+    /// <summary>Version sans allocation pour les chemins chauds (Feed / ReadLoop) : lit directement via HidP_GetUsageValue.</summary>
+    private static XState ApplyValues(XState state, byte reportId, Dictionary<(byte, ushort), ValueRange> ranges, IntPtr pre, byte[] report, int length)
+    {
+        if (ranges.TryGetValue((reportId, 0x30), out var rLx) && HidP_GetUsageValue(0, 1, rLx.Link, 0x30, out uint vLx, pre, report, length) == HIDP_STATUS_SUCCESS)
+            state.LX = NormalizeAxis(vLx, rLx, false);
+        if (ranges.TryGetValue((reportId, 0x31), out var rLy) && HidP_GetUsageValue(0, 1, rLy.Link, 0x31, out uint vLy, pre, report, length) == HIDP_STATUS_SUCCESS)
+            state.LY = NormalizeAxis(vLy, rLy, true);
+        if (ranges.TryGetValue((reportId, 0x33), out var rRx) && HidP_GetUsageValue(0, 1, rRx.Link, 0x33, out uint vRx, pre, report, length) == HIDP_STATUS_SUCCESS)
+            state.RX = NormalizeAxis(vRx, rRx, false);
+        if (ranges.TryGetValue((reportId, 0x34), out var rRy) && HidP_GetUsageValue(0, 1, rRy.Link, 0x34, out uint vRy, pre, report, length) == HIDP_STATUS_SUCCESS)
+            state.RY = NormalizeAxis(vRy, rRy, true);
+        if (ranges.TryGetValue((reportId, 0x32), out var z) && HidP_GetUsageValue(0, 1, z.Link, 0x32, out uint rawZ, pre, report, length) == HIDP_STATUS_SUCCESS)
+        {
+            short v = NormalizeAxis(rawZ, z, false);
+            state.LT = (byte)(v > 0 ? Math.Min(255, v / 128) : 0);
+            state.RT = (byte)(v < 0 ? Math.Min(255, -v / 128) : 0);
+        }
+        if (ranges.TryGetValue((reportId, 0x39), out var hat))
+        {
+            if (HidP_GetUsageValue(0, 1, hat.Link, 0x39, out uint rawHat, pre, report, length) == HIDP_STATUS_SUCCESS)
+            {
+                long d = rawHat - hat.Min;
+                ushort bits = (ushort)(d < 0 || d > 7 || rawHat > hat.Max ? 0 : d switch { 0 => 1, 1 => 9, 2 => 8, 3 => 10, 4 => 2, 5 => 6, 6 => 4, _ => 5 });
+                state.Buttons = (ushort)((state.Buttons & ~15) | bits);
+            }
+            else state.Buttons &= unchecked((ushort)~15);
+        }
+        return state;
+    }
 
     /// <summary>Axe en valeur XInput (−32767 à 32767, haut positif pour Y).</summary>
     internal static XState ApplyValues(XState state, byte report, Dictionary<(byte, ushort), ValueRange> ranges, Func<ushort, ushort, uint?> read)

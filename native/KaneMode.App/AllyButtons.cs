@@ -32,6 +32,8 @@ public sealed class AllyButtons : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly object _writeLock = new();
     private FileStream? _stream;
+    private volatile string? _cachedControlPath;
+    private volatile bool _fastReopen;
     private long _lastGamepadEnforcedAt = -60000;
 
     public void Start()
@@ -67,9 +69,11 @@ public sealed class AllyButtons : IDisposable
         return IsAllyDevice;
     }
 
-    /// <summary>Après une sortie de veille, la manette interne est réénumérée : on la rouvre.</summary>
+    /// <summary>Après une sortie de veille, la manette interne est réénumérée : on la rouvre rapidement.</summary>
     public void Reopen()
     {
+        _fastReopen = true;
+        _cachedControlPath = null;
         try { _stream?.Dispose(); } catch (IOException) { }
     }
 
@@ -169,7 +173,9 @@ public sealed class AllyButtons : IDisposable
             {
                 Log.Write("Boutons ASUS : lecture interrompue (" + ex.Message + "), reprise");
             }
-            await Delay(1500);
+            int retryMs = _fastReopen ? 150 : 1500;
+            _fastReopen = false;
+            await Delay(retryMs);
         }
     }
 
@@ -230,6 +236,9 @@ public sealed class AllyButtons : IDisposable
         list.Add(Packet(ReportId, 0xD1, 0x0B, 0x01, 0x01));
         // 2. Basculer le mode de contrôle matériel en Mode Manette (0x01 = Gamepad, 0x02 = WASD, 0x03 = Souris/Bureau)
         list.Add(Packet(ReportId, 0xD1, 0x01, 0x01, 0x01));
+        // En rappel léger (fullInit == false : changement de fenêtre, Multitâche, Game Bar), inutile de réécrire
+        // les 8 zones de mapping en mémoire MCU : les 2 paquets de mode suffisent.
+        if (!fullInit) return list.ToArray();
         // 3. Rétablir les liaisons Xbox des zones 1..7 et 9 (la zone 8 M1/M2 est volontairement préservée)
         list.Add(Zone(0x01, Pad(0x09), Media(0x19), Pad(0x0A), Combo(0x8C, 0x88, 0x76))); // D-Pad Haut / Bas (+ M : clavier / gestionnaire)
         list.Add(Zone(0x02, Pad(0x0B), Combo(0x82, 0x23), Pad(0x0C), Combo(0x82, 0x0D))); // D-Pad Gauche / Droite (+ M : bureau / multitâche)
@@ -242,8 +251,13 @@ public sealed class AllyButtons : IDisposable
         return list.ToArray();
     }
 
-    private static int WriteGamepadModeToDevices(bool fullInit)
+    private int WriteGamepadModeToDevices(bool fullInit)
     {
+        // Chemin rapide : réutilise le chemin HID de contrôle mis en cache (évite SetupDiGetClassDevs à chaque rappel)
+        string? cached = _cachedControlPath;
+        if (!string.IsNullOrEmpty(cached) && TryWriteControlDevice(cached, fullInit))
+            return 1;
+
         HidD_GetHidGuid(out Guid hidGuid);
         IntPtr set = SetupDiGetClassDevs(ref hidGuid, IntPtr.Zero, IntPtr.Zero, 0x12 /* DIGCF_PRESENT | DIGCF_DEVICEINTERFACE */);
         if (set == new IntPtr(-1)) return 0;
@@ -255,31 +269,40 @@ public sealed class AllyButtons : IDisposable
             {
                 string? path = InterfacePath(set, ref iface);
                 if (path == null || !IsAlly(path)) continue;
-                using var handle = CreateFile(path, 0xC0000000 /* GENERIC_READ | GENERIC_WRITE */, 3 /* FILE_SHARE_READ | FILE_SHARE_WRITE */,
-                    IntPtr.Zero, 3 /* OPEN_EXISTING */, 0, IntPtr.Zero);
-                if (handle.IsInvalid) continue;
-                if (Caps(handle) is not { } caps || caps.FeatureReportByteLength < 64 || caps.InputReportByteLength <= 1) continue;
-                var probe = new byte[caps.FeatureReportByteLength];
-                probe[0] = ReportId;
-                if (!HidD_GetFeature(handle, probe, probe.Length)) continue;
-
-                bool ok = true;
-                foreach (byte[] pkt in BuildGamepadModePackets(fullInit, caps.FeatureReportByteLength))
+                if (TryWriteControlDevice(path, fullInit))
                 {
-                    if (!HidD_SetFeature(handle, pkt, pkt.Length)) ok = false;
+                    _cachedControlPath = path;
+                    written++;
                 }
-                if (ok) written++;
             }
         }
         finally { SetupDiDestroyDeviceInfoList(set); }
         return written;
     }
 
+    private static bool TryWriteControlDevice(string path, bool fullInit)
+    {
+        using var handle = CreateFile(path, 0xC0000000 /* GENERIC_READ | GENERIC_WRITE */, 3 /* FILE_SHARE_READ | FILE_SHARE_WRITE */,
+            IntPtr.Zero, 3 /* OPEN_EXISTING */, 0, IntPtr.Zero);
+        if (handle.IsInvalid) return false;
+        if (Caps(handle) is not { } caps || caps.FeatureReportByteLength < 64 || caps.InputReportByteLength <= 1) return false;
+        var probe = new byte[caps.FeatureReportByteLength];
+        probe[0] = ReportId;
+        if (!HidD_GetFeature(handle, probe, probe.Length)) return false;
+
+        bool ok = true;
+        foreach (byte[] pkt in BuildGamepadModePackets(fullInit, caps.FeatureReportByteLength))
+        {
+            if (!HidD_SetFeature(handle, pkt, pkt.Length)) ok = false;
+        }
+        return ok;
+    }
+
     /// <summary>
     /// Cherche l'interface HID de la manette ASUS qui accepte le rapport 0x5A (collection
     /// constructeur). `asus` est faux s'il n'y a aucun périphérique ASUS de ce type : pas une ROG Ally.
     /// </summary>
-    private static (SafeFileHandle, int)? Open(out bool asus)
+    private (SafeFileHandle, int)? Open(out bool asus)
     {
         asus = false;
         HidD_GetHidGuid(out Guid hidGuid);
@@ -300,7 +323,11 @@ public sealed class AllyButtons : IDisposable
                 {
                     var feature = new byte[caps.FeatureReportByteLength];
                     feature[0] = ReportId;
-                    if (HidD_GetFeature(handle, feature, feature.Length)) return (handle, caps.InputReportByteLength);
+                    if (HidD_GetFeature(handle, feature, feature.Length))
+                    {
+                        _cachedControlPath = path;
+                        return (handle, caps.InputReportByteLength);
+                    }
                 }
                 handle.Dispose();
             }

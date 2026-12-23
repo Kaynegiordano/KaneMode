@@ -126,9 +126,12 @@ function create({ dataDir, isAmdCpu = async () => false }) {
   const readMeta = () => { try { return JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch { return null; } };
   let installing = null;
   let lastTdp = null, lastTemp = null, lastGpuClock = null;
+  let cachedExe = undefined; // cache en mémoire du binaire (évite un parcours disque à chaque isReady())
 
   function findExe() {
-    return findFileRecursive(toolDir, name => /^ryzenadj\.exe$/i.test(name), 3);
+    if (cachedExe !== undefined) return cachedExe;
+    cachedExe = findFileRecursive(toolDir, name => /^ryzenadj\.exe$/i.test(name), 3);
+    return cachedExe;
   }
 
   function execAdj(args) {
@@ -190,6 +193,7 @@ function create({ dataDir, isAmdCpu = async () => false }) {
           installedAt: new Date().toISOString(),
         }, null, 2));
       } finally {
+        cachedExe = undefined;
         fs.rmSync(staging, { recursive: true, force: true });
       }
       return status();
@@ -199,6 +203,7 @@ function create({ dataDir, isAmdCpu = async () => false }) {
 
   async function uninstall() {
     if (fs.existsSync(toolDir)) fs.rmSync(toolDir, { recursive: true, force: true });
+    cachedExe = null;
     lastTdp = null; lastTemp = null; lastGpuClock = null;
     return status();
   }
@@ -219,8 +224,9 @@ function create({ dataDir, isAmdCpu = async () => false }) {
   }
 
   async function applyPowerBias(bias) {
-    const flag = bias === 'gpu' ? '--power-saving' : bias === 'cpu' ? '--max-performance' : null;
-    if (!flag) return { ok: true, bias: 'balanced' };
+    // Ne pas envoyer --power-saving sur un profil de performance / fps_max (bride les fréquences boost Phoenix/Z1E)
+    const flag = bias === 'eco' ? '--power-saving' : (bias === 'cpu' || bias === 'max') ? '--max-performance' : null;
+    if (!flag) return { ok: true, bias: bias || 'balanced' };
     await execAdj([flag]);
     return { ok: true, bias, via: 'ryzenadj' };
   }

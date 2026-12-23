@@ -144,7 +144,7 @@ function build(ac, kind) {
   }
 }
 
-// Sons calculés une fois pour toutes
+// Sons calculés à la demande uniquement (évite la réverbération 4,6 s au boot quand inutile)
 const rendered = {};
 function renderSound(kind) {
   if (!rendered[kind]) {
@@ -156,8 +156,6 @@ function renderSound(kind) {
   }
   return rendered[kind];
 }
-// Le son de démarrage se calcule dès le chargement, pendant que l'écran est encore noir
-setTimeout(() => renderSound('boot'), 0);
 
 async function ready(volume) {
   const ac = audio();
@@ -345,6 +343,8 @@ function playVideo(box) {
 export function playBoot({ force = false, kind = 'boot', mode = settings.bootMode } = {}) {
   return new Promise(async resolve => {
     if (!force && mode === 'none') return resolve();
+    // Pré-calcul du son de démarrage lancé uniquement lorsque l'intro logo + carillon va jouer
+    if (kind === 'boot' && mode !== 'video' && settings.bootSound === 'chime') renderSound('boot');
     const box = $('#boot');
     box.replaceChildren(Object.assign(document.createElement('div'), { className: 'boot-skip', textContent: t('Appuyez sur un bouton pour passer') }));
     box.hidden = false;

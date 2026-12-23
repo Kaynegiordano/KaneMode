@@ -116,7 +116,7 @@ function create({ cacheDir, maxBytes = 40e9 }) {
           reject(e);
         } finally {
           delete job.promise;
-          setTimeout(() => { if (jobs.get(id) === job) jobs.delete(id); }, 60e3);
+          setTimeout(() => { if (jobs.get(id) === job) jobs.delete(id); }, 60e3).unref();
         }
       });
     });

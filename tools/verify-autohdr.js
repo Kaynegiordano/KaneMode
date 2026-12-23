@@ -258,3 +258,19 @@ test('streaming « Toujours » : HDR pendant toute la session ; « Jamais » : r
   assert.deepStrictEqual(e.log, []);
 });
 
+test('poll() lit la configuration une seule fois même avec beaucoup de jeux', async () => {
+  let reads = 0;
+  const games = Array.from({ length: 25 }, (_, i) => ({ id: `steam:${i}`, name: `Jeu ${i}`, dir: `D:\\Jeux\\Jeu${i}` }));
+  const ctl = autohdr.create({
+    read: () => { reads++; return { autoHdr: { outside: true } }; },
+    write: () => {},
+    hdr: async () => 0,
+    setHdr: async () => {},
+    paths: async () => ['C:\\Windows\\explorer.exe'],
+    games: async () => games,
+  });
+  reads = 0;
+  await ctl.poll();
+  assert.strictEqual(reads, 1, 'une seule lecture de config.json par cycle poll()');
+});
+

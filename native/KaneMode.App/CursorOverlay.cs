@@ -35,7 +35,7 @@ public sealed class CursorOverlay : IDisposable
     private bool _interactive = true, _xbox;
     private int _logged;
     private bool? _needed;
-    private readonly System.Windows.Threading.DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly System.Windows.Threading.DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(10) };
 
     public CursorOverlay() { _timer.Tick += Follow; }
 

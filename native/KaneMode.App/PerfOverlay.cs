@@ -33,6 +33,7 @@ public sealed class PerfOverlay : IDisposable
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(2) };
     private static readonly CultureInfo Fr = CultureInfo.CurrentCulture;
+    private static readonly FontFamily SegoeUi = new("Segoe UI");
     private const int HistorySize = 60;
 
     private readonly Func<string?> _hostUrl;
@@ -42,8 +43,13 @@ public sealed class PerfOverlay : IDisposable
     private bool _graphGpu;
     private Window? _window;
     private StackPanel? _rows;
+    private readonly TextBlock[] _rowBlocks = new TextBlock[4];
+    private StackPanel? _graphPanel;
+    private Polyline? _graphLine;
+    private TextBlock? _graphLegend;
     private IntPtr _hwnd;
-    private bool _shown, _busy, _preview;
+    private IntPtr _lastTopmostFront;
+    private bool _shown, _busy, _preview, _gameRunning, _disabledForCurrentFocus;
     private int _level;
 
     /// <param name="hostUrl">Adresse de l'hôte (null tant qu'il n'est pas prêt).</param>
@@ -53,14 +59,70 @@ public sealed class PerfOverlay : IDisposable
         _hostUrl = hostUrl;
         _gameInFront = gameInFront;
         _timer.Tick += async (_, _) => await Tick();
-        _timer.Start();
+    }
+
+    /// <summary>Démarre ou arrête complètement la minuterie selon qu'un jeu est suivi ou non.</summary>
+    public void SetGameRunning(bool running)
+    {
+        if (running == _gameRunning) return;
+        _gameRunning = running;
+        if (!running)
+        {
+            _disabledForCurrentFocus = false;
+            _timer.Stop();
+            Hide();
+            _fps.Clear();
+            return;
+        }
+        _disabledForCurrentFocus = false;
+        if (!_timer.IsEnabled) _timer.Start();
+    }
+
+    /// <summary>Réactive une sonde ponctuelle au retour vers le jeu (ex. après passage par l'accès rapide KaneMode).</summary>
+    public void ProbeAfterReturn()
+    {
+        if (!_gameRunning) return;
+        _disabledForCurrentFocus = false;
+        if (!_timer.IsEnabled) _timer.Start();
+    }
+
+    /// <summary>Mise à jour immédiate du niveau (depuis le widget Game Bar ou l'interface), sans attendre le prochain tick.</summary>
+    public void SetLevel(int level)
+    {
+        _level = Math.Clamp(level, 0, 4);
+        if (_level == 0)
+        {
+            _disabledForCurrentFocus = true;
+            _timer.Stop();
+            Hide();
+            _fps.Clear();
+            return;
+        }
+        _disabledForCurrentFocus = false;
+        if (_gameRunning)
+        {
+            if (!_timer.IsEnabled) _timer.Start();
+            _ = Tick();
+        }
     }
 
     private async Task Tick()
     {
-        // Rien à demander à l'hôte tant qu'aucun jeu n'est devant : une simple vérification par seconde
         if (_busy) return;
-        if (!_gameInFront() || !Native.InteractiveDesktop()) { Hide(); _fps.Clear(); return; }
+        if (!_gameRunning) { _timer.Stop(); Hide(); _fps.Clear(); return; }
+        if (!_gameInFront() || !Native.InteractiveDesktop())
+        {
+            Hide();
+            _fps.Clear();
+            // Tant que KaneMode est devant (ou verrouillé) et que le niveau vaut 0, inutile de tourner chaque seconde
+            if (_level == 0) _timer.Stop();
+            return;
+        }
+        if (_disabledForCurrentFocus)
+        {
+            _timer.Stop();
+            return;
+        }
         string? url = _hostUrl();
         if (url == null) return;
         _busy = true;
@@ -73,8 +135,16 @@ public sealed class PerfOverlay : IDisposable
             using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
             var root = doc.RootElement;
             _level = root.TryGetProperty("level", out var l) && l.TryGetInt32(out int n) ? Math.Clamp(n, 0, 4) : 0;
-            // Réponse arrivée après la fin du jeu, ou surimpression coupée
-            if (_level == 0 || !_gameInFront()) { Hide(); _fps.Clear(); return; }
+            // Surimpression désactivée (niveau 0) : coupe la minuterie jusqu'au prochain retour d'accès rapide ou changement widget
+            if (_level == 0)
+            {
+                _disabledForCurrentFocus = true;
+                _timer.Stop();
+                Hide();
+                _fps.Clear();
+                return;
+            }
+            if (!_gameInFront()) { Hide(); _fps.Clear(); return; }
             Paint(root);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { Hide(); }
@@ -110,29 +180,48 @@ public sealed class PerfOverlay : IDisposable
         string? drain = discharging && watts is double w ? $"{F1(w)} W" : null;
 
         Ensure();
-        var rows = _rows!;
-        rows.Children.Clear();
+        int usedRows = 0;
+        void AddRow(params (string? Label, string? Value)[] pairs)
+        {
+            if (usedRows >= _rowBlocks.Length) return;
+            UpdateRow(_rowBlocks[usedRows++], pairs);
+        }
+
         switch (_level)
         {
             case 1:
-                if (fpsText != null) rows.Children.Add(Row(("FPS", fpsText)));
-                else rows.Children.Add(Row(("GPU", gpuUse is double g1 ? $"{F0(g1)} %" : "—"), ("CPU", cpuLoad is double c1 ? $"{F0(c1)} %" : null)));
+                if (fpsText != null) AddRow(("FPS", fpsText));
+                else AddRow(("GPU", gpuUse is double g1 ? $"{F0(g1)} %" : "—"), ("CPU", cpuLoad is double c1 ? $"{F0(c1)} %" : null));
                 break;
             case 2:
-                rows.Children.Add(Row(("FPS", fpsText),
+                AddRow(("FPS", fpsText),
                     ("GPU", gpuUse is double g ? $"{F0(g)} %" : null),
                     ("CPU", cpuLoad is double c ? $"{F0(c)} %" : null),
                     (null, drain),
-                    ("BAT", bat)));
+                    ("BAT", bat));
                 break;
             default:
-                if (fpsText != null) rows.Children.Add(Row(("FPS", fpsText)));
-                rows.Children.Add(Row(("GPU", Join(gpuUse is double g3 ? $"{F0(g3)} %" : null, gpuTemp is double t ? $"{F0(t)} °C" : null,
-                    gpuClock is double ck ? $"{F0(ck)} MHz" : null, gpuPower is double gp ? $"{F1(gp)} W" : null))));
-                rows.Children.Add(Row(("CPU", Join(cpuLoad is double c3 ? $"{F0(c3)} %" : null, cpuMhz is double m ? $"{F1(m / 1000)} GHz" : null))));
-                if (bat != null || drain != null) rows.Children.Add(Row(("BAT", Join(bat, drain ?? (discharging ? null : "⚡")))));
-                if (_level == 4) rows.Children.Add(Graph());
+                if (fpsText != null) AddRow(("FPS", fpsText));
+                AddRow(("GPU", Join(gpuUse is double g3 ? $"{F0(g3)} %" : null, gpuTemp is double t ? $"{F0(t)} °C" : null,
+                    gpuClock is double ck ? $"{F0(ck)} MHz" : null, gpuPower is double gp ? $"{F1(gp)} W" : null)));
+                AddRow(("CPU", Join(cpuLoad is double c3 ? $"{F0(c3)} %" : null, cpuMhz is double m ? $"{F1(m / 1000)} GHz" : null)));
+                if (bat != null || drain != null) AddRow(("BAT", Join(bat, drain ?? (discharging ? null : "⚡"))));
                 break;
+        }
+        for (int i = usedRows; i < _rowBlocks.Length; i++)
+            _rowBlocks[i].Visibility = Visibility.Collapsed;
+
+        if (_graphPanel != null)
+        {
+            if (_level == 4)
+            {
+                _graphPanel.Visibility = Visibility.Visible;
+                UpdateGraph();
+            }
+            else
+            {
+                _graphPanel.Visibility = Visibility.Collapsed;
+            }
         }
         Show();
     }
@@ -142,12 +231,23 @@ public sealed class PerfOverlay : IDisposable
     private static readonly Brush ValueBrush = Frozen(Colors.White);
     private static readonly Brush GraphBrush = Frozen(Color.FromRgb(0x5B, 0xE5, 0x8A));
     private static readonly Brush GridBrush = Frozen(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush GraphBgBrush = Frozen(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush PanelBgBrush = Frozen(Color.FromArgb(0xB4, 0x0B, 0x0E, 0x14));
     private static Brush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
-    /// <summary>Une ligne de paires « LIBELLÉ valeur » ; les paires sans valeur sont omises.</summary>
-    private static UIElement Row(params (string? Label, string? Value)[] pairs)
+    private static TextBlock CreateRowBlock() => new()
     {
-        var text = new TextBlock { FontFamily = new FontFamily("Segoe UI"), FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 1, 0, 1) };
+        FontFamily = SegoeUi,
+        FontSize = 13,
+        FontWeight = FontWeights.SemiBold,
+        Margin = new Thickness(0, 1, 0, 1),
+        Visibility = Visibility.Collapsed,
+    };
+
+    /// <summary>Met à jour un TextBlock existant sans recréer le contrôle ni vider le StackPanel.</summary>
+    private static void UpdateRow(TextBlock text, params (string? Label, string? Value)[] pairs)
+    {
+        text.Inlines.Clear();
         bool first = true;
         foreach (var (label, value) in pairs)
         {
@@ -157,39 +257,61 @@ public sealed class PerfOverlay : IDisposable
             if (!string.IsNullOrEmpty(label)) text.Inlines.Add(new System.Windows.Documents.Run(label + " ") { Foreground = LabelBrush, FontSize = 11 });
             text.Inlines.Add(new System.Windows.Documents.Run(value) { Foreground = ValueBrush });
         }
-        return text;
+        text.Visibility = first ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>Images par seconde (sinon utilisation du GPU) de la dernière minute, avec le plus bas et le plus haut.</summary>
-    private UIElement Graph()
+    /// <summary>Met à jour en place la Polyline du graphique 1 min (zéro reconstruction de Canvas/Brush).</summary>
+    private void UpdateGraph()
     {
         const double W = 180, H = 40;
-        var panel = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
-        var canvas = new Canvas { Width = W, Height = H, Background = Frozen(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)) };
-        canvas.Children.Add(new System.Windows.Shapes.Line { X1 = 0, X2 = W, Y1 = H / 2, Y2 = H / 2, Stroke = GridBrush, StrokeThickness = 1 });
-        int[] values = _fps.ToArray();
-        if (values.Length > 1)
+        var line = _graphLine!;
+        var legend = _graphLegend!;
+        var pts = line.Points;
+        pts.Clear();
+        int count = _fps.Count;
+        if (count > 1)
         {
-            int max = values.Max(), min = values.Min();
+            int max = int.MinValue, min = int.MaxValue;
+            foreach (int v in _fps) { if (v > max) max = v; if (v < min) min = v; }
             // Échelle resserrée autour des valeurs (au moins 20 i/s de haut) : les baisses se voient
             double top = Math.Max(max + 5, min + 20), bottom = Math.Max(0, Math.Min(min - 5, top - 20));
             if (_graphGpu) { top = 100; bottom = 0; }
-            var line = new Polyline { Stroke = GraphBrush, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round };
-            for (int i = 0; i < values.Length; i++)
-                line.Points.Add(new Point(W - (values.Length - 1 - i) * (W / (HistorySize - 1)), H - 2 - (H - 4) * (values[i] - bottom) / (top - bottom)));
-            canvas.Children.Add(line);
-            panel.Children.Add(canvas);
+            int i = 0;
+            foreach (int v in _fps)
+            {
+                pts.Add(new Point(W - (count - 1 - i) * (W / (HistorySize - 1)), H - 2 - (H - 4) * (v - bottom) / (top - bottom)));
+                i++;
+            }
             string unit = _graphGpu ? " %" : "";
-            panel.Children.Add(Row((_graphGpu ? "GPU" : null, _graphGpu ? "1 min" : null), ("MIN", min.ToString(Fr) + unit), ("MAX", max.ToString(Fr) + unit)));
+            UpdateRow(legend, (_graphGpu ? "GPU" : null, _graphGpu ? "1 min" : null), ("MIN", min.ToString(Fr) + unit), ("MAX", max.ToString(Fr) + unit));
         }
-        else panel.Children.Add(canvas);
-        return panel;
+        else
+        {
+            legend.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void Ensure()
     {
         if (_window != null) return;
         _rows = new StackPanel();
+        for (int i = 0; i < _rowBlocks.Length; i++)
+        {
+            _rowBlocks[i] = CreateRowBlock();
+            _rows.Children.Add(_rowBlocks[i]);
+        }
+
+        const double W = 180, H = 40;
+        var canvas = new Canvas { Width = W, Height = H, Background = GraphBgBrush };
+        canvas.Children.Add(new System.Windows.Shapes.Line { X1 = 0, X2 = W, Y1 = H / 2, Y2 = H / 2, Stroke = GridBrush, StrokeThickness = 1 });
+        _graphLine = new Polyline { Stroke = GraphBrush, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round, Points = new PointCollection(HistorySize) };
+        canvas.Children.Add(_graphLine);
+        _graphLegend = CreateRowBlock();
+        _graphPanel = new StackPanel { Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed };
+        _graphPanel.Children.Add(canvas);
+        _graphPanel.Children.Add(_graphLegend);
+        _rows.Children.Add(_graphPanel);
+
         _window = new Window
         {
             SizeToContent = SizeToContent.WidthAndHeight,
@@ -199,7 +321,7 @@ public sealed class PerfOverlay : IDisposable
             Left = 12, Top = 12,
             Content = new Border
             {
-                Background = Frozen(Color.FromArgb(0xB4, 0x0B, 0x0E, 0x14)),
+                Background = PanelBgBrush,
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(10, 6, 10, 6),
                 Child = _rows,
@@ -221,19 +343,25 @@ public sealed class PerfOverlay : IDisposable
     private void Show()
     {
         if (_window == null || _preview) return;
+        IntPtr front = Native.GetForegroundWindow();
+        bool justShown = false;
         if (!_shown)
         {
             // Le jeu garde le premier plan (une fenêtre qui apparaît peut le prendre)
-            IntPtr front = Native.GetForegroundWindow();
             _window.Show();
             MakeInert();
             if (Native.GetForegroundWindow() == _hwnd && front != IntPtr.Zero) Native.Activate(front);
             _shown = true;
+            justShown = true;
             Log.Write($"Surimpression des performances affichée (niveau {_level})");
         }
-        // Toujours au-dessus, y compris des fenêtres « toujours au-dessus » ouvertes après elle
-        const uint NOMOVE = 0x2, NOSIZE = 0x1, NOACTIVATE = 0x10;
-        if (_hwnd != IntPtr.Zero) SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, NOMOVE | NOSIZE | NOACTIVATE);
+        // Ne réaffirme HWND_TOPMOST qu'à l'apparition ou au changement de fenêtre active (évite un SetWindowPos inutile chaque seconde)
+        if (_hwnd != IntPtr.Zero && (justShown || front != _lastTopmostFront))
+        {
+            _lastTopmostFront = front;
+            const uint NOMOVE = 0x2, NOSIZE = 0x1, NOACTIVATE = 0x10;
+            SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, NOMOVE | NOSIZE | NOACTIVATE);
+        }
     }
 
     private void Hide()
@@ -241,6 +369,7 @@ public sealed class PerfOverlay : IDisposable
         if (!_shown || _window == null) return;
         _window.Hide();
         _shown = false;
+        _lastTopmostFront = IntPtr.Zero;
     }
 
     /// <summary>Transparente aux clics, sans activation, hors de Alt+Tab (WPF peut retoucher ces styles).</summary>

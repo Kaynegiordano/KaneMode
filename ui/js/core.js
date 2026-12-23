@@ -85,7 +85,7 @@ export function setAppearance(key, value) {
   } else settings[key] = value;
   saveSettings();
 }
-export function saveSettings() { store.set('settings', settings); applyTheme(); syncAccent(); syncButtons(); syncSounds(); syncIdleProtection(); syncXboxPad(); syncPadShortcuts(); emit('settings'); }
+export function saveSettings() { store.set('settings', settings); applyTheme(); syncXboxPad(); syncPadShortcuts(); syncIdleProtection(); syncButtons(); syncHostConfig(); if (settings.sounds) prepareSounds(); emit('settings'); }
 // Manette Xbox pour les jeux et manette de la console en mode télé : appliquées par l'app (VirtualXbox.cs)
 let sentXboxPad = null;
 function syncXboxPad() {
@@ -118,32 +118,25 @@ function syncIdleProtection() {
   if (!WIDGET) native.send('idle-protection', { enabled: !!settings.preventIdleLock });
 }
 setTimeout(syncIdleProtection, 0);
-let sentSounds = null;
-function syncSounds() {
+// Un seul POST /api/config regroupe sons, thème et langue au démarrage puis à chaque modification
+let sentHostConfig = null;
+function syncHostConfig() {
   if (WIDGET) return;
-  const values = { sounds: !!settings.sounds, soundTheme: settings.soundTheme, soundVolume: settings.soundVolume, soundMoves: !!settings.soundMoves };
+  const values = {
+    sounds: !!settings.sounds,
+    soundTheme: settings.soundTheme,
+    soundVolume: settings.soundVolume,
+    soundMoves: !!settings.soundMoves,
+    accent: settings.accent,
+    corners: settings.corners,
+    lang,
+  };
   const signature = JSON.stringify(values);
-  if (signature === sentSounds) return;
-  sentSounds = signature;
-  api.post('/api/config', values).catch(() => { sentSounds = null; });
+  if (signature === sentHostConfig) return;
+  sentHostConfig = signature;
+  api.post('/api/config', values).catch(() => { sentHostConfig = null; setTimeout(syncHostConfig, 5000); });
 }
-setTimeout(syncSounds, 0);
-
-// Le streaming reprend la couleur d'accent et les coins de KaneMode : l'hôte les lui transmet au lancement
-let sentAccent = null;
-function syncAccent() {
-  const look = JSON.stringify([settings.accent, settings.corners]);
-  if (WIDGET || look === sentAccent) return; // le widget reprend la couleur de KaneMode, il ne l'impose pas
-  sentAccent = look;
-  api.post('/api/config', { accent: settings.accent, corners: settings.corners }).catch(() => { sentAccent = null; });
-}
-setTimeout(syncAccent, 0);
-// Langue en cours : l'hôte la transmet aux widgets Game Bar et au moteur de streaming
-function syncLang() {
-  if (WIDGET) return;
-  api.post('/api/config', { lang }).catch(() => setTimeout(syncLang, 5000));
-}
-setTimeout(syncLang, 0);
+setTimeout(syncHostConfig, 0);
 // L'app native lit les boutons de la console : elle apprend ici ce qu'ils doivent faire
 let sentButtons = null;
 function syncButtons() {
@@ -154,6 +147,7 @@ function syncButtons() {
 }
 setTimeout(syncButtons, 0);
 export function saveFavs() { store.set('favs', [...favs]); }
+export let uiZoom = 1;
 export function applyTheme(preview = {}) {
   const view = { ...effectiveSettings(), ...preview };
   document.documentElement.style.setProperty('--accent', view.accent);
@@ -168,6 +162,7 @@ export function applyTheme(preview = {}) {
   // mise en page ; le widget Game Bar a sa propre taille
   const fit = /\/(widget|monitor)\.html$/.test(location.pathname) ? 1 : Math.min(1, window.innerWidth / 1280, window.innerHeight / 720);
   const zoom = Math.round(((view.uiScale || 100) / 100) * (fit > 0 ? fit : 1) * 1000) / 1000;
+  uiZoom = zoom || 1;
   document.body.style.zoom = zoom !== 1 ? zoom : '';
   // Les hauteurs en vh ne doivent pas grandir avec le zoom de l'interface (voir --vh dans app.css)
   document.documentElement.style.setProperty('--zoom', String(zoom));
@@ -231,7 +226,8 @@ function prepareSounds(profile = settings.soundTheme) {
   if (!rendering.has(profile)) rendering.set(profile, renderSounds(profile).then(bank => { soundBanks.set(profile, bank); return bank; }).catch(() => ({})));
   return rendering.get(profile);
 }
-setTimeout(prepareSounds, 0);
+// Initialisation audio paresseuse : aucun OfflineAudioContext au démarrage tant que les sons sont coupés
+if (settings.sounds) setTimeout(prepareSounds, 0);
 export function sfx(type, { preview = false, profile = settings.soundTheme, volume = settings.soundVolume } = {}) {
   if (!preview && (!settings.sounds || (type === 'move' && !settings.soundMoves))) return;
   if (!['round', 'retro', 'soft'].includes(profile)) profile = 'round';
@@ -304,6 +300,27 @@ export const native = {
   send(type, data = {}) { if (webview && !WIDGET) webview.postMessage({ type, ...data }); },
   on(fn) { if (webview && !WIDGET) webview.addEventListener('message', e => fn(e.data || {})); },
 };
+
+// Pause complète de l'interface derrière un jeu (document.hidden ou signal natif ui-background/background)
+let nativeBgPaused = false;
+let lastUiPaused = false;
+export const isUiPaused = () => document.hidden || nativeBgPaused;
+function syncUiPaused() {
+  const paused = isUiPaused();
+  if (paused === lastUiPaused) return;
+  lastUiPaused = paused;
+  if (document.body) document.body.classList.toggle('bg-paused', paused);
+  emit('ui-pause', paused);
+}
+document.addEventListener('visibilitychange', syncUiPaused);
+window.addEventListener('focus', () => { if (!document.hidden && nativeBgPaused) { nativeBgPaused = false; syncUiPaused(); } });
+native.on(m => {
+  if (m.type === 'ui-background') { nativeBgPaused = !!m.paused; syncUiPaused(); }
+  else if (m.type === 'background') { nativeBgPaused = true; syncUiPaused(); }
+  else if (m.type === 'resume' || m.type === 'wake' || m.type === 'open' || m.type === 'home' || m.type === 'toggle') {
+    nativeBgPaused = false; syncUiPaused();
+  }
+});
 
 // Batterie des manettes sans fil (XInput, DualSense, DualShock 4, Switch), reçue de l'app native
 export const padBatteries = [];
@@ -430,6 +447,7 @@ const layoutSig = d => JSON.stringify([
 
 export const lib = {
   games: [], index: new Map(), launchers: [], collections: [], version: 0, generated: null, layout: '',
+  _visKey: '', _visCache: [], _resKey: '', _resCache: [],
   /**
    * Recharge la bibliothèque. background : rechargement de fond (métadonnées, retour d'un jeu),
    * appliqué sans gêner la navigation.
@@ -447,7 +465,7 @@ export const lib = {
       g.name = t('Streaming');
       if (!/\?v=/.test((g.art && g.art.portrait) || '')) g.art = { ...g.art, ...streamingArt(settings.accent) };
     }
-    Object.assign(this, { games: d.games, index: new Map(d.games.map(g => [g.id, g])), launchers: d.launchers, stream: d.stream || { engine: false, hosts: [] }, collections: d.collections || [], version: d.version, generated: d.generated });
+    Object.assign(this, { games: d.games, index: new Map(d.games.map(g => [g.id, g])), launchers: d.launchers, stream: d.stream || { engine: false, hosts: [] }, collections: d.collections || [], version: d.version, generated: d.generated, _visKey: '', _resKey: '' });
     if (first || layout !== this.layout) {
       this.layout = layout;
       emit('library', { background });
@@ -459,8 +477,24 @@ export const lib = {
   },
   byId(id) { return this.index.get(id); },
   // resumeOnly : dernier jeu streamé sans raccourci, proposé par la tuile de l'accueil seulement
-  visible() { return this.games.filter(g => !g.hidden && !g.removed && !g.resumeOnly && !settings.hiddenSources.includes(g.source)); },
-  resumable() { return this.games.filter(g => !g.hidden && !g.removed && !settings.hiddenSources.includes(g.source)); },
+  visible() {
+    const key = `${this.version}:${this.games.length}:${(settings.hiddenSources || []).join(',')}`;
+    if (this._visKey !== key) {
+      this._visKey = key;
+      const hidden = new Set(settings.hiddenSources || []);
+      this._visCache = this.games.filter(g => !g.hidden && !g.removed && !g.resumeOnly && !hidden.has(g.source));
+    }
+    return this._visCache;
+  },
+  resumable() {
+    const key = `${this.version}:${this.games.length}:${(settings.hiddenSources || []).join(',')}`;
+    if (this._resKey !== key) {
+      this._resKey = key;
+      const hidden = new Set(settings.hiddenSources || []);
+      this._resCache = this.games.filter(g => !g.hidden && !g.removed && !hidden.has(g.source));
+    }
+    return this._resCache;
+  },
   launcher(id) { return this.launchers.find(l => l.id === id); },
 };
 

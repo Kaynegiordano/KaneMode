@@ -14,7 +14,7 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   // Émulation, streaming et jeux en manettes directes : vraies manettes, pas de manette virtuelle
   assert.match(vx, /bool realPads = use is Use\.RealPads or Use\.DirectPads;/);
   assert.match(vx, /bool needsVirtual = NeedsVirtualController\(devices, builtinOff, hasRemap, externalXInput\);/);
-  assert.match(vx, /_enabled && !realPads && \(needsVirtual \|\| keepDuringReorder \|\| keepForActiveGame\) && VigemPresent\(\) && HidHideControl\.Installed\(\)/);
+  assert.match(vx, /_enabled && !realPads && \(needsVirtual \|\| keepDuringReorder \|\| keepForActiveGame\) && VigemPresent\(\) && HidHide(?:Control\.Installed|InstalledCached)\(\)/);
   // HidHide n'est actif que pendant un jeu (jamais dans KaneMode ni pendant le Multitâche / Game Bar)
   assert.match(vx, /bool hideAllForGame = wantPad && \(use == Use\.Live \|\| _gameLaunching\);/);
   // Manette intégrée active par défaut, cède automatiquement à une manette externe et reprend dès sa déconnexion ou son extinction
@@ -23,8 +23,8 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   // Multitâche / Game Bar : mode Overlay dédié (manette intégrée libre, non-Xbox recopiées)
   assert.match(vx, /Overlay,/);
   assert.match(vx, /Step\(pad, t, nonXboxOnly: use == Use\.Overlay\)/);
-  // Rien ne reste masqué : au démarrage (arrêt brutal) et à la fermeture
-  assert.match(vx, /_hidHide\.Restore\(\); \/\/ ce qui serait resté masqué/);
+  // Rien ne reste masqué : au démarrage (arrêt brutal, via PrepareHidHide) et à la fermeture
+  assert.match(vx, /public void PrepareHidHide\(\)[\s\S]{0,120}_hidHide\.Restore\(\);/);
   assert.match(vx, /if \(_pad != null\) Disconnect\("fermeture de KaneMode"\);[\s\S]{0,80}_hidHide\.Restore\(\);/);
   // KaneMode ignore la manette virtuelle (XInput et HID)
   assert.match(read('native', 'KaneMode.App', 'XInputPads.cs'), /if \(i == VirtualXbox\.UserIndex\)/);
@@ -105,7 +105,8 @@ test('Multitâche et Game Bar : jamais volés comme focus orphelin, reprise imm�
   assert.match(nat, /public static bool IsSystemOverlay\(IntPtr hwnd, bool stagingGrace = false\)/);
   assert.match(nat, /public static bool HasVisibleWindowAbove\(IntPtr me, IntPtr target\)/);
   const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
-  assert.match(mw, /if \(overlayGrace \|\| Native\.IsSystemOverlay\(f, overlayGrace\) \|\| Native\.HasVisibleSystemOverlayAbove\(me\)\)/);
+  assert.match(mw, /if \(IsSystemOverlayActive\(f\)\)\s*return XInputPads\.Focus\.Other;/);
+  assert.match(mw, /private bool IsSystemOverlayActive\(IntPtr f\)[\s\S]*_systemOverlayUntil[\s\S]*Native\.IsSystemOverlay\(f, false\)[\s\S]*Native\.HasVisibleSystemOverlayAbove\(_hwnd\)/);
   assert.match(mw, /if \(Native\.HasVisibleWindowAbove\(me, f\)\) return XInputPads\.Focus\.Other;/);
   assert.match(mw, /Dispatcher\.BeginInvoke\(EnsureUiResumed\)/);
   assert.match(read('native', 'KaneMode.App', 'HidHideControl.cs'), /explorer\.exe/);

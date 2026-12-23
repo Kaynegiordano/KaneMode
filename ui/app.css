@@ -34,6 +34,8 @@ html, body {
   -webkit-font-smoothing: antialiased; user-select: none;
 }
 body.pad-mode:not(.mouse-mode), body.pad-mode:not(.mouse-mode) * { cursor: none !important; }
+/* Interface masquée derrière un jeu : coupe toutes les animations et transitions CSS */
+body.bg-paused *, body.bg-paused *::before, body.bg-paused *::after { animation-play-state: paused !important; transition: none !important; }
 img { display: block; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
 [data-nav] { outline: none; -webkit-tap-highlight-color: transparent; }
@@ -59,8 +61,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   transform: scale(4); transform-origin: 0 0;
   background: center 22% / cover no-repeat;
   filter: blur(5px) saturate(1.25) brightness(0.74);
-  opacity: 0; transition: opacity 550ms ease; will-change: opacity;
+  opacity: 0; transition: opacity 550ms ease;
 }
+.bg-layer.switching { will-change: opacity; }
 .bg-layer.show { opacity: 1; }
 .bg-shade {
   position: absolute; inset: 0;
@@ -287,7 +290,7 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
   position: relative; flex: none; border-radius: var(--radius);
   background: var(--panel-2); overflow: hidden; cursor: pointer;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
-  transition: transform 170ms var(--ease), box-shadow 170ms var(--ease);
+  transition: transform 170ms var(--ease);
 }
 .card::after { display: none; }
 .card > img { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 240ms ease; }
@@ -387,7 +390,7 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
   display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px;
   padding-bottom: 24px;
 }
-.store-grid .store-card.wide { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+.store-grid .store-card.wide { width: 100%; height: auto; aspect-ratio: 16 / 9; content-visibility: auto; contain-intrinsic-size: auto 260px 150px; }
 .store-card .store-sub { font-style: normal; font-size: 11.5px; color: #bfe4ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .store-card .store-card-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .store-card .store-multi { padding: 1px 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.16); color: #fff; font-size: 11px; font-weight: 700; }
@@ -414,8 +417,8 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
   padding: 14px; text-align: center;
 }
 .gen::before {
-  content: ""; position: absolute; inset: -20%;
-  background: var(--icon) center / 70% no-repeat; filter: blur(30px) saturate(1.4); opacity: 0.45;
+  content: ""; position: absolute; inset: 0;
+  background: var(--icon) center / 110% no-repeat; opacity: 0.14;
 }
 .gen .gen-icon { position: relative; width: 46%; max-width: 128px; aspect-ratio: 1; object-fit: contain; filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.5)); }
 .gen .gen-initials {
@@ -523,11 +526,11 @@ body.bg-gradient .bg-layer, body.bg-dark .bg-layer { display: none; }
 .grid .capsule { height: auto; width: 100%; }
 /* Longue bibliothèque : les cartes hors de l'écran ne sont ni dessinées ni mises en page (la taille
    vient de la colonne et du format 2/3) ; parcourir la grille reste fluide */
-.grid .card { content-visibility: auto; }
-.card-caption { display: none; position: absolute; inset: auto 0 0; z-index: 2; padding: 36px 12px 11px; background: linear-gradient(transparent, rgba(10, 14, 20, 0.94)); pointer-events: none; }
+.grid .card { content-visibility: auto; contain-intrinsic-size: auto 180px 270px; }
+.card-caption { opacity: 0; visibility: hidden; position: absolute; inset: auto 0 0; z-index: 2; padding: 36px 12px 11px; background: linear-gradient(transparent, rgba(10, 14, 20, 0.94)); pointer-events: none; transition: opacity 140ms ease; }
 .card-caption b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; line-height: 1.3; color: #fff; font-weight: 700; }
 .card-caption small { display: block; margin-top: 3px; font-size: 11px; color: #a8b7ca; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.grid .focused .card-caption { display: block; }
+.grid .focused .card-caption { opacity: 1; visibility: visible; }
 .grid .focused .src-badge { top: 8px; bottom: auto; }
 .empty { color: var(--muted); padding: 40px var(--gutter); font-size: 16px; line-height: 1.6; }
 .empty .glyph { vertical-align: middle; }
@@ -575,7 +578,7 @@ h1.game-logo { font-size: clamp(32px, 4vw, 64px); margin: 0; font-weight: 800; l
 .btn-play {
   display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-width: 196px; height: 54px; padding: 0 34px; border-radius: var(--radius);
   background: linear-gradient(180deg, var(--play), var(--play-2)); color: #fff; font-weight: 800; font-size: 18px; letter-spacing: 0.08em;
-  box-shadow: 0 6px 22px rgba(89, 191, 64, 0.28); cursor: pointer; transition: transform 150ms var(--ease), box-shadow 150ms;
+  box-shadow: 0 6px 22px rgba(89, 191, 64, 0.28); cursor: pointer; transition: transform 150ms var(--ease);
 }
 .btn-play svg { width: 22px; height: 22px; fill: currentColor; }
 .btn-play.focused { transform: scale(1.04); box-shadow: 0 0 0 3px #fff, 0 0 0 6px rgba(89, 191, 64, 0.42), 0 10px 30px rgba(89, 191, 64, 0.45); }
@@ -686,7 +689,7 @@ h1.game-logo { font-size: clamp(32px, 4vw, 64px); margin: 0; font-weight: 800; l
   position: relative; padding: 28px 26px; border-radius: 12px; min-height: 220px;
   display: flex; flex-direction: column; gap: 10px; cursor: pointer;
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02)); border: 1px solid var(--line);
-  transition: transform 200ms var(--ease), background 200ms, box-shadow 200ms;
+  transition: transform 200ms var(--ease), background 200ms;
 }
 .choice svg { width: 48px; height: 48px; fill: var(--accent); margin-bottom: auto; }
 .choice h3 { margin: 0; font-size: 20px; }
@@ -1068,17 +1071,16 @@ body.monitor.pinned #mon { background: rgba(12, 15, 20, calc(0.6 * var(--mon-opa
 
 /* Lettre en cours dans la bibliothèque triée par nom (repère sur les jaquettes, barre A–Z et grande lettre latérale façon SteamOS) */
 .letter-hint {
-  position: fixed; top: 50%; right: 24px; z-index: 40; width: 112px; height: 112px; margin-top: -56px;
+  position: fixed; top: 0; right: 24px; z-index: 40; width: 112px; height: 112px;
   display: grid; place-items: center; border-radius: 22px;
-  background: rgba(11, 16, 23, 0.92); backdrop-filter: blur(14px);
+  background: rgba(11, 16, 23, 0.96);
   border: 2.5px solid color-mix(in srgb, var(--accent) 82%, #ffffff);
   color: #fff; font-size: 62px; font-weight: 800; letter-spacing: -0.02em;
   box-shadow: 0 16px 42px rgba(0, 0, 0, 0.68), 0 0 24px color-mix(in srgb, var(--accent) 32%, transparent);
-  opacity: 0; transform: translateX(14px) scale(0.92);
-  transition: opacity 160ms ease, transform 160ms ease, top 160ms ease; pointer-events: none;
+  opacity: 0; transform: translate3d(14px, var(--ly, calc(50vh - 56px)), 0) scale(0.92);
+  transition: opacity 160ms ease, transform 160ms var(--ease); pointer-events: none;
 }
-.letter-hint.show { opacity: 1; transform: none; }
-body.lowfx .letter-hint { backdrop-filter: none; }
+.letter-hint.show { opacity: 1; transform: translate3d(0, var(--ly, calc(50vh - 56px)), 0) scale(1); }
 .alpha-bar {
   gap: 6px; padding: 2px var(--gutter) 12px; scroll-padding: 0 var(--gutter); align-items: center;
 }
@@ -1160,7 +1162,8 @@ body.lowfx .letter-hint { backdrop-filter: none; }
 @keyframes pop { from { opacity: 0; transform: scale(0.6) rotate(-20deg); } }
 @keyframes fadein { from { opacity: 0; transform: translateY(8px); } }
 
-body.night::after { content: ""; position: fixed; inset: 0; z-index: 95; pointer-events: none; background: rgba(255, 150, 40, 0.13); mix-blend-mode: multiply; }
+/* Voile chaud alpha-blend simple (sans mix-blend-mode: multiply coûteux plein écran sur iGPU) */
+body.night::after { content: ""; position: fixed; inset: 0; z-index: 95; pointer-events: none; background: rgba(255, 136, 28, 0.11); }
 
 /* ---------- Vidéo de démarrage ---------- */
 #boot { position: fixed; inset: 0; z-index: 110; background: #000; display: grid; place-items: center; transition: opacity 600ms ease; }
@@ -1198,17 +1201,17 @@ body.night::after { content: ""; position: fixed; inset: 0; z-index: 95; pointer
 .art-grid.portrait { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .art-grid.hero, .art-grid.header { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
 .art-grid.logo, .art-grid.icon { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
-.art-item { position: relative; border-radius: 8px; overflow: hidden; cursor: pointer; background: #1a1f28; transition: transform 180ms var(--ease), box-shadow 180ms; }
+.art-item { position: relative; border-radius: 8px; overflow: hidden; cursor: pointer; background: #1a1f28; transition: transform 180ms var(--ease); }
 .art-grid.portrait .art-item { aspect-ratio: 2 / 3; }
 .art-grid.hero .art-item { aspect-ratio: 96 / 31; }
 .art-grid.header .art-item { aspect-ratio: 460 / 215; }
 .art-grid.logo .art-item, .art-grid.icon .art-item { aspect-ratio: 16 / 10; background: repeating-conic-gradient(#232833 0 25%, #1b2029 0 50%) 50% / 20px 20px; }
 .art-item img { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 200ms ease; }
 .art-item img.ready { opacity: 1; }
-/* Vignette pas encore arrivée : reflet discret qui passe (désactivé en effets allégés) */
-.art-item:has(img:not(.ready))::before { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.06) 50%, transparent 70%) -100% 0 / 200% 100%; animation: shimmer 1.2s linear infinite; }
-body.lowfx .art-item::before, body.reduce-motion .art-item::before { animation: none; }
-@keyframes shimmer { to { background-position: 100% 0; } }
+/* Vignette pas encore arrivée : reflet GPU-composité par transform (sans :has() ni background-position) */
+.art-item.loading::before { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 25%, rgba(255, 255, 255, 0.07) 50%, transparent 75%); transform: translate3d(-100%, 0, 0); animation: shimmer 1.2s linear infinite; pointer-events: none; }
+body.lowfx .art-item.loading::before, body.reduce-motion .art-item.loading::before { animation: none; }
+@keyframes shimmer { to { transform: translate3d(100%, 0, 0); } }
 .art-grid.logo .art-item img, .art-grid.icon .art-item img { object-fit: contain; padding: 14px; }
 .art-item small { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 10px 6px; font-size: 11px; color: #cfd5dd; background: linear-gradient(transparent, rgba(0, 0, 0, 0.8)); opacity: 0; transition: opacity 150ms; }
 .art-item.focused { transform: scale(1.05); box-shadow: 0 0 0 3px #fff, 0 14px 40px rgba(0, 0, 0, 0.6); z-index: 2; }
@@ -1310,15 +1313,15 @@ body.high-contrast .bg-layer { filter: blur(9.5px) brightness(0.25); }
 .boot-mark svg { width: 100%; height: 100%; display: block; }
 .boot-mark::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 60px 10px rgba(80, 140, 255, 0.55); opacity: 0; animation: bootglow 2.4s 0.8s ease-out both; }
 .boot-shine { position: absolute; inset: -40%; background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, 0.75) 50%, transparent 60%); transform: translateX(-120%); animation: bootshine 1.1s 0.85s ease-in-out both; }
-.boot-word { font-size: 30px; font-weight: 600; text-transform: uppercase; color: #e6e9ee; letter-spacing: 0.9em; margin-right: -0.9em; opacity: 0; animation: bootword 1.6s 1s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.boot-word { font-size: 30px; font-weight: 600; text-transform: uppercase; color: #e6e9ee; letter-spacing: 0.32em; margin-right: -0.32em; opacity: 0; animation: bootword 1.4s 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 #boot.wake .boot-mark { animation-duration: 0.8s; width: 110px; height: 110px; border-radius: 26px; }
 #boot.wake .boot-mark::after { animation-delay: 0.3s; }
 #boot.wake .boot-shine { animation-delay: 0.3s; animation-duration: 0.8s; }
 #boot.wake .boot-word { display: none; }
-@keyframes bootmark { 0% { opacity: 0; transform: scale(0.7); filter: blur(14px); } 60% { opacity: 1; filter: blur(0); } 100% { transform: scale(1); } }
+@keyframes bootmark { 0% { opacity: 0; transform: scale(0.76); } 60% { opacity: 1; } 100% { opacity: 1; transform: scale(1); } }
 @keyframes bootglow { 0% { opacity: 0; } 25% { opacity: 1; } 100% { opacity: 0.25; } }
 @keyframes bootshine { to { transform: translateX(120%); } }
-@keyframes bootword { from { opacity: 0; letter-spacing: 1.4em; margin-right: -1.4em; } to { opacity: 1; letter-spacing: 0.32em; margin-right: -0.32em; } }
+@keyframes bootword { from { opacity: 0; transform: scaleX(1.14) translateY(6px); } to { opacity: 1; transform: none; } }
 #boot.sleeping { background: #000; opacity: 0; animation: sleepfade 0.9s ease forwards; cursor: none; }
 @keyframes sleepfade { to { opacity: 1; } }
 /* Son perso : le logo éclate pile sur le pic du son (durée --appear, calculée d'après le son) */
@@ -1326,7 +1329,7 @@ body.high-contrast .bg-layer { filter: blur(9.5px) brightness(0.25); }
 #boot.sync .boot-mark::after { animation: bootflash 1.9s var(--appear, 0.12s) ease-out both; }
 #boot.sync .boot-shine { animation-delay: var(--appear, 0.12s); animation-duration: 0.9s; }
 #boot.sync .boot-word { animation-delay: calc(var(--appear, 0.12s) + 0.1s); }
-@keyframes bootpop { from { opacity: 0; transform: scale(0.84); filter: blur(10px); } to { opacity: 1; transform: scale(1.07); filter: blur(0); } }
+@keyframes bootpop { from { opacity: 0; transform: scale(0.84); } to { opacity: 1; transform: scale(1.07); } }
 @keyframes bootsettle { from { transform: scale(1.07); } to { transform: scale(1); } }
 @keyframes bootflash { from { opacity: 1; } to { opacity: 0.25; } }
 .reduce-motion .boot-mark, .reduce-motion .boot-shine, .reduce-motion .boot-word, .reduce-motion .boot-mark::after { animation-duration: 1ms !important; animation-delay: 0s !important; }
@@ -1372,7 +1375,7 @@ body.solid .panel, body.solid #topbar, body.solid .layer .dialog-box { backdrop-
 .power-box h2 { margin: 0; display: flex; align-items: center; gap: 12px; font-size: clamp(24px, 3.2vw, 34px); font-weight: 700; }
 .power-box h2 svg { width: 32px; height: 32px; fill: var(--accent); }
 .power-grid { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-.power-tile { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 170px; padding: 18px 10px; border-radius: calc(var(--radius) + 6px); background: var(--panel-2); border: 1px solid var(--line); cursor: pointer; text-align: center; transition: transform 180ms var(--ease), background 160ms, box-shadow 180ms; }
+.power-tile { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 170px; padding: 18px 10px; border-radius: calc(var(--radius) + 6px); background: var(--panel-2); border: 1px solid var(--line); cursor: pointer; text-align: center; transition: transform 180ms var(--ease), background 160ms; }
 .power-tile svg { width: 52px; height: 52px; fill: #cfd5dd; }
 .power-tile b { font-size: 20px; }
 .power-tile small { color: var(--muted); font-size: 14px; }
@@ -1547,8 +1550,8 @@ body.emu-world #bg::after { background: linear-gradient(180deg, rgba(10, 14, 22,
 .kw-row { display: flex; align-items: flex-start; gap: 16px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 10px var(--gutter) 12px; scroll-padding: 0 var(--gutter); }
 .kw-tile { position: relative; flex: none; cursor: pointer; transition: transform .16s ease; }
 .kw-tile.game { width: var(--cw); }
-.kw-cover { position: relative; aspect-ratio: 2 / 3; border-radius: 6px; overflow: hidden; background: #1b2433; box-shadow: 0 8px 20px rgba(0, 0, 0, .5); transition: box-shadow .16s ease; }
-.kw-cover::before { content: ''; position: absolute; inset: -20px; background: var(--img, none) center / cover; filter: blur(16px) brightness(.55); }
+.kw-cover { position: relative; aspect-ratio: 2 / 3; border-radius: 6px; overflow: hidden; background: #1b2433; box-shadow: 0 8px 20px rgba(0, 0, 0, .5); }
+.kw-cover::before { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--g, var(--accent)) 38%, #141c2b), #0b1019 88%); }
 .kw-cover img { position: relative; width: 100%; height: 100%; object-fit: contain; display: block; }
 .kw-gen { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 12% 11%;
   background: linear-gradient(160deg, color-mix(in srgb, var(--g) 82%, #fff 6%), color-mix(in srgb, var(--g) 35%, #0b0f18)); }
@@ -1602,7 +1605,7 @@ body.emu-world #bg::after { background: linear-gradient(180deg, rgba(10, 14, 22,
 .kw-filter.on { background: color-mix(in srgb, var(--sys) 45%, rgba(255, 255, 255, .1)); color: #fff; }
 .kw-filter.focused { background: #fff; color: #111; }
 .kw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cw), 1fr)); gap: 18px 16px; padding: 12px var(--gutter) 20px; }
-.kw-grid .kw-tile.game { width: auto; }
+.kw-grid .kw-tile.game { width: auto; content-visibility: auto; contain-intrinsic-size: auto 180px 310px; overflow-clip-margin: 28px; }
 .kw-grid .kw-name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 2.5em; }
 .kw-empty { grid-column: 1 / -1; padding: 30px 0; color: var(--muted); font-size: 16px; }
 .kw-letter { position: fixed; left: 50%; top: 55%; transform: translate(-50%, -50%); font: 800 120px/1 'Segoe UI', sans-serif; color: #fff; opacity: 0; pointer-events: none; text-shadow: 0 0 40px var(--sys); z-index: 5; }
@@ -1612,7 +1615,8 @@ body.emu-world #bg::after { background: linear-gradient(180deg, rgba(10, 14, 22,
 /* Page d'un jeu : son image en fond, la jaquette à gauche, logo, puis les onglets Jouer, Réglages, Visuels, Infos */
 .kw.game { --sys: var(--c); }
 .kg-bg { position: absolute; inset: 0; background: center 30% / cover no-repeat; image-rendering: pixelated; }
-.kg-bg.from-cover { background: var(--img) center / cover no-repeat; filter: blur(30px) brightness(.55); transform: scale(1.15); image-rendering: auto; }
+/* Fond issu de la jaquette : calculé au quart d'échelle puis agrandi (16× moins de pixels à flouter) */
+.kg-bg.from-cover { left: -60px; top: -60px; right: auto; bottom: auto; width: calc((100% + 120px) / 4); height: calc((100% + 120px) / 4); background: var(--img) center / cover no-repeat; filter: blur(6px) brightness(.55); transform: scale(4); transform-origin: 0 0; image-rendering: auto; }
 .kg-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10, 14, 22, .94) 0%, rgba(10, 14, 22, .84) 48%, rgba(10, 14, 22, .5) 100%), linear-gradient(0deg, rgba(10, 14, 22, .9), transparent 55%); }
 .kg { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: clamp(18px, 3vw, 48px); padding: 18px var(--gutter) 12px; }
 .kg-side { align-self: start; width: clamp(150px, calc(52 * var(--vh) * .667), 360px); }
@@ -1678,8 +1682,7 @@ body.emu-world #bg::after { background: linear-gradient(180deg, rgba(10, 14, 22,
 .kg-file small { display: block; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
 /* Écran étroit : la jaquette laisse la place aux onglets */
 @media (max-aspect-ratio: 5/4) { .kg { grid-template-columns: minmax(0, 1fr); } .kg-side { display: none; } .kg-arts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-/* Console portable (effets réduits) : pas de flou derrière chaque jaquette */
-body.lowfx .kw-cover::before { filter: brightness(.45); }
+/* Console portable (effets réduits) */
 body.lowfx .kg-act { backdrop-filter: none; }
 @media (prefers-reduced-motion: reduce) { .kw-tile { transition: none; } }
 
@@ -1719,7 +1722,6 @@ body.big-art .bg-layer {
   background-position: center 18%;
   filter: none;
   transition: opacity 420ms ease;
-  will-change: opacity;
 }
 body.big-art .bg-shade {
   background:

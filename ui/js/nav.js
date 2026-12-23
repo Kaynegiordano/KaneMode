@@ -1,8 +1,8 @@
 // Moteur de navigation : pages, couches (menus, dialogues), focus spatial et entrées
 // manette / clavier / souris.
 import { t } from './i18n.js';
-import { $, $$, sfx, reduceMotion, settings, native, emit } from './core.js';
-import { prioritizeArt } from './cards.js';
+import { $, $$, sfx, reduceMotion, settings, native, emit, on, isUiPaused, uiZoom } from './core.js';
+import { prioritizeArt, prunePendingArt } from './cards.js';
 import { createInputGate } from './input-gate.js';
 import { createMouseFreshness } from './mouse-relay.js';
 const inputGate = createInputGate();
@@ -79,6 +79,7 @@ export function go(id, params = {}, { push = true, scroll = null } = {}) {
   }
   const keep = from === to ? to.el.scrollTop : 0;
   anims.delete(to.el);
+  prunePendingArt(to.el);
   to.render(params);
   // Retour sur une page : elle revient telle qu'on l'a quittée, sans remonter en haut puis
   // redescendre jusqu'au jeu choisi
@@ -95,6 +96,7 @@ export function refresh() {
   if (!p) return;
   const key = focused && p.el.contains(focused) ? keyOf(focused) : null;
   const top = p.el.scrollTop;
+  prunePendingArt(p.el);
   p.render(p.params, { refresh: true });
   p.el.scrollTop = top;
   if (!state.layers.length) focusIn(p.el, key, { scroll: !!key && !p.el.querySelector(`[data-key="${CSS.escape(key)}"]`) });
@@ -200,9 +202,11 @@ export function setFocus(target, { scroll = true, sound = true } = {}) {
   if (seg) seg._navLast = target;
   const owner = topLayer() || currentPage();
   if (owner && owner.onFocus) owner.onFocus(target);
-  if (scroll) reveal(target, scroll === 'instant');
-  const sc = scrollerOf(target, 'y'), c = target.getBoundingClientRect();
-  const k = sc ? sc.getBoundingClientRect().height / sc.offsetHeight || 1 : 1; // CSS zoom (voir reveal)
+  const revealed = scroll ? reveal(target, scroll === 'instant') : null;
+  // Réutilise la mesure déjà faite dans reveal() (zéro double reflow / getBoundingClientRect)
+  const sc = revealed ? revealed.scY : scrollerOf(target, 'y');
+  const c = (revealed && revealed.rect) || target.getBoundingClientRect();
+  const k = uiZoom || 1;
   spot = { sc, k, x: c.left + c.width / 2, y: c.top + c.height / 2 + (sc ? sc.scrollTop * k : 0) };
 }
 
@@ -213,9 +217,10 @@ export function setFocus(target, { scroll = true, sound = true } = {}) {
 const anims = new Map(); // conteneur → { axis, target, last }
 function scrollerOf(e, axis) {
   for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+    if (axis === 'y' ? p.scrollHeight <= p.clientHeight + 1 : p.scrollWidth <= p.clientWidth + 1) continue;
     const cs = getComputedStyle(p);
     const o = axis === 'y' ? cs.overflowY : cs.overflowX;
-    if ((o === 'auto' || o === 'scroll') && (axis === 'y' ? p.scrollHeight > p.clientHeight + 1 : p.scrollWidth > p.clientWidth + 1)) return p;
+    if (o === 'auto' || o === 'scroll') return p;
   }
   return null;
 }
@@ -227,46 +232,56 @@ export function scrollToPos(sc, axis, want, instant) {
   want = Math.round(Math.max(0, Math.min(max, want)));
   const cur = axis === 'y' ? sc.scrollTop : sc.scrollLeft;
   const set = v => { if (axis === 'y') sc.scrollTop = v; else sc.scrollLeft = v; };
-  if (instant || reduceMotion || settings.reduceMotion) { anims.delete(sc); set(want); return; }
+  if (instant || reduceMotion || settings.reduceMotion || isUiPaused()) { anims.delete(sc); set(want); return; }
   const a = anims.get(sc);
-  if (a && a.axis === axis) { a.target = want; return; }
+  if (a && a.axis === axis) { a.target = want; a.max = max; return; }
   if (Math.abs(want - cur) < 1) return;
-  const anim = { axis, target: want, last: cur, t: performance.now() };
+  const anim = { axis, target: want, last: cur, max, t: performance.now(), timer: 0 };
   anims.set(sc, anim);
-  // Pas d'images dessinées (page que Chromium croit masquée) : on saute directement à la cible
-  const watchdog = setInterval(() => {
-    if (anims.get(sc) !== anim) return clearInterval(watchdog);
-    if (performance.now() - anim.t > 150) { clearInterval(watchdog); anims.delete(sc); set(anim.target); }
-  }, 150);
+  // Filet de sécurité léger sans setInterval : si Chromium suspend rAF, on saute à la cible
+  const armWatchdog = () => {
+    clearTimeout(anim.timer);
+    anim.timer = setTimeout(() => {
+      if (anims.get(sc) !== anim) return;
+      anims.delete(sc);
+      set(anim.target);
+    }, 180);
+  };
+  armWatchdog();
   const step = now => {
-    if (anims.get(sc) !== anim) return;
+    if (anims.get(sc) !== anim) { clearTimeout(anim.timer); return; }
+    if (isUiPaused()) { clearTimeout(anim.timer); anims.delete(sc); set(anim.target); return; }
     const pos = axis === 'y' ? sc.scrollTop : sc.scrollLeft;
     // Défilement par l'utilisateur (molette, doigt) pendant l'animation : on le laisse faire
-    if (Math.abs(pos - anim.last) > 3) { anims.delete(sc); return; }
+    if (Math.abs(pos - anim.last) > 3) { clearTimeout(anim.timer); anims.delete(sc); return; }
     const dt = Math.min(64, now - anim.t);
     anim.t = now;
     const d = anim.target - pos;
-    if (Math.abs(d) < 1) { set(anim.target); anims.delete(sc); return; }
+    if (Math.abs(d) < 1) { clearTimeout(anim.timer); set(anim.target); anims.delete(sc); return; }
     // Rattrapage exponentiel indépendant de la fréquence de l'écran (60 ou 120 Hz)
     let move = d * (1 - Math.pow(0.78, dt / 16.7));
     if (Math.abs(move) < 1) move = Math.sign(d);
-    set(pos + move);
-    anim.last = axis === 'y' ? sc.scrollTop : sc.scrollLeft;
+    const next = Math.max(0, Math.min(anim.max, pos + move));
+    set(next);
+    // Ne pas relire scrollTop immédiatement après écriture (évite un layout sync par frame)
+    anim.last = next;
+    armWatchdog();
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
 /** Fait défiler juste assez pour montrer l'élément (marges : scroll-padding du conteneur). */
 function reveal(target, instant) {
+  let scY = null, r = null;
+  const k = uiZoom || 1;
   for (const axis of ['y', 'x']) {
     const sc = scrollerOf(target, axis);
+    if (axis === 'y') scY = sc;
     if (!sc) continue;
-    const cs = getComputedStyle(sc), r = target.getBoundingClientRect(), c = sc.getBoundingClientRect();
+    if (!r) r = target.getBoundingClientRect();
+    const cs = getComputedStyle(sc), c = sc.getBoundingClientRect();
     const cur = axis === 'y' ? sc.scrollTop : sc.scrollLeft, pos = posOf(sc, axis);
     const size = axis === 'y' ? sc.clientHeight : sc.clientWidth;
-    // Interface agrandie ou réduite (CSS zoom) : les rectangles sont à l'échelle de l'écran, le
-    // défilement à celle de la page
-    const k = (axis === 'y' ? c.height / sc.offsetHeight : c.width / sc.offsetWidth) || 1;
     // Position de l'élément dans le contenu du conteneur
     const start = (axis === 'y' ? r.top - c.top : r.left - c.left) / k + cur;
     const end = start + (axis === 'y' ? r.height : r.width) / k;
@@ -276,6 +291,17 @@ function reveal(target, instant) {
     else if (end + padB > want + size) want = Math.min(start - padA, end + padB - size);
     if (want !== pos) scrollToPos(sc, axis, want, instant);
   }
+  return { scY, rect: r };
+}
+
+// Nombre de colonnes d'une grille CSS mis en cache par largeur (évite getComputedStyle à chaque touche)
+function gridColumns(group) {
+  const w = group.clientWidth;
+  if (group._colsW === w && group._cols) return group._cols;
+  const cols = getComputedStyle(group).gridTemplateColumns.split(' ').filter(Boolean).length || 1;
+  group._colsW = w;
+  group._cols = cols;
+  return cols;
 }
 
 // Dernier élément visité d'un groupe (rangée, zone), s'il est toujours affiché
@@ -308,23 +334,34 @@ export function move(dir, { repeat = false } = {}) {
       }
     }
   }
-  // Dans les rangées et grilles, le voisin est connu sans mesurer toute la bibliothèque.
+  // Dans les rangées et grilles (Bibliothèque, Boutique, Émulation), le voisin est connu en O(1) sans mesurer toute la page.
   if (focused && focused.isConnected && scope().contains(focused) && !focused._dir) {
     const group = focused.parentElement;
-    if (focused.classList.contains('card') && group && (group.classList.contains('grid') || group.classList.contains('row'))) {
+    const isCard = focused.classList.contains('card') || focused.classList.contains('kw-tile');
+    const isGrid = group && (group.classList.contains('grid') || group.classList.contains('kw-grid') || group.classList.contains('store-grid'));
+    const isRow = group && (group.classList.contains('row') || group.classList.contains('kw-row'));
+    if (isCard && (isGrid || isRow)) {
       let candidate;
       if (dir === 'left' || dir === 'right') {
-        candidate = dir === 'right' ? focused.nextElementSibling : focused.previousElementSibling;
-        if (candidate && group.classList.contains('grid') && candidate.offsetTop !== focused.offsetTop) candidate = null;
-      } else if (group.classList.contains('grid')) {
-        const columns = getComputedStyle(group).gridTemplateColumns.split(' ').length;
-        const index = Array.prototype.indexOf.call(group.children, focused);
+        if (isGrid) {
+          const columns = gridColumns(group);
+          const index = focused.dataset.idx != null ? +focused.dataset.idx : Array.prototype.indexOf.call(group.children, focused);
+          const next = index + (dir === 'right' ? 1 : -1);
+          if (next >= 0 && next < group.children.length && Math.floor(next / columns) === Math.floor(index / columns)) {
+            candidate = group.children[next];
+          }
+        } else {
+          candidate = dir === 'right' ? focused.nextElementSibling : focused.previousElementSibling;
+        }
+      } else if (isGrid) {
+        const columns = gridColumns(group);
+        const index = focused.dataset.idx != null ? +focused.dataset.idx : Array.prototype.indexOf.call(group.children, focused);
         const next = index + (dir === 'down' ? columns : -columns);
         candidate = group.children[next];
         // Dernière ligne incomplète : garder la colonne la plus proche.
         if (!candidate && dir === 'down' && Math.floor(index / columns) < Math.floor((group.children.length - 1) / columns)) candidate = group.lastElementChild;
       }
-      if (candidate && candidate.hasAttribute('data-nav') && candidate.getClientRects().length) return setFocus(candidate);
+      if (candidate && candidate.hasAttribute('data-nav') && !candidate.hidden) return setFocus(candidate);
     }
   }
   let items = navItems();
@@ -364,9 +401,26 @@ export function move(dir, { repeat = false } = {}) {
   if (vertical && curRow) items = items.filter(e => !curRow.contains(e));
   const r = focused.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  // Grande grille (Bibliothèque / Émulation) : éviter de mesurer 500 cartes hors écran en entrant depuis le haut/bas
+  const gridLimits = new Map();
   const cands = [];
   for (const e of items) {
     if (e === focused) continue;
+    const p = e.parentElement;
+    if (vertical && p && p.children.length > 60 && (p.classList.contains('grid') || p.classList.contains('kw-grid') || p.classList.contains('store-grid'))) {
+      let lim = gridLimits.get(p);
+      if (!lim) {
+        const pr = p.getBoundingClientRect();
+        const cols = gridColumns(p);
+        const n = p.children.length;
+        if (dir === 'down' && pr.top >= r.bottom - 4) lim = { min: 0, max: Math.min(n - 1, cols * 2) };
+        else if (dir === 'up' && pr.bottom <= r.top + 4) lim = { min: Math.max(0, n - cols * 2), max: n - 1 };
+        else lim = { min: 0, max: n - 1 };
+        gridLimits.set(p, lim);
+      }
+      const idx = e.dataset.idx != null ? +e.dataset.idx : -1;
+      if (idx >= 0 && (idx < lim.min || idx > lim.max)) continue;
+    }
     const c = e.getBoundingClientRect();
     if (!c.width && !c.height) continue;
     const ex = c.left + c.width / 2, ey = c.top + c.height / 2;
@@ -505,7 +559,8 @@ export function glyph(k) {
 }
 
 export function renderHints() {
-  if (!$('#hints')) return; // widget Game Bar : pas de barre d'indications
+  const host = $('#hints');
+  if (!host) return; // widget Game Bar : pas de barre d'indications
   const L = topLayer(), P = currentPage();
   const h = (k, label) => {
     const keys = Array.isArray(k) ? k : [k];
@@ -513,8 +568,15 @@ export function renderHints() {
   };
   const right = (L && L.hints ? L.hints() : P && P.hints ? P.hints(P.params) : [['a', t('Sélectionner')], ['b', t('Retour')]]);
   const left = L && L.noGlobal ? [] : [['menu', t('Menu')], ['view', t('<span class="label-long">Accès rapide</span>')]];
-  $('#hints').innerHTML = `<span class="left">${left.map(x => h(...x)).join('')}</span>${right.map(x => h(...x)).join('')}`;
-  $$('.shoulder[data-glyph]').forEach(s => { s.innerHTML = glyph(s.dataset.glyph); });
+  const html = `<span class="left">${left.map(x => h(...x)).join('')}</span>${right.map(x => h(...x)).join('')}`;
+  if (host._lastHtml !== html) {
+    host._lastHtml = html;
+    host.innerHTML = html;
+  }
+  $$('.shoulder[data-glyph]').forEach(s => {
+    const g = glyph(s.dataset.glyph);
+    if (s._glyphHtml !== g) { s._glyphHtml = g; s.innerHTML = g; }
+  });
 }
 
 function setInput(mode, padStyle) {
@@ -661,6 +723,7 @@ export function setNativePads(list) {
   xpads = next;
   // Traité tout de suite, sans attendre l'image suivante (voir readPads)
   readPads();
+  if (next.length && !isUiPaused()) ensurePadLoop();
 }
 
 // Journal de l'app (diagnostic sur la console) : premier appui reçu par chaque source
@@ -687,17 +750,27 @@ let lastRead = 0;
 // leur arrivée), WebView2 n'est plus lu à chaque image (120 fois par seconde sur la ROG Ally) mais
 // 20 fois par seconde, 60 tant qu'une direction est tenue (répétition). Sans manette de l'app
 // (manette PlayStation, navigateur), lecture à chaque image comme avant.
-let rafOn = false;
+let rafOn = false, padTimer = 0;
 const nativeFeed = () => xpads.length > 0;
 function poll() {
   rafOn = false;
+  if (isUiPaused() && !mouseMode.on) return;
   readPads();
-  if (!nativeFeed() && canNavigate()) { rafOn = true; requestAnimationFrame(poll); }
+  if (!nativeFeed() && canNavigate() && !isUiPaused()) { rafOn = true; requestAnimationFrame(poll); }
 }
 function tickPads() {
-  if (performance.now() - lastRead > (nativeFeed() ? 40 : 100) && (!document.hidden || xpads.length || mouseMode.on)) readPads();
-  if (!rafOn && !nativeFeed() && canNavigate()) { rafOn = true; requestAnimationFrame(poll); }
-  setTimeout(tickPads, canNavigate() && Object.keys(heldBy).length ? 16 : 50);
+  padTimer = 0;
+  // Interface masquée derrière un jeu : zéro réveil JS (sauf mode souris actif)
+  if (isUiPaused() && !mouseMode.on) return;
+  if (performance.now() - lastRead > (nativeFeed() ? 40 : 100) && (!isUiPaused() || xpads.length || mouseMode.on)) readPads();
+  if (!rafOn && !nativeFeed() && canNavigate() && !isUiPaused()) { rafOn = true; requestAnimationFrame(poll); }
+  padTimer = setTimeout(tickPads, canNavigate() && Object.keys(heldBy).length ? 16 : 50);
+}
+function ensurePadLoop() {
+  if (GAMEBAR_PAGE) return;
+  if (isUiPaused() && !mouseMode.on) return;
+  if (!rafOn && !nativeFeed() && canNavigate() && !isUiPaused()) { rafOn = true; requestAnimationFrame(poll); }
+  if (!padTimer) padTimer = setTimeout(tickPads, 50);
 }
 // Widgets Game Bar, par-dessus un jeu : pas de lecture à chaque image (120 fois par seconde sur la
 // ROG Ally), qui prenait du temps au jeu. Le moniteur n'a pas besoin de manette ; le widget la lit
@@ -705,9 +778,12 @@ function tickPads() {
 // navigation paraissait molle).
 const GAMEBAR_PAGE = /\/(widget|monitor)\.html$/.exec(location.pathname);
 if (!GAMEBAR_PAGE) {
-  rafOn = true;
-  requestAnimationFrame(poll);
-  setTimeout(tickPads, 50);
+  ensurePadLoop();
+  on('ui-pause', paused => {
+    if (paused && !mouseMode.on) { clearTimeout(padTimer); padTimer = 0; }
+    else ensurePadLoop();
+  });
+  window.addEventListener('focus', ensurePadLoop);
 } else if (GAMEBAR_PAGE[1] === 'widget') {
   setInterval(() => { if (!document.hidden && document.hasFocus()) readPads(); }, 16);
 }
@@ -853,6 +929,7 @@ native.on(m => {
   // En sortant du mode souris, Start (encore tenu) et le reste ne doivent pas agir
   if (!m.on) swallow = true;
   document.body.classList.toggle('mouse-mode', mouseMode.on);
+  if (mouseMode.on) ensurePadLoop();
 });
 
 // ---------- Souris ----------

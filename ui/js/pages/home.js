@@ -133,6 +133,7 @@ definePage('home', {
       root.append(tile);
     }
     this.info = el('div', 'home-info');
+    this._infoHtml = '';
     if (!vis.length) this.info.innerHTML = t('<h1>Bibliothèque vide</h1><p>Aucun jeu détecté. Ajoutez-en un, ou activez la bibliothèque de démonstration dans les Paramètres.</p>');
     root.append(this.info);
 
@@ -147,9 +148,10 @@ definePage('home', {
       const collection = target.dataset.key?.startsWith('pin-collection:') && lib.collections.find(c => c.id === target.dataset.key.slice(15));
       const label = target.classList.contains('more-card') ? target.querySelector('div')?.textContent : target.querySelector(':scope > span')?.firstChild?.textContent;
       const detail = target.querySelector('small')?.textContent;
-      this.info.innerHTML = collection
+      const html = collection
         ? '<h1>' + esc(collection.name) + '</h1><p>' + tn(lib.visible().filter(g => collection.ids.includes(g.id)).length, '{n} jeu', '{n} jeux') + '</p>'
         : '<h1>' + esc(label || target.textContent.trim()) + '</h1>' + (detail ? '<p>' + esc(detail) + '</p>' : '');
+      if (this._infoHtml !== html) { this._infoHtml = html; this.info.innerHTML = html; }
       return;
     }
     setBackground(heroUrl(g));
@@ -164,14 +166,18 @@ definePage('home', {
     const ctaHtml = bigArt && target.dataset.key !== 'home-resume'
       ? `<span class="big-art-cta${inProgress ? ' is-running' : ''}">${icon('i-play')}${esc(inProgress ? t('Reprendre') : t('Jouer'))}</span>`
       : '';
-    this.info.innerHTML = `${titleHtml}
+    const html = `${titleHtml}
       <p>${ctaHtml}<span class="pill src" style="--src:${s.color}">${esc(g.systemName || (g.source === 'kaneplay' ? t("Streaming depuis vos PC") : s.label))}</span>
       ${(g.demo ? t("<span class=\"pill demo\">Démo</span>") : '') + padBadge}
       <span>${t('Dernière session : <b>{played}</b>', { played: fmt.played(g.lastPlayed) })}</span>
       ${g.playtime ? `<span>${icon('i-clock').replace('<svg', '<svg width="14" height="14" style="fill:currentColor;vertical-align:-2px;margin-right:4px"')}${fmt.playtime(g.playtime)}</span>` : ''}
       ${g.sizeOnDisk ? `<span>${fmt.size(g.sizeOnDisk)}</span>` : ''}
       ${m.genres && m.genres.length ? `<span>${esc(m.genres.slice(0, 3).join(' · '))}</span>` : ''}</p>`;
-    if (target.dataset.key === 'home-resume') { const h = this.info.querySelector('h1'); if (h) h.hidden = true; }
+    if (this._infoHtml !== html) {
+      this._infoHtml = html;
+      this.info.innerHTML = html;
+      if (target.dataset.key === 'home-resume') { const h = this.info.querySelector('h1'); if (h) h.hidden = true; }
+    }
   },
   leave() { document.body.classList.remove('big-art'); },
   // B sur l'accueil (rien derrière) : le menu principal, comme Select

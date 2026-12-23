@@ -100,7 +100,8 @@ function priceHtml(p) {
   return `<span class="store-price${isFree ? ' free' : ''}">${p.base && p.base !== p.final ? `<s>${esc(p.base)}</s> ` : ''}<b>${esc(label)}</b></span>`;
 }
 
-let feedCache = store.get('storeFeed', null);
+// Chargement paresseux du cache boutique (évite un JSON.parse synchrone au démarrage de KaneMode)
+let feedCache;
 
 definePage('store', {
   libBound: true,
@@ -115,6 +116,7 @@ definePage('store', {
     const root = this.el;
     root.innerHTML = '';
 
+    if (feedCache === undefined) feedCache = store.get('storeFeed', null);
     const data = this.data || feedCache || { profile: { topGenres: [], ownedCount: 0 }, forYou: [], free: [], promos: [], trending: [], wishlist: [] };
     this.itemsById = new Map();
 
@@ -262,10 +264,12 @@ definePage('store', {
     const gridItems = (this.tab === 'foryou' && !this.searchResults) ? list.slice(1) : list;
     if (gridItems.length) {
       const grid = el('div', 'store-grid');
-      for (const item of gridItems) {
+      gridItems.forEach((item, idx) => {
         this.itemsById.set(item.id, item);
-        grid.append(this.buildCard(item));
-      }
+        const card = this.buildCard(item);
+        card.dataset.idx = String(idx);
+        grid.append(card);
+      });
       root.append(grid);
     } else if (!list.length) {
       const msg = this.loading

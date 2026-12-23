@@ -391,19 +391,26 @@ namespace KaneMode {
       int cmd = 4; // MemoryPurgeStandbyList
       return NtSetSystemInformation(80 /* SystemMemoryListInformation */, ref cmd, 4) == 0;
     }
+    static readonly string[] TrimSafeNames = new string[] {
+      "msedge", "chrome", "firefox", "opera", "brave", "onedrive", "widgets", "widgetservice", "searchindexer", "teams", "ms-teams"
+    };
     public static long[] Clean(string skipName) {
       long before = AvailMb();
+      // Sur consoles/PC avec assez de mémoire libre (ex. ROG Ally X 24 Go), ne pas vider le cache disque Windows
+      if (before >= 4096) return new long[] { before, before, 0, 0, 0 };
       bool standby = false;
       try { standby = TryPurgeStandby(); } catch { }
       int myPid = System.Diagnostics.Process.GetCurrentProcess().Id;
       int mySession = System.Diagnostics.Process.GetCurrentProcess().SessionId;
       int trimmed = 0;
       string skip = (skipName ?? "").ToLowerInvariant();
+      // Ne vide jamais les processus système/hôte/boutiques/jeu : uniquement les tâches de fond non critiques
       foreach (var p in System.Diagnostics.Process.GetProcesses()) {
         try {
           if (p.Id == myPid || p.SessionId != mySession) continue;
           string n = p.ProcessName.ToLowerInvariant();
-          if (n == "kanemode" || n == "dwm" || n == "csrss" || n == "audiodg" || n == "explorer" || (skip.Length > 0 && n == skip)) continue;
+          if (skip.Length > 0 && n == skip) continue;
+          if (Array.IndexOf(TrimSafeNames, n) < 0) continue;
           IntPtr h = OpenProcess(0x0500 /* QUERY_INFORMATION | SET_QUOTA */, false, p.Id);
           if (h == IntPtr.Zero) continue;
           try { if (EmptyWorkingSet(h)) trimmed++; } finally { CloseHandle(h); }
@@ -419,13 +426,14 @@ namespace KaneMode {
   public static class Booster {
     [StructLayout(LayoutKind.Sequential)]
     struct POWER_THROTTLING { public uint Version, ControlMask, StateMask; }
+    struct SavedEntry { public uint Priority; public string Name; public long StartTicks; }
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll")] static extern uint GetPriorityClass(IntPtr h);
     [DllImport("kernel32.dll")] static extern bool SetPriorityClass(IntPtr h, uint cls);
     [DllImport("kernel32.dll")] static extern bool SetProcessInformation(IntPtr h, int infoClass, ref POWER_THROTTLING info, int size);
 
-    static readonly System.Collections.Generic.Dictionary<int, uint> Saved = new System.Collections.Generic.Dictionary<int, uint>();
+    static readonly System.Collections.Generic.Dictionary<int, SavedEntry> Saved = new System.Collections.Generic.Dictionary<int, SavedEntry>();
     static readonly string[] BgNames = new string[] {
       "msedge", "chrome", "firefox", "opera", "brave", "steamwebhelper", "epicwebhelper",
       "searchindexer", "onedrive", "widgets", "widgetservice", "phoneexperiencehost", "ms-teams", "teams"
@@ -452,7 +460,9 @@ namespace KaneMode {
           try {
             if (!Saved.ContainsKey(p.Id)) {
               uint prev = GetPriorityClass(h);
-              if (prev != 0) Saved[p.Id] = prev;
+              long startTicks = 0;
+              try { startTicks = p.StartTime.Ticks; } catch { }
+              if (prev != 0) Saved[p.Id] = new SavedEntry { Priority = prev, Name = n, StartTicks = startTicks };
             }
             if (isTarget) {
               SetEco(h, false);
@@ -470,12 +480,21 @@ namespace KaneMode {
       int restored = 0;
       var keys = new System.Collections.Generic.List<int>(Saved.Keys);
       foreach (int pid in keys) {
-        uint prev = Saved[pid];
+        SavedEntry entry = Saved[pid];
+        // Vérifie que le PID correspond toujours au même processus (nom + date de démarrage) avant restauration
+        try {
+          using (var p = System.Diagnostics.Process.GetProcessById(pid)) {
+            if (!string.Equals(p.ProcessName, entry.Name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (entry.StartTicks != 0) {
+              try { if (p.StartTime.Ticks != entry.StartTicks) continue; } catch { continue; }
+            }
+          }
+        } catch { continue; }
         IntPtr h = OpenProcess(0x0200 /* SET_INFORMATION */, false, pid);
         if (h != IntPtr.Zero) {
           try {
             SetEco(h, false);
-            if (SetPriorityClass(h, prev)) restored++;
+            if (SetPriorityClass(h, entry.Priority)) restored++;
           } catch { } finally { CloseHandle(h); }
         }
       }
@@ -591,6 +610,9 @@ $asusModes = @{ performance = 0; turbo = 1; silent = 2 }
 $asusWritten = $null # dernier profil ASUS écrit (console qui ne permet pas de le relire)
 $lenovoModes = @{ quiet = 1; balanced = 2; performance = 3; custom = 255 }
 
+$asusTdpLimits = @{ min = 7; max = 30; boostMax = 53 }
+$lenovoTdpLimits = @{ min = 5; max = 30; boostMax = 35 }
+
 function Vendor-State {
     if ($Vendor -eq 'asus' -and [KaneMode.Asus]::Available()) {
         $m = [KaneMode.Asus]::Get([KaneMode.Asus]::ThrottlePolicy)
@@ -600,16 +622,31 @@ function Vendor-State {
         $readable = [bool]$name
         if (-not $readable -and $script:asusWritten) { $name = $script:asusWritten }
         $limit = [KaneMode.Asus]::Get([KaneMode.Asus]::ChargeLimit)
-        return [ordered]@{ vendor = 'asus'; modes = @('silent', 'performance', 'turbo'); mode = $name; readable = $readable; tdp = @{ min = 7; max = 30; boostMax = 35 }; chargeLimit = if ($limit -ge 20 -and $limit -le 100) { $limit } else { $null } }
+        return [ordered]@{ vendor = 'asus'; modes = @('silent', 'performance', 'turbo'); mode = $name; readable = $readable; tdp = $asusTdpLimits; chargeLimit = if ($limit -ge 20 -and $limit -le 100) { $limit } else { $null } }
     }
     if ($Vendor -eq 'lenovo') {
         try {
             $m = Lenovo-Mode
             $name = ($lenovoModes.GetEnumerator() | Where-Object { $_.Value -eq $m } | Select-Object -First 1).Key
-            return [ordered]@{ vendor = 'lenovo'; modes = @('quiet', 'balanced', 'performance', 'custom'); mode = $name; tdp = @{ min = 5; max = 30; boostMax = 35 }; chargeLimit = $null }
+            return [ordered]@{ vendor = 'lenovo'; modes = @('quiet', 'balanced', 'performance', 'custom'); mode = $name; tdp = $lenovoTdpLimits; chargeLimit = $null }
         } catch { return [ordered]@{ vendor = 'lenovo'; error = $_.Exception.Message } }
     }
     $null
+}
+
+# Lecture légère dédiée au lancement d'un jeu (sans WMI luminosité, sans radios WinRT, sans audio COM)
+function Get-LaunchState {
+    $s = [ordered]@{}
+    $ac = [KaneMode.PowerSource]::OnAc()
+    $s.ac = if ($ac -ge 0) { [bool]$ac } else { $null }
+    try { $s.refresh = [ordered]@{ current = [KaneMode.Display]::CurrentHz() } } catch { $s.refresh = $null }
+    try { $s.resolution = [ordered]@{ current = [KaneMode.Display]::CurrentSize() } } catch { $s.resolution = $null }
+    try {
+        $eppAc = $null; $eppDc = $null
+        try { $eppAc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::Epp, $true); $eppDc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::Epp, $false) } catch { }
+        $s.cpu = [ordered]@{ maxAc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::MaxState, $true); maxDc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::MaxState, $false); boostAc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::Boost, $true); boostDc = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::Boost, $false); eppAc = $eppAc; eppDc = $eppDc }
+    } catch { $s.cpu = $null }
+    $s
 }
 
 function Get-State {
@@ -635,6 +672,7 @@ function Get-State {
 function Run($c) {
     switch ($c.cmd) {
         'state' { return Get-State }
+        'launchstate' { return Get-LaunchState }
         'volume' { [KaneMode.Audio]::SetVolume([int]$c.value); return @{ volume = [KaneMode.Audio]::GetVolume() } }
         'mute' { [KaneMode.Audio]::SetMute([bool]$c.value); return @{ muted = [KaneMode.Audio]::GetMute() } }
         'brightness' {
@@ -697,15 +735,19 @@ function Run($c) {
             if ($Vendor -eq 'asus') {
                 if (-not $asusModes.ContainsKey($c.value)) { throw 'Profil inconnu' }
                 $null = [KaneMode.Asus]::Set([KaneMode.Asus]::ThrottlePolicy, $asusModes[$c.value])
-                # Vérifié : la console doit vraiment être passée dans ce profil
+                # Vérifié : la console doit vraiment être passée dans ce profil.
+                # Sur ROG Ally X, le BIOS ne relit pas ThrottlePolicy et l'EC réinitialise les PPT
+                # de façon asynchrone : un délai ~400 ms évite qu'il n'écrase les PPT écrits juste après.
                 $ok = $false
+                $unreadable = $false
                 for ($i = 0; $i -lt 3 -and -not $ok; $i++) {
                     if ($i) { Start-Sleep -Milliseconds 150 }
                     $got = [KaneMode.Asus]::Get([KaneMode.Asus]::ThrottlePolicy)
-                    # Valeur illisible (certains BIOS) : rien à vérifier
-                    $ok = $got -eq $asusModes[$c.value] -or $got -notin $asusModes.Values
+                    if ($got -notin $asusModes.Values) { $unreadable = $true; $ok = $true }
+                    elseif ($got -eq $asusModes[$c.value]) { $ok = $true }
                 }
                 if (-not $ok) { throw "La console n'a pas accepté le profil $($c.value)" }
+                Start-Sleep -Milliseconds $(if ($unreadable) { 400 } else { 250 })
                 $script:asusWritten = "$($c.value)"
             } elseif ($Vendor -eq 'lenovo') {
                 if (-not $lenovoModes.ContainsKey($c.value)) { throw 'Profil inconnu' }
@@ -718,7 +760,7 @@ function Run($c) {
             $v = $c.value
             if ($v -is [int] -or $v -is [long] -or $v -is [double]) { $v = @{ spl = [int]$v; sppt = [int]$v; fppt = [int]$v } }
             else { $v = @{ spl = [int]$v.spl; sppt = [int]$v.sppt; fppt = [int]$v.fppt } }
-            $lim = (Vendor-State).tdp
+            $lim = if ($Vendor -eq 'asus' -and [KaneMode.Asus]::Available()) { $asusTdpLimits } elseif ($Vendor -eq 'lenovo') { $lenovoTdpLimits } else { $null }
             if (-not $lim) { throw 'Limite de puissance réglable seulement sur ROG Ally et Legion Go' }
             $spl = [Math]::Max($lim.min, [Math]::Min($lim.max, $v.spl))
             $sppt = [Math]::Max($spl, [Math]::Min($lim.boostMax, $v.sppt))
@@ -743,10 +785,11 @@ function Run($c) {
             return @{ cpuMax = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::MaxState, $true); verified = $true }
         }
         'boost' {
-            # 0 : désactivé ; 2 : agressif (valeur par défaut de Windows sur la plupart des PC)
-            $v = if ($c.value) { 2 } else { 0 }
+            # 0 : désactivé ; 2 : agressif ; 4 : Efficient Enabled (mode optimal APU AMD en TDP intermédiaire)
+            $v = if ($c.value -is [bool]) { if ($c.value) { 2 } else { 0 } } else { [Math]::Max(0, [Math]::Min(6, [int]$c.value)) }
             [KaneMode.Cpu]::Write([KaneMode.Cpu]::Boost, [uint32]$v)
-            return @{ boost = [KaneMode.Cpu]::Read([KaneMode.Cpu]::Boost, $true) -ne 0; verified = $true }
+            $cur = [int][KaneMode.Cpu]::Read([KaneMode.Cpu]::Boost, $true)
+            return @{ boost = $cur -ne 0; mode = $cur; verified = $true }
         }
         'epp' {
             # Energy Performance Preference (0 = priorité CPU max, 70-85 = priorité iGPU sur APU AMD)
@@ -766,7 +809,15 @@ function Run($c) {
                     try {
                         $reg = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
                         if (-not (Test-Path $reg)) { New-Item -Path $reg -Force | Out-Null }
-                        New-ItemProperty -Path $reg -Name "$($c.targetPath)" -Value 'GpuPreference=2;' -PropertyType String -Force | Out-Null
+                        # Fusionne GpuPreference=2; sans écraser les autres options DirectX (AutoHDREnable, SwapEffectUpgradeEnable…)
+                        $existing = (Get-ItemProperty -Path $reg -Name "$($c.targetPath)" -ErrorAction SilentlyContinue)."$($c.targetPath)"
+                        $s = if ($existing) { "$existing" } else { '' }
+                        if ($s -notmatch '(^|;)GpuPreference=2(;|$)') {
+                            $clean = $s -replace '(^|;)GpuPreference=\d+;?', '$1'
+                            $clean = $clean.TrimStart(';')
+                            $nextVal = 'GpuPreference=2;' + $clean
+                            New-ItemProperty -Path $reg -Name "$($c.targetPath)" -Value $nextVal -PropertyType String -Force | Out-Null
+                        }
                     } catch { }
                 }
                 $r = [KaneMode.Booster]::Apply($target)

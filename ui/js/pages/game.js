@@ -11,22 +11,34 @@ import { playGameMusic, stopGameMusic, toggleMuteGameMusic, isGameMusicMuted } f
 
 // ---------- Fond d'écran dynamique ----------
 const layers = $$('.bg-layer');
-let bgIdx = 0, bgWanted = '', bgTimer;
+let bgIdx = 0, bgWanted = '', bgTimer = 0, bgClearTimer = 0, bgImg = null;
 export function setBackground(src) {
   if (!src || src === bgWanted) return;
   bgWanted = src;
   clearTimeout(bgTimer);
   bgTimer = setTimeout(() => {
-    const img = new Image();
+    if (bgImg) { bgImg.onload = null; bgImg = null; }
+    const img = bgImg = new Image();
     img.decoding = 'async';
     img.onload = () => {
+      if (bgImg === img) bgImg = null;
       const applyBg = () => {
         if (bgWanted !== src) return;
+        const prev = layers[bgIdx];
         const next = layers[bgIdx ^ 1];
+        // will-change activé uniquement pendant le fondu, puis l'ancienne texture est libérée de la VRAM
+        prev.classList.add('switching');
+        next.classList.add('switching');
         next.style.backgroundImage = `url("${src}")`;
         next.classList.add('show');
-        layers[bgIdx].classList.remove('show');
+        prev.classList.remove('show');
         bgIdx ^= 1;
+        clearTimeout(bgClearTimer);
+        bgClearTimer = setTimeout(() => {
+          prev.classList.remove('switching');
+          next.classList.remove('switching');
+          if (!prev.classList.contains('show')) prev.style.backgroundImage = '';
+        }, 650);
       };
       if (img.decode) img.decode().catch(() => {}).then(applyBg);
       else applyBg();
@@ -653,14 +665,14 @@ async function gamePerfAdvancedDialog(g) {
   return gamePerfAdvancedDialog(g);
 }
 
-async function paintPerfButton(btn, g) {
+async function paintPerfButton(btn, g, statsPromise = null) {
   if (!btn || !g) return;
   try {
     const [modes, limits, atdpInfo, stats, opti] = await Promise.all([
       api.get('/api/game-mode').catch(() => ({})),
       api.get('/api/game-fps').catch(() => ({})),
       api.get('/api/auto-tdp').catch(() => ({ games: {} })),
-      api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}`).catch(() => ({})),
+      statsPromise || api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}`).catch(() => ({})),
       !g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay'
         ? api.get(`/api/upscalers/game?id=${encodeURIComponent(g.id)}`).catch(() => null)
         : Promise.resolve(null),
@@ -1214,6 +1226,10 @@ definePage('game', {
         toast(m ? t('Musique coupée') : t('Musique rétablie'));
       }, 'music-mute');
     }
+    // Requête /api/game-fps/stats partagée entre le bouton performance et le bandeau de stats (évite un doublon)
+    const fpsStatsPromise = !g.demo && !g.streamHost && g.type !== 'app'
+      ? api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}`).catch(() => ({}))
+      : null;
     // Mode de performance par jeu placé directement sur la fiche, juste après l'engrenage des paramètres
     const perfBtn = !g.demo && g.type === 'game'
       ? el('div', 'btn-perf', `${icon('i-bolt')}<span class="btn-perf-txt"><small>${esc(t('Mode performance'))}</small><b>${esc(t('Mode en cours'))}</b></span>`)
@@ -1221,7 +1237,7 @@ definePage('game', {
     if (perfBtn) {
       perfBtn.title = t('Performance du jeu');
       nav(perfBtn, () => gamePerfDialog(g), 'game-perf');
-      paintPerfButton(perfBtn, g);
+      paintPerfButton(perfBtn, g, fpsStatsPromise);
     }
     const stat = (label, value) => `<div class="stat"><small>${label}</small><b>${value}</b></div>`;
     const padStat = m.controller ? stat(t('Manette'), `<span class="pill pad ${m.controller === 'full' ? 'full' : 'part'}">${icon('i-gamepad')}${esc(m.controller === 'full' ? t('Compatible manette') : t('Compatibilité partielle'))}</span>`) : '';
@@ -1288,8 +1304,15 @@ definePage('game', {
       if (keepFocus) focusIn(tabsStrip, 'gtab:' + tid, { scroll: false });
     };
 
+    if (this._stickyObs) { this._stickyObs.disconnect(); this._stickyObs = null; }
     root.replaceChildren(sticky, hero, bar, tabsBar, slots.states, slots.ach, slots.about, slots.links);
-    root.onscroll = () => { sticky.classList.toggle('show', root.scrollTop > Math.max(120, hero.offsetHeight - 40)); };
+    // IntersectionObserver au lieu de onscroll + hero.offsetHeight (zéro travail JS ni reflow pendant le défilement)
+    this._stickyObs = new IntersectionObserver(entries => {
+      const entry = entries[0];
+      if (!entry) return;
+      sticky.classList.toggle('show', !entry.isIntersecting && root.scrollTop > 120);
+    }, { root, rootMargin: '-40px 0px 0px 0px', threshold: 0 });
+    this._stickyObs.observe(hero);
 
     // Succès Steam (cache de Steam sur ce PC) : progression, derniers débloqués, prochains à débloquer
     if (g.steamAppId) api.get(`/api/achievements?id=${encodeURIComponent(g.id)}`).then(r => {
@@ -1302,7 +1325,7 @@ definePage('game', {
       }).catch(() => {});
     }
     // Images/s mesurées sur cette console (pilote AMD), comme les moyennes des joueurs Steam Deck
-    if (!g.streamHost && g.type !== 'app') api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}`).then(r => {
+    if (fpsStatsPromise) fpsStatsPromise.then(r => {
       const top = r && r.modes && r.modes[0];
       if (top && this.g === g) stats.insertAdjacentHTML('beforeend', stat(t('Images/s sur cette console'), esc(t('{n} i/s en {mode}', { n: top.avg, mode: PERF_NAMES[top.mode] || top.mode }))));
     }).catch(() => {});
@@ -1360,7 +1383,10 @@ definePage('game', {
       stopGameMusic();
     }
   },
-  leave() { stopGameMusic(); },
+  leave() {
+    if (this._stickyObs) { this._stickyObs.disconnect(); this._stickyObs = null; }
+    stopGameMusic();
+  },
   hints() {
     const tabs = this.tabsList && this.tabsList.length > 1 ? [[['lb', 'rb'], t('<span class="label-long">Onglets</span>')]] : [];
     return [...tabs, ['x', t('Favori')], ['a', t('Sélectionner')], ['b', t('Retour')]];

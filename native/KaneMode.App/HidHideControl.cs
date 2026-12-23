@@ -58,6 +58,7 @@ internal sealed class HidHideControl
     /// </summary>
     public bool Apply(IReadOnlyCollection<string> hide, bool force = false)
     {
+        if (!force && hide.Count == 0 && _applied.Count == 0 && !_appliedActive) return true;
         var want = new HashSet<string>(hide, StringComparer.OrdinalIgnoreCase);
         bool active = want.Count > 0;
         if (!force && want.SetEquals(_applied) && active == _appliedActive) return true;
@@ -200,36 +201,45 @@ internal sealed class HidHideControl
     /// <summary>Chemin supplémentaire à autoriser dans HidHide (ex. msedgewebview2.exe actif de WebView2).</summary>
     public static string? ExtraAllowedExecutable { get; set; }
 
+    private static string[]? _cachedStaticWhitelist;
+
     private static IEnumerable<string> WhitelistExecutables()
     {
-        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!string.IsNullOrEmpty(Environment.ProcessPath)) paths.Add(Environment.ProcessPath);
-        if (!string.IsNullOrEmpty(ExtraAllowedExecutable) && File.Exists(ExtraAllowedExecutable)) paths.Add(ExtraAllowedExecutable);
-        // L'Explorateur Windows héberge le Multitâche (Vue des tâches / XamlExplorerHostIslandWindow) et
-        // ne lance jamais de jeu dans son propre processus : il doit toujours voir la manette intégrée.
-        try
+        var staticList = _cachedStaticWhitelist;
+        if (staticList == null)
         {
-            string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-            if (File.Exists(explorer)) paths.Add(explorer);
-        }
-        catch { }
-        // En mode Xbox Full Screen Experience, Windows ne livre la manette qu'au processus qui a le focus
-        // clavier/entrée (msedgewebview2.exe hébergé dans KaneMode) : il doit figurer en liste blanche.
-        try
-        {
-            foreach (string baseDir in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrEmpty(Environment.ProcessPath)) found.Add(Environment.ProcessPath);
+            // L'Explorateur Windows héberge le Multitâche (Vue des tâches / XamlExplorerHostIslandWindow) et
+            // ne lance jamais de jeu dans son propre processus : il doit toujours voir la manette intégrée.
+            try
             {
-                if (string.IsNullOrEmpty(baseDir)) continue;
-                string root = Path.Combine(baseDir, "Microsoft", "EdgeWebView", "Application");
-                if (!Directory.Exists(root)) continue;
-                foreach (string dir in Directory.GetDirectories(root))
+                string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                if (File.Exists(explorer)) found.Add(explorer);
+            }
+            catch { }
+            // En mode Xbox Full Screen Experience, Windows ne livre la manette qu'au processus qui a le focus
+            // clavier/entrée (msedgewebview2.exe hébergé dans KaneMode) : il doit figurer en liste blanche.
+            try
+            {
+                foreach (string baseDir in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
                 {
-                    string cand = Path.Combine(dir, "msedgewebview2.exe");
-                    if (File.Exists(cand)) paths.Add(cand);
+                    if (string.IsNullOrEmpty(baseDir)) continue;
+                    string root = Path.Combine(baseDir, "Microsoft", "EdgeWebView", "Application");
+                    if (!Directory.Exists(root)) continue;
+                    foreach (string dir in Directory.GetDirectories(root))
+                    {
+                        string cand = Path.Combine(dir, "msedgewebview2.exe");
+                        if (File.Exists(cand)) found.Add(cand);
+                    }
                 }
             }
+            catch { }
+            staticList = found.ToArray();
+            _cachedStaticWhitelist = staticList;
         }
-        catch { }
+        var paths = new HashSet<string>(staticList, StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrEmpty(ExtraAllowedExecutable) && File.Exists(ExtraAllowedExecutable)) paths.Add(ExtraAllowedExecutable);
         return paths;
     }
 

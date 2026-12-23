@@ -18,6 +18,7 @@ test('Images/s par jeu : moyenne par mode, au moins une minute de mesures, plus 
   for (let i = 0; i < 24; i++) { s.record('steam:1', 'performance', i < 12 ? 60 : 40); clock += 5000; }
   for (let i = 0; i < 5; i++) s.record('steam:1', 'eco', 30); // trop peu : pas affiché
   s.record('steam:1', 'performance', 0); // pas de mesure (aucun jeu 3D devant)
+  s.record('steam:1', 'performance', 4); // écran de chargement figé (< 8 i/s) ignoré
   s.flush();
   const r = s.summary('steam:1');
   assert.deepEqual(r.modes.map(m => [m.mode, m.avg]), [['performance', 50]]);
@@ -35,6 +36,11 @@ test('Limites accordées à l’écran : diviseurs de la fréquence, sinon une f
   assert.equal(pacing.alignedLimits([60, 120], 120).some(l => l.fps === 45), false, '45 i/s saccade sur 120 Hz');
   // Écran inconnu : l'ancienne liste, sans fréquence
   assert.deepEqual(pacing.alignedLimits([], null)[0], { fps: 30, hz: null });
+  // Écran VRR / FreeSync 120 Hz (ROG Ally / Ally X) : autorise 45, 48, 50, 72 et 90 i/s en gardant 120 Hz
+  const vrr = pacing.alignedLimits([60, 120], 120, { vrr: true });
+  for (const f of [40, 45, 48, 50, 60, 72, 90, 120]) {
+    assert.deepEqual(vrr.find(l => l.fps === f), { fps: f, hz: 120 }, `VRR 120 Hz doit proposer ${f} i/s à 120 Hz`);
+  }
 });
 
 // Faux cache de Steam (KeyValues binaire)

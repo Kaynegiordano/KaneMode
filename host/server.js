@@ -80,7 +80,22 @@ const ART_KINDS = ['portrait', 'hero', 'logo', 'header', 'icon'];
 
 // ---------------------------------------------------------------- utilitaires
 // Lecture et écriture sûres des fichiers de données (copie de secours, remplacement d'un coup)
-const { readJson, writeJson } = require('./lib/jsonfile');
+// Cache mémoire en écriture synchrone pour config.json et state.json (évite des dizaines de readFileSync/min)
+const jsonfile = require('./lib/jsonfile');
+const HOT_JSON_FILES = new Set([FILES.config, FILES.state]);
+const hotJsonCache = new Map();
+const readJson = (f, d) => {
+  if (HOT_JSON_FILES.has(f)) {
+    if (!hotJsonCache.has(f)) hotJsonCache.set(f, jsonfile.readJson(f, null));
+    const hit = hotJsonCache.get(f);
+    return hit === null ? d : structuredClone(hit);
+  }
+  return jsonfile.readJson(f, d);
+};
+const writeJson = (f, v) => {
+  jsonfile.writeJson(f, v);
+  if (HOT_JSON_FILES.has(f)) hotJsonCache.set(f, structuredClone(v));
+};
 const str = v => (typeof v === 'string' && v ? v : null); // PowerShell sérialise parfois « rien » en {}
 const isFile = p => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 const safeId = id => String(id).replace(/[^\w.-]+/g, '_');
@@ -235,7 +250,9 @@ const entriesCache = new Map();
 function allEntries(withDemo) {
   const key = withDemo ? 'demo' : 'real';
   const hit = entriesCache.get(key);
-  if (hit && hit.version === version && Date.now() - hit.at < 5000) return hit.value;
+  // En jeu, évite de reconstruire toute la bibliothèque toutes les 5 s pendant fpsSampler (TTL 60 s en jeu, 15 s dans l'UI)
+  const ttl = fpsScope.front ? 15000 : 60000;
+  if (hit && hit.version === version && Date.now() - hit.at < ttl) return hit.value;
   const value = buildEntries(withDemo);
   value.byId = new Map(value.games.map(g => [g.id, g]));
   entriesCache.set(key, { version, at: Date.now(), value });
@@ -407,16 +424,31 @@ function publicEntry(g, st, cfg) {
 
 // ---------------------------------------------------------------- réglages système, profils d'énergie
 device.setCacheFile(path.join(DATA, 'device.json'));
+device.setRefreshGuard(() => fpsScope.front);
 const sysctl = syscontrol.create(async () => syscontrol.vendorOf((await device.info()).handheld));
 const dolby = dolbyLib.create({ launch: target => run(target) });
 const PERF_MODES = ['eco', 'balanced', 'performance'];
-// Puissance des profils ASUS en watts, [sur batterie, sur secteur] (valeurs d'Armoury Crate SE). Elle
-// est imposée avec le profil (les trois limites SPL, sPPT et fPPT égales) : sans cela, une puissance
-// réglée à la main ou par un autre programme pouvait rester en place et le mode ne changeait rien.
+// Enveloppes TDP réalistes des profils ASUS { spl, sppt, fppt }, [sur batterie, sur secteur].
+// Conserver la réserve sPPT/fPPT (jusqu'à 43/53 W sur secteur) préserve les 1 % lows sur Z1 Extreme.
 const ASUS_WATTS = {
-  'rog-ally': { silent: [10, 10], performance: [15, 15], turbo: [25, 30] },
-  'rog-ally-x': { silent: [13, 13], performance: [17, 17], turbo: [25, 30] },
+  'rog-ally': {
+    silent: [{ spl: 10, sppt: 15, fppt: 18 }, { spl: 10, sppt: 15, fppt: 18 }],
+    performance: [{ spl: 15, sppt: 20, fppt: 25 }, { spl: 15, sppt: 20, fppt: 25 }],
+    turbo: [{ spl: 25, sppt: 30, fppt: 35 }, { spl: 30, sppt: 43, fppt: 53 }],
+  },
+  'rog-ally-x': {
+    silent: [{ spl: 13, sppt: 15, fppt: 18 }, { spl: 13, sppt: 15, fppt: 18 }],
+    performance: [{ spl: 17, sppt: 25, fppt: 30 }, { spl: 17, sppt: 25, fppt: 30 }],
+    turbo: [{ spl: 25, sppt: 30, fppt: 35 }, { spl: 30, sppt: 43, fppt: 53 }],
+  },
+  'rog-xbox-ally': {
+    silent: [{ spl: 13, sppt: 15, fppt: 18 }, { spl: 13, sppt: 15, fppt: 18 }],
+    performance: [{ spl: 17, sppt: 25, fppt: 30 }, { spl: 17, sppt: 25, fppt: 30 }],
+    turbo: [{ spl: 25, sppt: 30, fppt: 35 }, { spl: 30, sppt: 43, fppt: 53 }],
+  },
 };
+const tdpSplOf = tdp => (typeof tdp === 'number' ? tdp : (tdp && Number.isFinite(tdp.spl) ? tdp.spl : null));
+const isVrrDisplay = (hh, scr) => !!(hh && /^(rog-|legion-go-2|zotac-zone)/.test(hh.id) && scr && Array.isArray(scr.available) && Math.max(0, ...scr.available) >= 120);
 /**
  * Modes de performance KaneMode : chacun règle ensemble le mode d'alimentation de Windows, la limite
  * et le turbo du processeur et, sur une console reconnue, le profil du constructeur (puissance et
@@ -489,6 +521,7 @@ const upscalers = upscalersLib.create({
     if (gpus.some(g => String(g.vendor || '').toUpperCase() === '1002')) return 'amd';
     return 'amd';
   },
+  isAntiCheat: g => autoDirectPads(g, g && (g.steamAppId || (meta[g.id] || {}).steamId)),
 });
 const perfGuard = gamePerfGuardLib.create({ gfx });
 const amdPerf = amdPerfLib.create({
@@ -553,7 +586,13 @@ const autoTdp = autoTdpLib.create({
     const lim = (st && st.vendor && st.vendor.tdp) || (ryzenadj.isReady() ? ryzenadjLib.DEFAULT_LIMITS : null);
     if (!lim) return null;
     const c = config();
-    const cur = typeof c.customTdp === 'number' ? c.customTdp : (c.customTdp && c.customTdp.spl) || null;
+    let cur = tdpSplOf(c.customTdp);
+    // Sans TDP manuel, initialiser Auto-TDP sur le vrai TDP du profil actif (évite de partir de 19 W en Turbo 30 W)
+    if (cur == null && PERF_MODES.includes(c.perfMode)) {
+      const hh = (await device.info().catch(() => ({}))).handheld;
+      const ac = keeper.ac != null ? keeper.ac : (st && st.ac);
+      cur = tdpSplOf(perfPreset(c.perfMode, { ...st, ac }, hh && hh.id).tdp);
+    }
     return { ...lim, current: cur };
   },
   applyTdp: async watts => {
@@ -612,8 +651,11 @@ async function keepPerf(reason) {
   if (keeper.busy) return;
   keeper.busy = true;
   try {
-    await powerController.sync({ refresh: reason === 'sortie de veille' });
+    // Pendant qu'Auto-TDP pilote les watts, ne pas réécraser le TDP sauf sortie de veille ou arrêt explicite
+    const autoTdpDriving = autoTdp.isActive() && !['sortie de veille', 'fin Auto-TDP', 'arrêt Auto-TDP', 'retour KaneMode'].includes(reason);
+    if (!autoTdpDriving) await powerController.sync({ refresh: reason === 'sortie de veille' });
     if (Date.now() - keeper.quiet < 4000) return;
+    if (autoTdpDriving) return;
     const hh = (await device.info().catch(() => ({}))).handheld;
     if (!syscontrol.vendorOf(hh)) return;
     const pol = await sysctl.policy();
@@ -637,8 +679,8 @@ async function keepPerf(reason) {
           return;
         }
         console.log(`Mode ${c.perfMode} rétabli : la console était passée en profil ${pol.vendor}`);
-        // Ne pas écraser le profil CPU/GPU (Boost OFF / EPP) propre au jeu en cours
-        const applyP = gameCpuState.id && gameCpuState.id === fpsScope.game ? { ...p, boost: undefined, epp: undefined } : p;
+        // Ne pas écraser le profil CPU/GPU (Boost / EPP) propre au jeu en cours
+        const applyP = gameCpuState.id && gameCpuState.id === fpsScope.game ? { ...p, boost: undefined, epp: undefined, powerMode: undefined } : p;
         await sysctl.apply(applyP);
       } else if (acChanged || reason) {
         // Même profil : la puissance est remise (le secteur change celle du profil Turbo)
@@ -662,7 +704,7 @@ const PROFILE_FIELDS = {
   mode: v => PERF_MODES.includes(v),
   powerMode: v => ['efficiency', 'balanced', 'performance'].includes(v),
   vendor: v => /^[a-z]{3,12}$/.test(v),
-  tdp: v => (Number.isInteger(v) && v >= 5 && v <= 40) || (v && typeof v === 'object' && ['spl', 'sppt', 'fppt'].every(k => Number.isInteger(v[k]) && v[k] >= 5 && v[k] <= 40)),
+  tdp: v => (Number.isInteger(v) && v >= 5 && v <= 40) || (v && typeof v === 'object' && Number.isInteger(v.spl) && v.spl >= 5 && v.spl <= 40 && ['sppt', 'fppt'].every(k => Number.isInteger(v[k]) && v[k] >= 5 && v[k] <= 55)),
   cpuMax: v => Number.isInteger(v) && v >= 30 && v <= 100,
   boost: v => typeof v === 'boolean',
   refresh: v => Number.isInteger(v) && v >= 30 && v <= 500,
@@ -932,23 +974,30 @@ async function steamCdn(steamId, kind) {
   const hit = cached(base);
   if (hit) return hit;
   if (recentMiss(base)) return null;
-  const urls = [];
-  for (const f of REMOTE[kind] || []) for (const h of HOSTS) urls.push(`${h}/${steamId}/${f}`);
-  const m = Object.values(meta).find(x => x.steamId === steamId && x.headerUrl);
-  if (kind === 'header' && m) urls.push(m.headerUrl);
-  let unavailable = false;
-  for (const u of urls) {
-    try {
-      const r = await fetch(u, { signal: AbortSignal.timeout(8000) });
-      if (r.status !== 404 && r.status !== 410 && !r.ok) unavailable = true;
-      if (!r.ok || !(r.headers.get('content-type') || '').startsWith('image/')) continue;
-      const file = base + (u.includes('.png') ? '.png' : '.jpg');
-      fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
-      return file;
-    } catch { unavailable = true; } // panne réseau : réessayer au prochain affichage
-  }
-  if (!unavailable) fs.writeFileSync(base + '.miss', '');
-  return null;
+  if (artPending.has(base)) return artPending.get(base);
+  const promise = (async () => {
+    const urls = [];
+    for (const f of REMOTE[kind] || []) for (const h of HOSTS) urls.push(`${h}/${steamId}/${f}`);
+    if (kind === 'header') {
+      const m = Object.values(meta).find(x => x.steamId === steamId && x.headerUrl);
+      if (m) urls.push(m.headerUrl);
+    }
+    let unavailable = false;
+    for (const u of urls) {
+      try {
+        const r = await fetch(u, { signal: AbortSignal.timeout(8000) });
+        if (r.status !== 404 && r.status !== 410 && !r.ok) unavailable = true;
+        if (!r.ok || !(r.headers.get('content-type') || '').startsWith('image/')) continue;
+        const file = base + (u.includes('.png') ? '.png' : '.jpg');
+        fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+        return file;
+      } catch { unavailable = true; } // panne réseau : réessayer au prochain affichage
+    }
+    if (!unavailable) fs.writeFileSync(base + '.miss', '');
+    return null;
+  })().finally(() => artPending.delete(base));
+  artPending.set(base, promise);
+  return promise;
 }
 
 /** Ordre : choix de l'utilisateur > fichier local (Steam, grid, scan) > SteamGridDB / boutique Steam > rien. */
@@ -1128,18 +1177,27 @@ const fpsStats = require('./lib/fps-stats').create({
   read: () => readJson(path.join(DATA, 'game-fps-stats.json'), {}),
   write: d => writeJson(path.join(DATA, 'game-fps-stats.json'), d),
 });
-const fpsSampler = { busy: false };
+const fpsSampler = { busy: false, vendor: null, gameId: null, skip: false };
 setInterval(async () => {
   const id = fpsScope.game;
   if (!id || fpsScope.front || fpsSampler.busy) return;
   const started = recentLaunch.get(id);
   if (started && Date.now() - started < 30e3) return;
-  const e = findEntry(id);
-  if (!e || e.source === 'kaneplay' || e.streamHost) return;
+  // Mémorise si le jeu courant est éligible (évite findEntry / allEntries toutes les 5 s en plein jeu)
+  if (fpsSampler.gameId !== id) {
+    const e = findEntry(id);
+    fpsSampler.gameId = id;
+    fpsSampler.skip = !e || e.source === 'kaneplay' || !!e.streamHost;
+  }
+  if (fpsSampler.skip) return;
   fpsSampler.busy = true;
   try {
-    const st = await gfx.state();
-    if (!st || !st.available || st.vendor !== 'amd') return;
+    if (!fpsSampler.vendor) {
+      const st = await gfx.state();
+      if (!st || !st.available) return;
+      fpsSampler.vendor = st.vendor;
+    }
+    if (fpsSampler.vendor !== 'amd') return;
     const live = await gfx.live();
     if (live && live.fps > 0) {
       const c = config();
@@ -1278,22 +1336,24 @@ const emuDisplay = { screenH: 1080, tier: 'low' };
 function detectDisplay() {
   const cache = path.join(DATA, 'emu-cache', 'display.json');
   Object.assign(emuDisplay, readJson(cache, {}));
-  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_VideoController | Select-Object Name, CurrentVerticalResolution | ConvertTo-Json -Compress'],
-    { windowsHide: true, timeout: 20000 }, (err, out) => {
-      if (err) return;
-      try {
-        const list = [].concat(JSON.parse(String(out)) || []);
-        const h = Math.max(0, ...list.map(v => +v.CurrentVerticalResolution || 0));
-        // Carte dédiée (GeForce, Radeon RX, Arc) : résolutions plus hautes ; sinon puce intégrée (ROG Ally)
-        const high = list.some(v => /nvidia|geforce|rtx|radeon\s*(rx|pro)|\barc\b/i.test(v.Name || ''));
-        // Processeur et mémoire (Preset IA : profil de la machine qui lance le jeu)
-        const cpus = os.cpus();
-        Object.assign(emuDisplay, { screenH: h || 1080, tier: high ? 'high' : 'low', gpu: list.map(v => v.Name).join(', '),
-          cpu: ((cpus[0] || {}).model || '').trim(), threads: cpus.length, ram: Math.round(os.totalmem() / 2 ** 30) });
-        writeJson(cache, emuDisplay);
-        console.log(`Émulation : écran ${emuDisplay.screenH} lignes, carte ${emuDisplay.gpu} (${emuDisplay.tier === 'high' ? 'dédiée' : 'intégrée'}), ${emuDisplay.cpu} (${emuDisplay.threads} fils), ${emuDisplay.ram} Go`);
-      } catch { /* relevé illisible : valeurs précédentes */ }
+  // Réutilise device.info() (déjà relevé au démarrage) au lieu de relancer un PowerShell Win32_VideoController
+  device.info().then(dev => {
+    if (!dev || !dev.ok) return;
+    const list = dev.gpus || [];
+    const h = Math.max(0, ...list.map(v => +v.height || 0));
+    const high = list.some(v => /nvidia|geforce|rtx|radeon\s*(rx|pro)|\barc\b/i.test(v.name || ''));
+    const cpus = os.cpus();
+    Object.assign(emuDisplay, {
+      screenH: h || emuDisplay.screenH || 1080,
+      tier: high ? 'high' : 'low',
+      gpu: list.map(v => v.name).join(', '),
+      cpu: ((cpus[0] || {}).model || '').trim(),
+      threads: cpus.length,
+      ram: Math.round(os.totalmem() / 2 ** 30),
     });
+    writeJson(cache, emuDisplay);
+    console.log(`Émulation : écran ${emuDisplay.screenH} lignes, carte ${emuDisplay.gpu} (${emuDisplay.tier === 'high' ? 'dédiée' : 'intégrée'}), ${emuDisplay.cpu} (${emuDisplay.threads} fils), ${emuDisplay.ram} Go`);
+  }).catch(() => { /* relevé indisponible : valeurs précédentes */ });
 }
 // Filtres et formats de RetroArch (préréglages slang livrés avec RetroArch, pilote Direct3D 11)
 const RA_SHADERS = {
@@ -1621,8 +1681,8 @@ function sendFile(res, file, req) {
     // Empreinte (taille + date) : le navigateur garde le fichier et demande seulement s'il a changé
     // (réponse 304 sans contenu). Sans elle, chaque jaquette était retéléchargée à chaque affichage.
     const etag = `W/"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
-    // Les URLs des visuels portent leur révision ; retour de fiche sans requête supplémentaire.
-    const cacheControl = req && req.url.startsWith('/art/') && req.url.includes('?') ? 'private, max-age=300' : 'no-cache';
+    // Les URLs des visuels portent leur révision (?v=, ?local=, ?r=) : cache long 24 h sans revalidation inutile.
+    const cacheControl = req && req.url.startsWith('/art/') && req.url.includes('?') ? 'private, max-age=86400' : 'no-cache';
     if (req && req.headers['if-none-match'] === etag) {
       res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });
       return res.end();
@@ -2181,20 +2241,25 @@ const routes = {
     const gcpu = amdPerfLib.normalizeGameCpu((cfgBefore.gameCpu || {})[id]);
     const cperf = amdPerf.prefs();
     const isLocalGame = !b.dry && e.installed !== false && !emuOnly && e.source !== 'kaneplay' && !e.streamHost;
+    // Lecture légère unique (résolution, fréquence, CPU, source secteur) au lieu de 3 sysctl.state(true) complets
+    const launchSt = isLocalGame && (gres || ghz || gcpu || cperf.autoGpuPriority)
+      ? await sysctl.call('launchstate').catch(() => sysctl.state(true).catch(() => null))
+      : null;
+    const targetExe = isLocalGame && (cperf.gameBooster || cperf.ramCleanOnLaunch) ? (upscalersLib.resolveGameExe(e) || '') : '';
+    const targetName = targetExe ? path.basename(targetExe, path.extname(targetExe)) : '';
     // Neutralise AVANT l'ouverture de l'exécutable les réglages doublons en jeu (GameUserSettings.ini) et dans le pilote
     if (isLocalGame) {
       await perfGuard.beforeLaunch(e, { mode: gm, fps: gfps, refresh: ghz, opti: upscalers.gameStatus(e), hdr: ghdr }).catch(() => {});
-      // Purge RAM (Standby List / Working Set) avant le lancement pour éviter le swap sur consoles 16 Go
+      // Purge RAM prudente (sautée automatiquement si RAM libre >= 4 Go, exclut le jeu et les services hôte)
       if (cperf.ramCleanOnLaunch) {
-        sysctl.call('ramclean').then(rc => {
+        sysctl.call('ramclean', { skip: targetName }).then(rc => {
           if (rc && rc.freedMb > 32) console.log(`RAM libérée avant ${e.name} : +${rc.freedMb} Mo`);
         }).catch(() => {});
       }
       // Résolution propre au jeu (+ RSR AMD optionnel), appliquée AVANT l'ouverture de l'exécutable
       if (gres) {
         try {
-          const stNow = await sysctl.state(true);
-          const curRes = (stNow.resolution || {}).current;
+          const curRes = (launchSt && launchSt.resolution || {}).current;
           if (curRes && curRes !== gres.size) {
             await sysctl.call('resolution', { value: gres.size });
             let enabledRsr = false;
@@ -2223,7 +2288,7 @@ const routes = {
     // (pas pour un jeu streamé : il tourne sur le PC, l'écran de la console n'a pas à changer)
     if (r.ok && !b.dry && e.installed !== false && ghz && e.source !== 'kaneplay' && !e.streamHost) {
       try {
-        const cur = ((await sysctl.state(true)).refresh || {}).current;
+        const cur = (launchSt && launchSt.refresh || {}).current;
         if (cur && cur !== ghz) {
           await sysctl.call('refresh', { value: ghz });
           Object.assign(gameScreen, { id, prev: gameScreen.id ? gameScreen.prev : cur, hz: ghz });
@@ -2240,27 +2305,46 @@ const routes = {
         keeperQuiet();
       } catch (err) { console.error('Mode du jeu :', err.message); }
     }
-    // Budget CPU/GPU par jeu (ou priorité GPU automatique sur APU AMD pour les jeux PC 3D hors émulation)
+    // Budget CPU/GPU par jeu (ou priorité GPU adaptative au TDP sur APU AMD pour les jeux PC 3D hors émulation)
     let effectiveCpu = gcpu;
     if (!effectiveCpu && isLocalGame && cperf.autoGpuPriority && e.source !== 'rom') {
       const dev = await device.info().catch(() => null);
       const gpus = (dev && dev.gpus) || [];
       const isAmdApu = gpus.some(g => String(g.vendor || '').toUpperCase() === '1002')
         && !gpus.some(g => String(g.vendor || '').toUpperCase() === '10DE');
-      if (isAmdApu) effectiveCpu = { ...amdPerfLib.CPU_GPU_PRESETS.gpu, gpuClock: null };
+      if (isAmdApu) {
+        const cNow = config();
+        const activeMode = PERF_MODES.includes(gm) ? gm : cNow.perfMode;
+        const onAc = launchSt && launchSt.ac != null ? launchSt.ac : (keeper.ac ?? false);
+        let effTdp = tdpSplOf(cNow.customTdp);
+        if (effTdp == null && PERF_MODES.includes(activeMode)) {
+          const hhId = dev && dev.handheld ? dev.handheld.id : null;
+          const v = hhId && ASUS_WATTS[hhId];
+          const vKey = activeMode === 'eco' ? 'silent' : activeMode === 'performance' ? 'turbo' : 'performance';
+          effTdp = v && v[vKey] ? tdpSplOf(v[vKey][onAc ? 1 : 0]) : (activeMode === 'eco' ? 12 : activeMode === 'performance' ? 28 : 17);
+        }
+        effectiveCpu = amdPerfLib.adaptiveCpuForTdp(effTdp);
+      }
     }
     if (r.ok && isLocalGame && effectiveCpu) {
       try {
-        const stCpu = (await sysctl.state(true)).cpu;
-        const prevBoost = stCpu ? (stCpu.boostAc !== 0) : null;
-        const prevEpp = stCpu && Number.isInteger(stCpu.eppAc) ? stCpu.eppAc : null;
+        const stCpu = launchSt && launchSt.cpu ? launchSt.cpu : (await sysctl.call('launchstate').catch(() => ({}))).cpu;
+        const onAc = launchSt && launchSt.ac != null ? launchSt.ac : true;
+        const prevBoost = stCpu ? (onAc ? stCpu.boostAc : stCpu.boostDc) : null;
+        const prevEpp = stCpu && Number.isInteger(onAc ? stCpu.eppAc : stCpu.eppDc) ? (onAc ? stCpu.eppAc : stCpu.eppDc) : null;
         let hadGpuClock = false;
-        if (typeof effectiveCpu.boost === 'boolean') await sysctl.call('boost', { value: effectiveCpu.boost });
+        // Sous Windows 11, l'overlay « performance » écrase PERFEPP : on laisse l'overlay équilibré pour que l'EPP s'applique
+        if (Number.isInteger(effectiveCpu.epp)) await sysctl.call('powermode', { value: 'balanced' }).catch(() => {});
+        if (typeof effectiveCpu.boost === 'boolean' || Number.isInteger(effectiveCpu.boost)) await sysctl.call('boost', { value: effectiveCpu.boost });
         if (Number.isInteger(effectiveCpu.epp)) await sysctl.call('epp', { value: effectiveCpu.epp });
         if (effectiveCpu.gpuClock && ryzenadj.isReady()) {
           await ryzenadj.applyGpuClock(effectiveCpu.gpuClock).then(() => { hadGpuClock = true; }).catch(() => {});
-        } else if (effectiveCpu.preset && amdPerfLib.CPU_GPU_PRESETS[effectiveCpu.preset] && ryzenadj.isReady()) {
-          await ryzenadj.applyPowerBias(amdPerfLib.CPU_GPU_PRESETS[effectiveCpu.preset].powerBias).catch(() => {});
+        } else if (ryzenadj.isReady()) {
+          const activePreset = (cfgBefore.gamePresets || {})[id];
+          const bias = activePreset === 'fps_max' || activePreset === 'boost_720p' || gm === 'performance'
+            ? 'max'
+            : (gm === 'eco' ? 'eco' : (effectiveCpu.preset === 'cpu' ? 'cpu' : 'balanced'));
+          await ryzenadj.applyPowerBias(bias).catch(() => {});
         }
         Object.assign(gameCpuState, {
           id,
@@ -2273,15 +2357,16 @@ const routes = {
     }
     // Game Booster temps réel : priorité du jeu + EcoQoS sur les tâches de fond + GPU Haute Performance Windows
     if (r.ok && isLocalGame && cperf.gameBooster) {
-      const targetExe = upscalersLib.resolveGameExe(e) || '';
-      const targetName = targetExe ? path.basename(targetExe, path.extname(targetExe)) : '';
       const targetPath = cperf.gpuHighPerf && targetExe && fs.existsSync(targetExe) ? targetExe : '';
       clearGameBoostTimers();
       gameBoostState.id = id;
       gameBoostState.active = true;
+      let regDone = false;
       const runBoost = () => {
         if (!gameBoostState.active || gameBoostState.id !== id) return;
-        sysctl.call('gameboost', { on: true, targetName, targetPath }).catch(() => {});
+        const sendPath = regDone ? '' : targetPath;
+        regDone = true;
+        sysctl.call('gameboost', { on: true, targetName, targetPath: sendPath }).catch(() => {});
       };
       runBoost();
       for (const delay of [2500, 7500, 15000]) gameBoostState.timers.push(setTimeout(runBoost, delay));
@@ -2389,13 +2474,13 @@ const routes = {
       sysctl.state(true).then(st => ((st.resolution || {}).current === size && prev ? sysctl.call('resolution', { value: prev }).then(() => console.log(`Résolution remise à ${prev} après le jeu`)) : null))
         .catch(err => console.error('Résolution après le jeu :', err.message));
     }
-    // Restauration CPU Boost, EPP et horloge iGPU
+    // Restauration CPU Boost, EPP et horloge iGPU (attendue avant la remise du mode d'énergie pour éviter une course)
     if (gameCpuState.id === id) {
       const { prevBoost, prevEpp, hadGpuClock } = gameCpuState;
       Object.assign(gameCpuState, { id: null, prevBoost: null, prevEpp: null, hadGpuClock: false });
-      if (typeof prevBoost === 'boolean') sysctl.call('boost', { value: prevBoost }).catch(() => {});
-      if (Number.isInteger(prevEpp)) sysctl.call('epp', { value: prevEpp }).catch(() => {});
-      if (hadGpuClock && ryzenadj.isReady()) ryzenadj.applyGpuClock(0).catch(() => {});
+      if (typeof prevBoost === 'boolean' || Number.isInteger(prevBoost)) await sysctl.call('boost', { value: prevBoost }).catch(() => {});
+      if (Number.isInteger(prevEpp)) await sysctl.call('epp', { value: prevEpp }).catch(() => {});
+      if (hadGpuClock && ryzenadj.isReady()) await ryzenadj.applyGpuClock(0).catch(() => {});
     }
     // Fréquence de l'écran du jeu : celle d'avant revient, sauf si elle a été changée entre-temps
     if (gameScreen.id === id) {
@@ -2728,14 +2813,15 @@ const routes = {
     if (typeof b.id !== 'string' || !b.id) return json(res, 400, { error: 'Jeu inconnu' });
     // Profil 1 clic (Fluidité max, Boost extrême 720p, Fluide & Autonomie, Qualité native, ou Par défaut)
     if (Object.hasOwn(b, 'preset')) {
-      const [sysSt, gfxSt] = await Promise.all([sysctl.state().catch(() => null), gfx.state().catch(() => null)]);
+      const [sysSt, gfxSt, dev] = await Promise.all([sysctl.state().catch(() => null), gfx.state().catch(() => null), device.info().catch(() => null)]);
       const scr = sysSt && sysSt.refresh;
       const resInfo = sysSt && sysSt.resolution;
+      const vrr = isVrrDisplay(dev && dev.handheld, scr);
       const built = amdPerfLib.buildGamePreset(b.preset, {
         resolutions: resInfo && Array.isArray(resInfo.available) ? resInfo.available : [],
         currentRes: resInfo ? resInfo.current : null,
         rsrSupported: !!(gfxSt && gfxSt.available && gfxSt.vendor === 'amd' && gfxSt.rsr),
-        limits: framePacing.alignedLimits(scr && scr.available, scr && scr.current),
+        limits: framePacing.alignedLimits(scr && scr.available, scr && scr.current, { vrr }),
       });
       if (!built) return json(res, 400, { error: 'Profil inconnu' });
       const c = config();
@@ -2851,12 +2937,14 @@ const routes = {
       cpu: (c.gameCpu || {})[id] ?? null,
     };
     if (q.get('limits') === '1') {
-      const [sysSt, gfxSt] = await Promise.all([sysctl.state().catch(() => null), gfx.state().catch(() => null)]);
+      const [sysSt, gfxSt, dev] = await Promise.all([sysctl.state().catch(() => null), gfx.state().catch(() => null), device.info().catch(() => null)]);
       const scr = sysSt && sysSt.refresh;
       const resInfo = sysSt && sysSt.resolution;
+      const vrr = isVrrDisplay(dev && dev.handheld, scr);
       Object.assign(out, {
         screen: scr ? scr.current : null,
-        limits: framePacing.alignedLimits(scr && scr.available, scr && scr.current),
+        vrr,
+        limits: framePacing.alignedLimits(scr && scr.available, scr && scr.current, { vrr }),
         currentRes: resInfo ? resInfo.current : null,
         resolutions: resInfo && Array.isArray(resInfo.available) ? resInfo.available : [],
         rsrSupported: !!(gfxSt && gfxSt.available && gfxSt.vendor === 'amd' && gfxSt.rsr),
@@ -2926,11 +3014,16 @@ const routes = {
   // KaneMode passe au premier plan ou le quitte (app native) : la limite d'images suit
   'POST /api/graphics/front': async (req, res) => {
     const b = await readBody(req);
+    const wasFront = fpsScope.front;
     fpsScope.front = !!b.front;
-    // Retour sur KaneMode : un jeu lancé qui n'a jamais démarré rend le HDR au passage suivant
+    // Retour sur KaneMode : rattrape les contrôles différés pendant la partie (scans, ROMs, HDR, Auto-TDP)
     if (fpsScope.front) {
       autoHdr.front();
       if (autoTdp.reset()) keepPerf('retour KaneMode').catch(() => {});
+      if (!wasFront) {
+        if (libDeferred) { const why = libDeferred; libDeferred = null; rescanSoon(why, 1500); }
+        if (emuDeferred) { emuDeferred = false; setTimeout(() => { try { checkEmuGames('retour sur KaneMode'); } catch { /* ignoré */ } }, 1500); }
+      }
     }
     try { json(res, 200, withFps(await applyFpsScope())); }
     catch (e) { json(res, 200, { error: e.message }); }
@@ -3013,7 +3106,7 @@ const routes = {
     try {
       const st = b.action === 'disable'
         ? upscalers.disableForGame(g)
-        : await upscalers.enableForGame(g, { preset: String(b.preset || 'performance'), fg: b.fg !== false });
+        : await upscalers.enableForGame(g, { preset: String(b.preset || 'performance'), fg: b.fg === true, force: !!b.force });
       const c = config();
       const sync = perfGuard.syncConfig(g, {
         mode: (c.gameModes || {})[g.id] ?? null,
@@ -3030,11 +3123,11 @@ const routes = {
   'GET /api/power/badge': async (req, res, q) => {
     const pol = await sysctl.policy().catch(() => ({}));
     const out = { ac: pol.ac ?? null, saver: !!pol.saver, mode: config().perfMode || null, vendor: pol.vendor || null };
-    // Panneau Batterie : puissance de chaque mode sur la source actuelle (ROG Ally)
+    // Panneau Batterie : puissance (SPL) de chaque mode sur la source actuelle (ROG Ally)
     if (q.get('full') === '1') {
       const st = await sysctl.state().catch(() => null);
       const hh = (await device.info().catch(() => ({}))).handheld;
-      out.watts = Object.fromEntries(PERF_MODES.map(m => [m, perfPreset(m, { ...st, ac: pol.ac ?? (st && st.ac) }, hh && hh.id).tdp ?? null]));
+      out.watts = Object.fromEntries(PERF_MODES.map(m => [m, tdpSplOf(perfPreset(m, { ...st, ac: pol.ac ?? (st && st.ac) }, hh && hh.id).tdp)]));
       out.handheld = hh ? hh.id : null;
     }
     json(res, 200, out);
@@ -3272,7 +3365,7 @@ const storageMover = storageMoveLib.createMover({
     const ud = str(readJson(FILES.library, {}).steamUserdata);
     return ud ? path.dirname(ud) : null;
   },
-  isGameRunning: id => fpsScope.gameId === id && !fpsScope.front,
+  isGameRunning: id => fpsScope.game === id && !fpsScope.front,
   updateCustomPath: (id, oldDir, newDir) => {
     const custom = readJson(FILES.custom, []);
     const idx = custom.findIndex(c => c.id === id);
@@ -3356,7 +3449,7 @@ const libSig = () => {
   const l = readJson(FILES.library, {});
   return JSON.stringify([(l.games || []).map(g => [g.id, g.installDir, g.sizeOnDisk]), (l.launchers || []).map(x => [x.id, x.installed])]);
 };
-let libScan = null, libAgain = false, libLast = 0, libTimer = null;
+let libScan = null, libAgain = false, libLast = 0, libTimer = null, libDeferred = null, emuDeferred = false;
 function rescanLibrary(reason) {
   if (libScan) { libAgain = true; return libScan; }
   libScan = (async () => {
@@ -3372,8 +3465,13 @@ function rescanLibrary(reason) {
   return libScan;
 }
 function rescanSoon(reason, delay = 3000) {
+  // Jamais de scan PowerShell pendant qu'un jeu est au premier plan : différé au retour sur KaneMode
+  if (!fpsScope.front) { libDeferred = reason; return; }
   clearTimeout(libTimer);
-  libTimer = setTimeout(() => rescanLibrary(reason), delay);
+  libTimer = setTimeout(() => {
+    if (!fpsScope.front) { libDeferred = reason; return; }
+    rescanLibrary(reason);
+  }, delay);
 }
 
 const watches = new Map();
@@ -3433,7 +3531,10 @@ watchEmuGames();
 // Jeux ajoutés pendant que KaneMode était fermé, puis contrôle léger toutes les 30 s
 setTimeout(() => { try { if (isFile(FILES.library)) checkEmuGames('démarrage'); } catch (e) { console.error('Émulation :', e.message); } }, 3000);
 setTimeout(detectDisplay, 4000);
-setInterval(() => { try { checkEmuGames('contrôle du dossier'); } catch (e) { console.error('Émulation :', e.message); } }, 30e3).unref();
+setInterval(() => {
+  if (!fpsScope.front) { emuDeferred = true; return; }
+  try { checkEmuGames('contrôle du dossier'); } catch (e) { console.error('Émulation :', e.message); }
+}, 30e3).unref();
 if (!isFile(FILES.library)) {
   console.log('Premier lancement : analyse de la bibliothèque');
   runPs('scan.ps1', ['-DataDir', DATA]).then(() => { scanEmulation(); version++; watchStores(); });
@@ -3486,3 +3587,16 @@ setTimeout(async () => {
     if (dirty) writeJson(FILES.config, c);
   } catch { /* pas de GPU réglable */ }
 }, 2500);
+
+// Arrêt propre : enregistre les mesures d'images/s en attente et ferme les sous-processus persistants
+let shuttingDown = false;
+function gracefulShutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  try { fpsStats.flush(); } catch { /* ignoré */ }
+  try { sysctl.stop(); } catch { /* ignoré */ }
+  try { gfx.stop(); } catch { /* ignoré */ }
+  process.exit(0);
+}
+process.on('SIGTERM', gracefulShutdown);
+process.on('SIGINT', gracefulShutdown);

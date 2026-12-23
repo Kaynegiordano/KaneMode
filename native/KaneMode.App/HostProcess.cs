@@ -12,6 +12,10 @@ namespace KaneMode;
 /// </summary>
 public sealed class HostProcess : IDisposable
 {
+    // Clients HTTP statiques partagés : évite d'allouer un SocketsHttpHandler et de laisser des sockets TIME_WAIT
+    private static readonly HttpClient ProbeHttp = new() { Timeout = TimeSpan.FromSeconds(1) };
+    private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
+
     private Process? _process;
     private bool _disposed;
 
@@ -69,7 +73,6 @@ public sealed class HostProcess : IDisposable
         _process.BeginOutputReadLine();
         _process.BeginErrorReadLine();
 
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(1) };
         var deadline = DateTime.UtcNow.AddSeconds(20);
         while (DateTime.UtcNow < deadline)
         {
@@ -79,12 +82,12 @@ public sealed class HostProcess : IDisposable
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, Url + "/api/status");
                 req.Headers.Add("X-KaneMode", "1");
-                using var res = await http.SendAsync(req, token);
+                using var res = await ProbeHttp.SendAsync(req, token);
                 if (res.StatusCode == HttpStatusCode.OK) return;
             }
             catch (HttpRequestException) { /* pas encore prêt */ }
             catch (TaskCanceledException) when (!token.IsCancellationRequested) { }
-            await Task.Delay(150, token);
+            await Task.Delay(40, token);
         }
         throw new TimeoutException("L'hôte KaneMode ne répond pas.");
     }
@@ -97,10 +100,9 @@ public sealed class HostProcess : IDisposable
         {
             try
             {
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
                 using var req = new HttpRequestMessage(HttpMethod.Post, Url + path) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
                 req.Headers.Add("X-KaneMode", "1");
-                using var res = await http.SendAsync(req);
+                using var res = await SharedHttp.SendAsync(req);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { Log.Write($"Hôte : {path} sans réponse ({ex.Message})"); }
         });
@@ -134,13 +136,13 @@ public sealed class HostProcess : IDisposable
         if (_process is not { HasExited: false } || Port == 0) return;
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromMilliseconds(1500) };
+            using var cts = new CancellationTokenSource(1500);
             using var req = new HttpRequestMessage(HttpMethod.Post, Url + "/api/graphics/front")
             {
                 Content = new StringContent("{\"front\":false}", System.Text.Encoding.UTF8, "application/json"),
             };
             req.Headers.Add("X-KaneMode", "1");
-            using var res = http.Send(req);
+            using var res = SharedHttp.Send(req, cts.Token);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { /* hôte déjà arrêté */ }
     }

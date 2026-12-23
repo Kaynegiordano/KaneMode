@@ -34,7 +34,8 @@ function create({ read, write, now = Date.now }) {
   return {
     /** Une mesure (images/s) du jeu au premier plan, dans le mode de performance en cours. */
     record(id, mode, fps) {
-      if (!id || !(fps > 0) || fps > 1000) return;
+      // Ignore les écrans de chargement figés (< 8 i/s) qui fausseraient durablement le « plus bas »
+      if (!id || !(fps >= 8) || fps > 1000) return;
       const m = MODES.includes(mode) ? mode : 'custom';
       const all = load();
       const g = (all[id] ??= {});

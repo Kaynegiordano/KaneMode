@@ -115,6 +115,7 @@ public partial class MainWindow
             foreach (IntPtr h in GameWindows(s)) s.Pushed.Add(h);
         }
         _game = s;
+        _perf.SetGameRunning(true);
         _pads.QuitArmed = id.StartsWith("rom:", StringComparison.Ordinal);
         _xbox.SetGameProfile(_pads.QuitArmed ? null : s.PadProfile);
         _xbox.SetGameLaunching(!_pads.QuitArmed && !s.DirectPads && !alreadyRunning);
@@ -137,6 +138,7 @@ public partial class MainWindow
         _gameTimer?.Stop();
         _gameTimer = null;
         _game = null;
+        _perf.SetGameRunning(false);
         _pads.QuitArmed = false;
         Topmost = false;
         _xbox.SetGameProfile(null);
@@ -175,16 +177,18 @@ public partial class MainWindow
         if (_game == null || !_game.Cover) return;
         _game.Cover = false;
         Topmost = false;
-        if (_game.Seen) { _xbox.SetGameLaunching(false); _xbox.Wake(); }
+        if (_game.Seen) { _xbox.SetGameLaunching(false); _xbox.Wake(); _perf.ProbeAfterReturn(); }
     }
 
     private void GameTick(GameState s)
     {
         double elapsed = (DateTime.UtcNow - s.Started).TotalSeconds;
-        // Jeu lancé depuis plus de 90 s : vérifié chaque seconde (le retour sur KaneMode à sa fermeture
-        // reste rapide), moins de travail pris au jeu pendant toute la partie
-        if (s.Seen && elapsed > 90 && _gameTimer != null && _gameTimer.Interval < TimeSpan.FromSeconds(1)) _gameTimer.Interval = TimeSpan.FromSeconds(1);
-        bool running = IsRunning(s);
+        // Jeu lancé depuis plus de 90 s : vérifié toutes les 2 s (retour rapide à la fermeture, 2× moins de réveils)
+        if (s.Seen && elapsed > 90 && _gameTimer != null && _gameTimer.Interval < TimeSpan.FromSeconds(2))
+            _gameTimer.Interval = TimeSpan.FromSeconds(2);
+        // Une seule énumération des processus du dossier par tick (partagée entre IsRunning et NewGameWindow)
+        List<uint>? dirPids = s.Dir != null ? Native.ProcessesIn(s.Dir) : null;
+        bool running = IsRunning(s, dirPids);
         LogForeground(s);
 
         // Smart Launch Watcher : pendant les 90 premières secondes, détecte tout de suite les fenêtres
@@ -193,8 +197,9 @@ public partial class MainWindow
         if (s.Launched && elapsed < 90 && (s.Cover || !s.Seen || s.BlockerWindow != IntPtr.Zero))
             CheckLaunchBlockers(s);
 
-        // Nouvelle fenêtre du jeu : devant, une fois
-        IntPtr win = NewGameWindow(s);
+        // Nouvelle fenêtre du jeu : devant, une fois (inutile d'énumérer EnumWindows en régime établi si la fenêtre est déjà active)
+        bool steadyWindow = s.Seen && elapsed > 90 && s.Window != IntPtr.Zero && Native.IsAppWindow(s.Window);
+        IntPtr win = steadyWindow ? IntPtr.Zero : NewGameWindow(s, dirPids);
         if (win != IntPtr.Zero)
         {
             bool first = s.Window == IntPtr.Zero;
@@ -282,6 +287,7 @@ public partial class MainWindow
         Native.Raise(win);
         Native.PlaceBelow(Hwnd, win);
         s.InsistUntil = DateTime.UtcNow.AddSeconds(4);
+        _perf.ProbeAfterReturn();
     }
 
     /// <summary>
@@ -304,9 +310,9 @@ public partial class MainWindow
         if (_game != null) _game.InsistUntil = DateTime.MinValue;
     }
 
-    private bool IsRunning(GameState s)
+    private bool IsRunning(GameState s, List<uint>? dirPids = null)
     {
-        if (s.Dir != null && Native.ProcessesIn(s.Dir).Count > 0) return true;
+        if (s.Dir != null && (dirPids ?? Native.ProcessesIn(s.Dir)).Count > 0) return true;
         if (s.SteamAppId != 0 && SteamRunning(s.SteamAppId)) return true;
         return s.Window != IntPtr.Zero && WindowAlive(s);
     }
@@ -368,10 +374,10 @@ public partial class MainWindow
     }
 
     /// <summary>Fenêtres visibles des processus du jeu (dossier connu), la plus grande d'abord.</summary>
-    private List<IntPtr> GameWindows(GameState s)
+    private List<IntPtr> GameWindows(GameState s, List<uint>? dirPids = null)
     {
         if (s.Dir == null) return new();
-        var pids = new HashSet<uint>(Native.ProcessesIn(s.Dir));
+        var pids = new HashSet<uint>(dirPids ?? Native.ProcessesIn(s.Dir));
         if (pids.Count == 0) return new();
         return Native.VisibleWindows()
             .Where(h => pids.Contains(Native.WindowProcessId(h)) && Native.IsAppWindow(h) && BigEnough(h))
@@ -380,11 +386,11 @@ public partial class MainWindow
     }
 
     /// <summary>Fenêtre du jeu pas encore mise devant (dossier connu, ou lanceur/jeu installé dans un autre dossier).</summary>
-    private IntPtr NewGameWindow(GameState s)
+    private IntPtr NewGameWindow(GameState s, List<uint>? dirPids = null)
     {
         if (s.Dir != null)
         {
-            IntPtr inDir = GameWindows(s).FirstOrDefault(h => !s.Pushed.Contains(h));
+            IntPtr inDir = GameWindows(s, dirPids).FirstOrDefault(h => !s.Pushed.Contains(h));
             if (inDir != IntPtr.Zero) return inDir;
             // Lanceur ou jeu installé hors du dossier de la boutique (ex. Infinity Nikki Epic/standalone, anti-triche) :
             // tant que le jeu principal n'a pas de fenêtre active, toute nouvelle fenêtre d'application est adoptée.
@@ -437,6 +443,7 @@ public partial class MainWindow
             {
                 s.SecureDesktopNotified = true;
                 DropLaunchCover();
+                ResumeWebView();
                 Log.Write($"Smart Launch Watcher : bureau sécurisé (UAC) détecté pour {s.Id}, écran de lancement retiré");
                 Post(new { type = "launch-blocker", id = s.Id, kind = "uac", title = "Autorisation administrateur Windows", autoMouse = false });
             }
@@ -503,6 +510,7 @@ public partial class MainWindow
     /// <summary>KaneMode revient devant quand le jeu est fermé.</summary>
     private void BackToKaneMode()
     {
+        ResumeWebView();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Maximized;
         Show();
         Native.Raise(Hwnd);
@@ -514,6 +522,7 @@ public partial class MainWindow
     /// </summary>
     private void ReturnFromGame(string id)
     {
+        ResumeWebView();
         if (!_externalOpen.Active) BackToKaneMode();
         Post(new { type = "game-ended", id });
     }

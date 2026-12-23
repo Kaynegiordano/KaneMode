@@ -1,6 +1,6 @@
 // Paramètres, organisés comme SteamOS : catégories à gauche, réglages à droite.
 import { t, tn, tx, locale, LANGS, lang } from '../i18n.js';
-import { el, esc, icon, api, lib, settings, saveSettings, effectiveSettings, setAppearance, sourceOf, toast, busy, fmt, native, mergeOrder, sfx } from '../core.js';
+import { el, esc, icon, api, lib, settings, saveSettings, effectiveSettings, setAppearance, sourceOf, toast, busy, fmt, native, mergeOrder, sfx, on, isUiPaused } from '../core.js';
 import { definePage, nav, padLive, mouseDiagnostic, focusIn, go, focused, setFocus, renderHints, refresh, narrowSettingsMq } from '../nav.js';
 import { segmented, switchRow, openKeyboard, confirmDialog, dialog } from '../widgets.js';
 import { pickFile } from './add.js';
@@ -126,6 +126,18 @@ function orderList(s, items, orderKey, hiddenKey, prefix) {
 const scaleSeg = key => segmented([90, 100, 110, 125, 150].map(v => ({ value: v, label: v + ' %' })), effectiveSettings().uiScale, v => setAppearance('uiScale', +v), key);
 
 let page;
+// Timers actifs de la page Paramètres (nettoyés dans leave() pour éviter toute fuite en arrière-plan)
+const settingsTimers = new Set();
+const trackInterval = (fn, ms) => {
+  const id = setInterval(fn, ms);
+  settingsTimers.add(id);
+  return id;
+};
+const untrackInterval = id => {
+  if (!id) return;
+  clearInterval(id);
+  settingsTimers.delete(id);
+};
 
 // État de la manette Xbox pour les jeux, donné par l'app (pilotes, manette branchée, mode télé)
 let xboxState = null;
@@ -312,17 +324,17 @@ async function updatesBlock(s) {
       } else if (j.phase === 'downloading') {
         const pct = j.total ? Math.min(100, Math.round(100 * j.received / j.total)) : 0;
         infoRow(box, t('Téléchargement de la version {a}… {pct} %', { a: esc(j.version), pct }), t('{size} sur {size2}', { size: fmt.size(j.received), size2: fmt.size(j.total) }));
-        clearInterval(timer);
-        timer = setInterval(() => draw(), 1000);
+        untrackInterval(timer);
+        timer = trackInterval(() => draw(), 1000);
       } else if (j.phase === 'ready' && j.version === l.latest.version) {
-        clearInterval(timer);
+        untrackInterval(timer); timer = 0;
         actionRow(box, 'i-download2', t('Installer la version {a}', { a: esc(l.latest.version) }), t('KaneMode se ferme, s’installe et se relance tout seul (environ 30 secondes)'), async () => {
           if (!(await confirmDialog(t('Installer la mise à jour ?'), t('KaneMode va se fermer pendant l’installation, puis se relancer. Les jeux en cours ne sont pas fermés.'), t('Installer')))) return;
           try { await api.post('/api/update/apply'); busy(t('Installation de la mise à jour…')); }
           catch (e) { toast(e.message, { error: true }); }
         }, 'upd-apply');
       } else {
-        clearInterval(timer);
+        untrackInterval(timer); timer = 0;
         if (j.phase === 'error') infoRow(box, t('<span class="dot-ko"></span>Échec du téléchargement'), esc(j.error || ''));
         actionRow(box, 'i-download2', t('Télécharger la version {a}', { a: esc(l.latest.version) }), t('{size} · empreinte SHA-256 vérifiée', { size: fmt.size(l.latest.msix.size) }), async () => {
           try { await api.post('/api/update/download'); } catch (e) { return toast(e.message, { error: true }); }
@@ -368,11 +380,12 @@ async function driversBlock(s) {
           if (!(await confirmDialog(t('Installer les pilotes ?'), t('Windows va demander l’autorisation de l’administrateur. Pendant l’installation, l’écran peut clignoter ou s’éteindre un instant.'), t('Installer')))) return;
           try { await api.post('/api/drivers/install', { ids: items.map(i => i.id) }); toast(t('Installation lancée · acceptez la demande de Windows')); }
           catch (e) { return toast(e.message, { error: true }); }
-          // Suivi jusqu'à la fin de l'installation
-          const timer = setInterval(async () => {
+          // Suivi jusqu'à la fin de l'installation (arrêté aussi si on quitte Paramètres)
+          const timer = trackInterval(async () => {
+            if (!box.isConnected) { untrackInterval(timer); return; }
             const now = await api.get('/api/drivers').catch(() => null);
             if (!now || now.installing) return;
-            clearInterval(timer);
+            untrackInterval(timer);
             const r = now.install;
             if (!r) toast(t('Installation annulée'), { error: true });
             else if (r.ok) toast(`${tn(r.installed, '{n} pilote installé', '{n} pilotes installés')}${r.reboot ? ` · ${t('redémarrez pour terminer')}` : ''}`, { notify: true });
@@ -1461,33 +1474,49 @@ page = definePage('settings', {
     return false;
   },
   live() {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    if (isUiPaused() || !this.el.classList.contains('active') || this.section !== 'pad') return;
+    // Références DOM mises en cache une fois (zéro querySelectorAll / allocation par frame à 120 Hz)
+    const btns = [...this.buttons.children];
+    const dots = [...this.sticks.querySelectorAll('i')];
+    const detail = this.mouseStatus.querySelector('small');
+    const statuses = {
+      off: t('Activez le mode souris puis déplacez le stick droit.'),
+      idle: t('En attente d’un mouvement du stick droit.'),
+      moving: t('Windows accepte les mouvements du curseur.'),
+      rejected: t('Windows refuse les mouvements du curseur.'),
+      desktop: t('Le bureau Windows courant suspend les entrées.'),
+      suspended: t('Entrées suspendues pendant la veille ou le verrouillage.'),
+      'no-controller': t('Aucune manette détectée'),
+    };
     const tick = () => {
-      if (!this.el.classList.contains('active') || this.section !== 'pad') return;
+      if (isUiPaused() || !this.el.classList.contains('active') || this.section !== 'pad') { this.raf = 0; return; }
       if (padLive.connected) {
         const html = `<div class="txt"><b>${esc(tx(padLive.id.replace(/\(.*?\)/g, '').trim()) || t('Manette'))}</b><small>${tn(padLive.connected, '{n} manette connectée', '{n} manettes connectées')} · ${/054c/i.test(padLive.id) ? 'PlayStation' : t('Xbox / standard')}</small></div>`;
         if (this.padName._lastHtml !== html) { this.padName._lastHtml = html; this.padName.innerHTML = html; }
       }
-      [...this.buttons.children].forEach((b, i) => b.classList.toggle('on', !!padLive.buttons[i]));
+      for (let i = 0; i < btns.length; i++) btns[i].classList.toggle('on', !!padLive.buttons[i]);
       const [lx, ly, rx, ry] = padLive.axes;
-      const dots = this.sticks.querySelectorAll('i');
-      dots[0].style.transform = `translate(${lx * 27}px, ${ly * 27}px)`;
-      dots[1].style.transform = `translate(${rx * 27}px, ${ry * 27}px)`;
-      const statuses = {
-        off: t('Activez le mode souris puis déplacez le stick droit.'),
-        idle: t('En attente d’un mouvement du stick droit.'),
-        moving: t('Windows accepte les mouvements du curseur.'),
-        rejected: t('Windows refuse les mouvements du curseur.'),
-        desktop: t('Le bureau Windows courant suspend les entrées.'),
-        suspended: t('Entrées suspendues pendant la veille ou le verrouillage.'),
-        'no-controller': t('Aucune manette détectée'),
-      };
+      dots[0].style.transform = `translate3d(${lx * 27}px, ${ly * 27}px, 0)`;
+      dots[1].style.transform = `translate3d(${rx * 27}px, ${ry * 27}px, 0)`;
       const status = (statuses[mouseDiagnostic.status] || statuses.idle) + ' ' + t('Mouvements acceptés : {accepted} · refusés : {rejected}', mouseDiagnostic);
-      const detail = this.mouseStatus.querySelector('small');
       if (detail.textContent !== status) detail.textContent = status;
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
   },
-  leave() { cancelAnimationFrame(this.raf); clearTimeout(this.hover); },
+  leave() {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    clearTimeout(this.hover);
+    for (const id of settingsTimers) clearInterval(id);
+    settingsTimers.clear();
+  },
   hints: () => [['a', t('Modifier')], ['b', t('Retour')]],
+});
+on('ui-pause', paused => {
+  if (!page) return;
+  if (paused) { cancelAnimationFrame(page.raf); page.raf = 0; }
+  else if (page.el.classList.contains('active') && page.section === 'pad' && !page.raf) page.live();
 });

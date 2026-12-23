@@ -18,10 +18,12 @@ const CPU_GPU_PRESETS = {
   cpu: { id: 'cpu', boost: true, epp: 10, powerBias: 'cpu' },
 };
 
-const SHADER_DIRS = ['DxCache', 'Dx9Cache', 'VkCache', 'GLCache', 'DxcCache'];
+const SHADER_DIRS = ['DxCache', 'Dx9Cache', 'VkCache', 'GLCache', 'OglCache', 'DxcCache'];
 
+// Sur les consoles/PC ≥ 16 Go (ROG Ally X 24 Go), le purgeur RAM agressif au lancement nuit plus qu'il n'aide
+const DEFAULT_RAM_CLEAN = os.totalmem() < 15 * 1024 ** 3;
 const DEFAULT_PREFS = {
-  ramCleanOnLaunch: true,
+  ramCleanOnLaunch: DEFAULT_RAM_CLEAN,
   gameBooster: true,
   gpuHighPerf: true,
   autoGpuPriority: true,
@@ -29,11 +31,24 @@ const DEFAULT_PREFS = {
 
 function normalizePrefs(raw = {}) {
   return {
-    ramCleanOnLaunch: raw.ramCleanOnLaunch !== false,
+    ramCleanOnLaunch: typeof raw.ramCleanOnLaunch === 'boolean' ? raw.ramCleanOnLaunch : DEFAULT_RAM_CLEAN,
     gameBooster: raw.gameBooster !== false,
     gpuHighPerf: raw.gpuHighPerf !== false,
     autoGpuPriority: raw.autoGpuPriority !== false,
   };
+}
+
+/**
+ * Budget CPU/GPU adaptatif selon le TDP effectif d'un APU AMD (Z1 Extreme / ROG Ally X) :
+ *  - ≤ 17 W  : boost CPU coupé (0) + EPP 75 pour laisser l'enveloppe thermique à l'iGPU ;
+ *  - 18–24 W : boost CPU Efficient Enabled (4) + EPP 55 (boost ponctuel sans gaspiller) ;
+ *  - ≥ 25 W  : boost CPU activé (2) + EPP 35 pour éviter les goulots CPU et préserver les 1 % lows.
+ */
+function adaptiveCpuForTdp(tdpWatts) {
+  const w = Number(tdpWatts);
+  if (!Number.isFinite(w) || w <= 17) return { preset: 'gpu', boost: 0, epp: 75, gpuClock: null };
+  if (w <= 24) return { preset: 'balanced', boost: 4, epp: 55, gpuClock: null };
+  return { preset: 'balanced', boost: 2, epp: 35, gpuClock: null };
 }
 
 const GAME_PRESET_IDS = ['fps_max', 'boost_720p', 'battery_45', 'native'];
@@ -119,7 +134,11 @@ function buildGamePreset(presetId, { resolutions = [], currentRes = null, rsrSup
 function normalizeGameCpu(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const preset = Object.hasOwn(CPU_GPU_PRESETS, raw.preset) ? raw.preset : null;
-  const boost = typeof raw.boost === 'boolean' ? raw.boost : (preset ? CPU_GPU_PRESETS[preset].boost : null);
+  const boost = typeof raw.boost === 'boolean'
+    ? raw.boost
+    : (Number.isInteger(raw.boost) && raw.boost >= 0 && raw.boost <= 6
+      ? raw.boost
+      : (preset ? CPU_GPU_PRESETS[preset].boost : null));
   const epp = Number.isInteger(raw.epp) && raw.epp >= 0 && raw.epp <= 100
     ? raw.epp
     : (preset ? CPU_GPU_PRESETS[preset].epp : null);
@@ -164,7 +183,12 @@ function recommendVram(totalRamGb, vramMb) {
 function shaderCacheDirs(localAppData = process.env.LOCALAPPDATA || '') {
   if (!localAppData) return [];
   const base = path.join(localAppData, 'AMD');
-  return SHADER_DIRS.map(d => path.join(base, d)).filter(d => fs.existsSync(d));
+  const candidates = SHADER_DIRS.map(d => path.join(base, d));
+  // Cache DirectX système (%LOCALAPPDATA%\D3DSCache) et cache AMD LocalLow (pilotes Adrenalin récents)
+  candidates.push(path.join(localAppData, 'D3DSCache'));
+  const lowAmd = path.join(localAppData + 'Low', 'AMD');
+  for (const d of SHADER_DIRS) candidates.push(path.join(lowAmd, d));
+  return [...new Set(candidates)].filter(d => fs.existsSync(d));
 }
 
 function walkDirStats(dir) {
@@ -186,11 +210,41 @@ function walkDirStats(dir) {
   return { files, bytes };
 }
 
+async function walkDirStatsAsync(dir) {
+  let files = 0, bytes = 0;
+  const stack = [dir];
+  while (stack.length) {
+    const cur = stack.pop();
+    let entries;
+    try { entries = await fs.promises.readdir(cur, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const full = path.join(cur, e.name);
+      if (e.isDirectory()) stack.push(full);
+      else if (e.isFile()) {
+        files++;
+        try { bytes += (await fs.promises.stat(full)).size; } catch { /* ignoré */ }
+      }
+    }
+  }
+  return { files, bytes };
+}
+
 function shaderCacheInfo(localAppData = process.env.LOCALAPPDATA || '') {
   const dirs = shaderCacheDirs(localAppData);
   let files = 0, bytes = 0;
   for (const d of dirs) {
     const s = walkDirStats(d);
+    files += s.files;
+    bytes += s.bytes;
+  }
+  return { present: dirs.length > 0, dirs, files, bytes, mb: Math.round((bytes / (1024 * 1024)) * 10) / 10 };
+}
+
+async function shaderCacheInfoAsync(localAppData = process.env.LOCALAPPDATA || '') {
+  const dirs = shaderCacheDirs(localAppData);
+  let files = 0, bytes = 0;
+  for (const d of dirs) {
+    const s = await walkDirStatsAsync(d);
     files += s.files;
     bytes += s.bytes;
   }
@@ -271,7 +325,9 @@ function create({ dataDir, readConfig, writeConfig }) {
     return c.consolePerf;
   }
 
-  async function inspectWindows() {
+  let lastWinState = null;
+
+  async function readWindowsState() {
     const ps = `
 $ErrorActionPreference = 'SilentlyContinue'
 $gm = (Get-ItemProperty 'HKCU:\\Software\\Microsoft\\GameBar' -Name AutoGameModeEnabled).AutoGameModeEnabled
@@ -284,7 +340,7 @@ try { $dg = Get-CimInstance -Namespace root\\Microsoft\\Windows\\DeviceGuard -Cl
 $vramMb = $null
 $gpuName = $null
 try {
-  $amd = Get-ItemProperty 'HKLM:\\SYSTEM\\ControlSet001\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' | Where-Object { $_.DriverDesc -match 'AMD|Radeon' } | Select-Object -First 1
+  $amd = Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' | Where-Object { $_.DriverDesc -match 'AMD|Radeon' } | Select-Object -First 1
   if ($amd) {
     $gpuName = "$($amd.DriverDesc)"
     $raw = $amd.'HardwareInformation.qwMemorySize'
@@ -308,19 +364,25 @@ try {
       const out = await runPsInline(ps);
       if (out) win = { ...win, ...JSON.parse(out) };
     } catch { /* fallback partiel */ }
+    lastWinState = win;
+    return win;
+  }
 
+  async function inspectWindows() {
+    const [win, shaderCache] = await Promise.all([readWindowsState(), shaderCacheInfoAsync()]);
     const totalRamGb = Math.round(os.totalmem() / (1024 ** 3));
     return {
       windows: win,
       vram: recommendVram(totalRamGb, win.vramMb),
-      shaderCache: shaderCacheInfo(),
+      shaderCache,
       prefs: prefs(),
       hasBackup: Object.keys(readBackup()).length > 0,
     };
   }
 
-  async function setTweak(name, value) {
-    const cur = (await inspectWindows()).windows;
+  async function setTweak(name, value, { refresh = true } = {}) {
+    // Évite un double inspectWindows() (2 spawns PowerShell + 2 parcours cache shaders) : réutilise le dernier état connu
+    const cur = lastWinState || await readWindowsState();
     const backup = readBackup();
     const recordOriginal = (k, orig) => {
       if (!Object.hasOwn(backup, k)) { backup[k] = orig; saveBackup(backup); }
@@ -329,7 +391,7 @@ try {
     if (name === 'gameMode') {
       recordOriginal('gameMode', cur.gameMode);
       await runPsInline(`$p='HKCU:\\Software\\Microsoft\\GameBar'; if(!(Test-Path $p)){New-Item $p -Force|Out-Null}; New-ItemProperty -Path $p -Name AutoGameModeEnabled -Value ${on ? 1 : 0} -PropertyType DWord -Force | Out-Null`);
-      return { ok: true, reboot: false, state: await inspectWindows() };
+      return { ok: true, reboot: false, state: refresh ? await inspectWindows() : null };
     }
     if (name === 'windowedOpt') {
       recordOriginal('windowedOpt', cur.windowedOpt);
@@ -342,12 +404,12 @@ $s = $s -replace 'SwapEffectUpgradeEnable=[01];?', ''
 $s = "SwapEffectUpgradeEnable=${on ? 1 : 0};" + $s
 New-ItemProperty -Path $p -Name DirectXUserGlobalSettings -Value $s -PropertyType String -Force | Out-Null
 `);
-      return { ok: true, reboot: false, state: await inspectWindows() };
+      return { ok: true, reboot: false, state: refresh ? await inspectWindows() : null };
     }
     if (name === 'hags') {
       recordOriginal('hags', cur.hags);
       await runPsInline(`New-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers' -Name HwSchMode -Value ${on ? 2 : 1} -PropertyType DWord -Force | Out-Null`, { elevated: true });
-      return { ok: true, reboot: true, state: await inspectWindows() };
+      return { ok: true, reboot: true, state: refresh ? await inspectWindows() : null };
     }
     if (name === 'mpoDisabled') {
       recordOriginal('mpoDisabled', cur.mpoDisabled);
@@ -355,7 +417,7 @@ New-ItemProperty -Path $p -Name DirectXUserGlobalSettings -Value $s -PropertyTyp
         ? `New-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm' -Name OverlayTestMode -Value 5 -PropertyType DWord -Force | Out-Null`
         : `Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm' -Name OverlayTestMode -ErrorAction SilentlyContinue`;
       await runPsInline(cmd, { elevated: true });
-      return { ok: true, reboot: true, state: await inspectWindows() };
+      return { ok: true, reboot: true, state: refresh ? await inspectWindows() : null };
     }
     throw new Error(`Réglage inconnu : ${name}`);
   }
@@ -368,7 +430,7 @@ New-ItemProperty -Path $p -Name DirectXUserGlobalSettings -Value $s -PropertyTyp
     const restored = [];
     for (const k of keys) {
       if (backup[k] == null) continue;
-      const r = await setTweak(k, backup[k]);
+      const r = await setTweak(k, backup[k], { refresh: false });
       restored.push(k);
       if (r.reboot) reboot = true;
     }
@@ -392,11 +454,13 @@ module.exports = {
   DEFAULT_PREFS,
   GAME_PRESET_IDS,
   normalizePrefs,
+  adaptiveCpuForTdp,
   normalizeGameCpu,
   normalizeGameRes,
   buildGamePreset,
   recommendVram,
   shaderCacheInfo,
+  shaderCacheInfoAsync,
   clearShaderCache,
   create,
 };

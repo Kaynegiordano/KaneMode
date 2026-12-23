@@ -35,6 +35,14 @@ test('Auto-TDP : montée rapide en déficit, maintien en zone stable et baisse l
   const loading = autoTdpLib.computeNextWatts({ fps: 3, gpuUsage: 12, currentWatts: 15, minWatts: 9, maxWatts: 25, targetFps: 60 });
   assert.equal(loading.watts, 15);
   assert.equal(loading.changed, false);
+
+  // Goulot CPU (39 i/s pour cible 40 i/s avec GPU à 55 %, ou 40 i/s avec CPU à 88 %) → ne baisse jamais les watts
+  const cpuBoundLowFps = autoTdpLib.computeNextWatts({ fps: 39, gpuUsage: 55, currentWatts: 17, minWatts: 9, maxWatts: 25, targetFps: 40, surplusStreak: 1 });
+  assert.equal(cpuBoundLowFps.watts, 17);
+  assert.equal(cpuBoundLowFps.changed, false);
+  const cpuBoundHighLoad = autoTdpLib.computeNextWatts({ fps: 40, gpuUsage: 55, cpuLoad: 88, currentWatts: 17, minWatts: 9, maxWatts: 25, targetFps: 40, surplusStreak: 1 });
+  assert.equal(cpuBoundHighLoad.watts, 17);
+  assert.equal(cpuBoundHighLoad.changed, false);
 });
 
 test('Auto-TDP : surcharge par jeu, régulation en arrière-plan et remise à zéro au retour', async () => {

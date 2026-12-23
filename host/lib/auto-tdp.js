@@ -21,9 +21,9 @@ function normalizePrefs(raw = {}) {
 /**
  * Pas de régulation pur et sans effet de bord (testable unitairement).
  * Monte rapidement (+1 à +3 W) en cas de déficit d'images/s, et redescend doucement (−1 W après
- * deux mesures consécutives avec marge GPU) pour éviter le pompage.
+ * deux mesures consécutives avec marge GPU et sans goulot CPU) pour éviter le pompage.
  */
-function computeNextWatts({ fps, gpuUsage, currentWatts, minWatts = 9, maxWatts = 25, targetFps = 60, surplusStreak = 0 }) {
+function computeNextWatts({ fps, gpuUsage, cpuLoad, currentWatts, minWatts = 9, maxWatts = 25, targetFps = 60, surplusStreak = 0 }) {
   const min = Math.max(5, Math.round(Number(minWatts) || 9));
   const max = Math.max(min, Math.round(Number(maxWatts) || 25));
   const cur = Math.max(min, Math.min(max, Math.round(Number(currentWatts) || Math.round((min + max) / 2))));
@@ -32,12 +32,17 @@ function computeNextWatts({ fps, gpuUsage, currentWatts, minWatts = 9, maxWatts 
     return { watts: cur, changed: false, surplusStreak: 0, phase: 'idle' };
   }
   const deficit = targetFps - fps;
-  if (deficit > 2) {
+  // Marge de déficit proportionnelle à la cible (évite de laisser 28 i/s sans boost sur une cible 30 i/s)
+  const deficitMargin = targetFps <= 45 ? 1.5 : 2;
+  if (deficit > deficitMargin) {
     const step = deficit >= 8 ? 3 : (deficit >= 4 || (Number.isFinite(gpuUsage) && gpuUsage >= 92)) ? 2 : 1;
     const next = Math.min(max, cur + step);
     return { watts: next, changed: next !== cur, surplusStreak: 0, phase: 'boost' };
   }
-  const hasHeadroom = (fps >= targetFps - 1 && Number.isFinite(gpuUsage) && gpuUsage < 68) || fps >= targetFps + 4;
+  // En goulot CPU (charge CPU élevée ou FPS sous la cible), ne jamais baisser les watts :
+  // sur un APU AMD à enveloppe partagée, cela réduirait encore la fréquence CPU et les 1 % lows.
+  const cpuBound = Number.isFinite(cpuLoad) && cpuLoad >= 78;
+  const hasHeadroom = !cpuBound && ((fps >= targetFps - 0.5 && Number.isFinite(gpuUsage) && gpuUsage < 68) || fps >= targetFps + 4);
   if (hasHeadroom && cur > min) {
     const streak = (surplusStreak || 0) + 1;
     if (streak >= 2) {
@@ -53,17 +58,21 @@ function create({ read, write, isGameFront, currentGameId, sample, limits, apply
   const live = { active: false, targetFps: 0, currentWatts: null, lastFps: null, lastGpuUsage: null, surplusStreak: 0, hadAdjustment: false };
   let busy = false;
 
-  const prefs = () => normalizePrefs((read() || {}).autoTdp);
+  const prefsFrom = cfg => normalizePrefs((cfg || {}).autoTdp);
+  const prefs = () => prefsFrom(read());
   const gameMap = () => ({ ...((read() || {}).gameAutoTdp || {}) });
 
-  function effectiveTarget(gameId = currentGameId()) {
-    const gm = gameMap();
+  function effectiveTargetFrom(cfg, gameId = currentGameId()) {
+    const gm = (cfg && cfg.gameAutoTdp) || {};
     if (gameId && Object.hasOwn(gm, gameId)) {
       const v = gm[gameId];
       return v === 0 ? 0 : TARGETS.includes(+v) ? +v : 0;
     }
-    const p = prefs();
+    const p = prefsFrom(cfg);
     return p.enabled ? p.targetFps : 0;
+  }
+  function effectiveTarget(gameId = currentGameId()) {
+    return effectiveTargetFrom(read() || {}, gameId);
   }
 
   function status() {
@@ -82,7 +91,7 @@ function create({ read, write, isGameFront, currentGameId, sample, limits, apply
     const cur = normalizePrefs({ ...(c.autoTdp || {}), ...patch });
     c.autoTdp = cur;
     write(c);
-    if (!effectiveTarget()) reset();
+    if (!effectiveTargetFrom(c)) reset();
     return cur;
   }
 
@@ -95,7 +104,7 @@ function create({ read, write, isGameFront, currentGameId, sample, limits, apply
     else throw new Error('Cible Auto-TDP invalide');
     c.gameAutoTdp = gm;
     write(c);
-    if (currentGameId() === id && !effectiveTarget(id)) reset();
+    if (currentGameId() === id && !effectiveTargetFrom(c, id)) reset();
     return gm[id] ?? null;
   }
 
@@ -112,7 +121,9 @@ function create({ read, write, isGameFront, currentGameId, sample, limits, apply
       live.surplusStreak = 0;
       return status();
     }
-    const target = effectiveTarget();
+    // Lecture unique de la configuration pour ce cycle
+    const cfg = read() || {};
+    const target = effectiveTargetFrom(cfg);
     if (!target) {
       live.active = false;
       return status();
@@ -124,12 +135,13 @@ function create({ read, write, isGameFront, currentGameId, sample, limits, apply
         live.active = false;
         return status();
       }
-      const p = prefs();
+      const p = prefsFrom(cfg);
       const minWatts = p.minWatts != null ? Math.max(lim.min, Math.min(lim.max, p.minWatts)) : lim.min;
       const maxWatts = p.maxWatts != null ? Math.max(minWatts, Math.min(lim.max, p.maxWatts)) : lim.max;
       const s = await sample();
       const fps = s && s.gpu && Number.isFinite(s.gpu.fps) ? s.gpu.fps : null;
       const gpuUsage = s && s.gpu && Number.isFinite(s.gpu.gpuUsage) ? s.gpu.gpuUsage : null;
+      const cpuLoad = s && s.live && Number.isFinite(s.live.load) ? s.live.load : null;
       live.active = true;
       live.targetFps = target;
       live.lastFps = fps;
@@ -138,6 +150,7 @@ function create({ read, write, isGameFront, currentGameId, sample, limits, apply
       const next = computeNextWatts({
         fps,
         gpuUsage,
+        cpuLoad,
         currentWatts: seed,
         minWatts,
         maxWatts,
@@ -155,7 +168,7 @@ function create({ read, write, isGameFront, currentGameId, sample, limits, apply
     return status();
   }
 
-  return { prefs, gameMap, effectiveTarget, status, setPrefs, setGameTarget, reset, tick };
+  return { prefs, gameMap, effectiveTarget, status, isActive: () => live.active && effectiveTarget() > 0, setPrefs, setGameTarget, reset, tick };
 }
 
 module.exports = { TARGETS, DEFAULT_PREFS, normalizePrefs, computeNextWatts, create };

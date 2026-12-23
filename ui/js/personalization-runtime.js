@@ -1,5 +1,5 @@
 // Profils d'écran et mode immersif : uniquement des événements, sans boucle de sondage.
-import { $, settings, on, emit, native } from './core.js';
+import { $, settings, on, emit, native, isUiPaused } from './core.js';
 import { state, inputLock, refresh } from './nav.js';
 import { immersiveAllowed } from './personalization.js';
 
@@ -7,15 +7,16 @@ let idleTimer = 0, lastPointer = 0;
 export function wakeInterface() {
   clearTimeout(idleTimer);
   document.body.classList.remove('immersive-idle');
-  if (!settings.immersive || document.hidden) return;
+  if (!settings.immersive || isUiPaused()) return;
   const delay = Math.max(3, Math.min(30, Number(settings.immersiveDelay) || 6));
   idleTimer = setTimeout(() => {
     if (immersiveAllowed({ enabled: settings.immersive, page: state.page, layers: state.layers.length, locked: inputLock.on,
-      busy: !!$('#busy')?.textContent, hidden: document.hidden })) document.body.classList.add('immersive-idle');
+      busy: !!$('#busy')?.textContent, hidden: isUiPaused() })) document.body.classList.add('immersive-idle');
   }, delay * 1000);
 }
 on('activity', wakeInterface);
 on('settings', wakeInterface);
+on('ui-pause', wakeInterface);
 on('display', () => { refresh(); wakeInterface(); });
 document.addEventListener('keydown', wakeInterface, { capture: true });
 document.addEventListener('pointerdown', wakeInterface, { capture: true, passive: true });

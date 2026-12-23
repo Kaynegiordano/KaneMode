@@ -111,10 +111,8 @@ function cover(g, { lazy = true } = {}) {
     img.alt = '';
     if (lazy) img.loading = 'lazy';
     img.decoding = 'async';
-    img.onerror = () => { img.replaceWith(gen()); box.style.removeProperty('--img'); };
+    img.onerror = () => { img.replaceWith(gen()); };
     img.src = g.art.portrait;
-    // Jaquette carrée ou large (PlayStation, Super Nintendo) : entière, sur son propre fond flouté
-    box.style.setProperty('--img', `url("${g.art.portrait}")`);
     box.append(img);
   } else box.append(gen());
   return box;
@@ -146,10 +144,11 @@ definePage('emulation', {
     const names = list.map(e => e.name).join(', ');
     toast(t('Mise à jour en arrière-plan : {names}', { names }));
     const ids = list.map(e => e.id);
-    const poll = setInterval(async () => {
+    clearInterval(this.updatePoll);
+    this.updatePoll = setInterval(async () => {
       const jobs = await api.get('/api/emu/jobs').then(x => x.jobs).catch(() => null);
       if (!jobs || ids.some(id => jobs.some(j => j.id === id && j.busy))) return;
-      clearInterval(poll);
+      clearInterval(this.updatePoll); this.updatePoll = null;
       const failed = list.filter(e => jobs.some(j => j.id === e.id && j.phase === 'error'));
       if (failed.length) toast(t('Mise à jour impossible : {names}', { names: failed.map(e => e.name).join(', ') }), { error: true });
       else toast(t('{names} à jour', { names }));
@@ -162,6 +161,7 @@ definePage('emulation', {
     document.body.classList.remove('emu-world');
     document.body.style.removeProperty('--emu');
     clearInterval(this.poll); this.poll = null;
+    clearInterval(this.updatePoll); this.updatePoll = null;
   },
 
   roms() { return lib.visible().filter(g => g.source === 'rom'); },
@@ -316,7 +316,11 @@ definePage('emulation', {
     const body = el('div', 'kw-body');
     const grid = el('div', 'kw-grid');
     if (!list.length) grid.append(el('div', 'kw-empty', this.filter === 'fav' ? t('Pas encore de favori ici : X sur un jeu l’ajoute.') : t('Aucun jeu lancé pour l’instant.')));
-    list.forEach(g => grid.append(this.gameTile(g, 'g:', VIRTUAL[s.id] ? brandOf(g.system) : null)));
+    list.forEach((g, idx) => {
+      const tile = this.gameTile(g, 'g:', VIRTUAL[s.id] ? brandOf(g.system) : null);
+      tile.dataset.idx = String(idx);
+      grid.append(tile);
+    });
     body.append(grid, el('div', 'kw-letter'));
     root.append(body);
     this.tint(VIRTUAL[s.id] ? null : s);
