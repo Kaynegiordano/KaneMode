@@ -2196,6 +2196,9 @@
  "Démarrage": [
   "ui/js/pages/settings.js"
  ],
+ "Démarrage garanti en mode manette (plus de coupure OrdreManettes intempestive ni de bascule en mode clavier/souris), purge active des manettes Bluetooth/BLE éteintes faute de batterie, reprise immédiate de la manette intégrée au premier bouton pressé sur la console, continuité sans coupure en plein jeu et retour automatique en Joueur 1 (XInput 0).": [
+  "ui/js/whatsnew.js"
+ ],
  "Démarrage, mise en veille et réveil": [
   "ui/js/pages/settings.js"
  ],
@@ -2778,6 +2781,9 @@
  ],
  "Feutré": [
   "ui/js/personalization-settings.js"
+ ],
+ "Fiabilité manette intégrée au démarrage & panne de batterie externe": [
+  "ui/js/whatsnew.js"
  ],
  "Fiche de compte invalide": [
   "host/lib/accounts.js"
