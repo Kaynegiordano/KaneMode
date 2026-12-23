@@ -93,8 +93,6 @@ public partial class MainWindow : Window
             Width = 1280;
             Height = 800;
         }
-        // L'hôte (Node) et le moteur de WebView2 démarrent dès maintenant, pendant que la fenêtre se crée
-        BeginStart();
         Loaded += async (_, _) => await StartAsync();
         _host.Crashed += code => Dispatcher.BeginInvoke(() => OnHostCrashed(code));
         SourceInitialized += (_, _) =>
@@ -166,6 +164,9 @@ public partial class MainWindow : Window
         LocationChanged += (_, _) => PostDisplayIdentity();
         PreviewKeyDown += OnKeyDown;
         PreviewMouseDown += (_, _) => MaybeHealAllyDesktopInput();
+        // L'hôte (Node), WebView2 et la préparation matérielle démarrent en parallèle une fois tous les
+        // services (_pads, _xbox, _buttons, _perf) construits, avant même l'événement Loaded.
+        BeginStart();
     }
 
     private void MaybeHealAllyDesktopInput()
@@ -212,8 +213,10 @@ public partial class MainWindow : Window
         });
         _prepStart ??= Task.Run(() =>
         {
-            _buttons.DetectHardware();
-            _xbox.PrepareHidHide();
+            try { _buttons.DetectHardware(); }
+            catch (Exception ex) { Log.Write("Détection matérielle ROG Ally : " + ex); }
+            try { _xbox?.PrepareHidHide(); }
+            catch (Exception ex) { Log.Write("Restauration HidHide au démarrage : " + ex); }
         });
         if (_envStart == null && Web.CoreWebView2 == null)
         {
@@ -235,8 +238,9 @@ public partial class MainWindow : Window
             Status.Text = "Démarrage de KaneMode…";
             BeginStart(); // nouvel essai après une erreur : ce qui a échoué repart
             Task web = Web.CoreWebView2 == null ? InitWebViewAsync() : Task.CompletedTask;
-            await Task.WhenAll(_hostStart!, web, _prepStart!);
-            Web.CoreWebView2!.Navigate($"{_host.Url}/?native=1");
+            await Task.WhenAll(_hostStart!, web, _prepStart ?? Task.CompletedTask);
+            var core = Web.CoreWebView2 ?? throw new InvalidOperationException("Moteur WebView2 non initialisé.");
+            core.Navigate($"{_host.Url}/?native=1");
             WidgetBridge.Start(_host.Url);
             if (!_servicesStarted)
             {
@@ -253,9 +257,11 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Log.Write("Échec du démarrage : " + ex);
+            Log.Flush();
             // Le prochain essai (Entrée) repart de zéro pour ce qui a échoué
             if (_hostStart is { IsFaulted: true }) _hostStart = null;
             if (_envStart is { IsFaulted: true }) _envStart = null;
+            if (_prepStart is { IsFaulted: true }) _prepStart = null;
             ShowFailure("KaneMode n’a pas pu démarrer :\n" + ex.Message);
         }
     }

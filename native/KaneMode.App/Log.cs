@@ -31,6 +31,9 @@ public static class Log
         Signal.Set();
     }
 
+    /// <summary>Force l'écriture immédiate des entrées en attente (ex. échec de démarrage ou erreur fatale).</summary>
+    public static void Flush() => FlushPending();
+
     private static void EnsureWriter()
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;

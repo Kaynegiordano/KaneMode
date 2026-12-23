@@ -26,10 +26,12 @@ public partial class App : Application
         {
             HidHideControl.EmergencyRestore();
             Log.Write("Erreur fatale : " + args.ExceptionObject);
+            Log.Flush();
         };
         DispatcherUnhandledException += (_, args) =>
         {
             Log.Write("Erreur non gérée : " + args.Exception);
+            Log.Flush();
             args.Handled = true;
             try { (Current?.MainWindow as MainWindow)?.RecoverPadFocus(); } catch { }
         };

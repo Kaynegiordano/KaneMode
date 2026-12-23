@@ -143,6 +143,7 @@ internal sealed class RawInputSink : IDisposable
             if (_enabled) ApplyEnable(false);
             Volatile.Write(ref _handle, IntPtr.Zero);
             if (registered) UnregisterClassW(_className, hInst);
+            Marshal.FreeHGlobal(_buffer);
         }
     }
 
@@ -234,7 +235,6 @@ internal sealed class RawInputSink : IDisposable
         IntPtr h = Volatile.Read(ref _handle);
         if (h != IntPtr.Zero) PostMessageW(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
         if (_thread.IsAlive) _thread.Join(500);
-        Marshal.FreeHGlobal(_buffer);
         _ready.Dispose();
     }
 }

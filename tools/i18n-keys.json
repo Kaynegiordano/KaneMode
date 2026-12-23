@@ -2134,6 +2134,9 @@
  "Copier le journal": [
   "ui/js/pages/settings.js"
  ],
+ "Correctif critique de démarrage parallèle sur ROG Ally X, suspension automatique de WebView2 et des tâches d’arrière-plan pendant les jeux, enveloppes TDP AMD réalistes (sPPT/fPPT), CPU Boost adaptatif, Auto-TDP affiné, respect du VRR 120 Hz, démarrage/réveil accélérés et navigation 120 Hz sans saccade.": [
+  "ui/js/whatsnew.js"
+ ],
  "Couleur d’accent": [
   "ui/js/pages/settings.js"
  ],
@@ -4919,7 +4922,7 @@
  "Performance du jeu…": [
   "ui/js/pages/game.js"
  ],
- "Performances ROG Ally X, zéro surcharge en jeu & interface 120 Hz": [
+ "Performances ROG Ally X, zéro surcharge en jeu & démarrage sécurisé": [
   "ui/js/whatsnew.js"
  ],
  "Perso": [
@@ -6251,9 +6254,6 @@
  ],
  "Surimpression des performances": [
   "ui/js/qam.js"
- ],
- "Suspension automatique de WebView2 et des tâches d’arrière-plan pendant les jeux, enveloppes TDP AMD réalistes (sPPT/fPPT), CPU Boost adaptatif, Auto-TDP affiné et respect du VRR 120 Hz, démarrage/réveil accélérés et navigation 120 Hz sans saccade.": [
-  "ui/js/whatsnew.js"
  ],
  "Symboles des boutons": [
   "ui/js/pages/settings.js"

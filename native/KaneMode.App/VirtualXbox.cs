@@ -104,10 +104,12 @@ public sealed class VirtualXbox : IDisposable
     /// <summary>Force une réévaluation immédiate (ex. ouverture de KanePlay : libérer HidHide sans délai de 1–2 s).</summary>
     public void Wake() => _nextPlan = 0;
 
+    private volatile bool _clearInstanceCache;
+
     /// <summary>Signale un changement matériel PnP (WM_DEVICECHANGE) : réveille le plan et le capteur gyroscopique.</summary>
     public void NotifyDeviceChange()
     {
-        _instanceCache.Clear();
+        _clearInstanceCache = true;
         _imu.NotifyDeviceChange();
         _nextPlan = 0;
     }
@@ -395,6 +397,7 @@ public sealed class VirtualXbox : IDisposable
     private void Plan(long t)
     {
         _nextPlan = t + 2000;
+        if (_clearInstanceCache) { _clearInstanceCache = false; _instanceCache.Clear(); }
         var use = _use();
         var devicesBeforeSync = _hid.Devices();
         bool hasPhysicalWired360 = devicesBeforeSync.Any(d => !d.Builtin && d.Instance.Contains("VID_045E&PID_028E", StringComparison.OrdinalIgnoreCase));

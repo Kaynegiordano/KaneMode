@@ -141,3 +141,20 @@ test('Solidité démarrage & récupération après panne de batterie d’une man
   assert.match(nav, /maybeHealAllyDesktopPointer\(\)/);
   assert.match(nav, /setInput\('pad'/);
 });
+
+test('Démarrage MainWindow : BeginStart() appelé après l’initialisation de _pads, _xbox et _perf', () => {
+  const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
+  const ctorStart = mw.indexOf('public MainWindow()');
+  assert.ok(ctorStart >= 0, 'constructeur MainWindow introuvable');
+  const ctorEnd = mw.indexOf('\n    private void ', ctorStart);
+  assert.ok(ctorEnd > ctorStart, 'fin du constructeur MainWindow introuvable');
+  const ctor = mw.slice(ctorStart, ctorEnd);
+  const idxPads = ctor.indexOf('_pads = new XInputPads');
+  const idxXbox = ctor.indexOf('_xbox = new VirtualXbox');
+  const idxPerf = ctor.indexOf('_perf = new PerfOverlay');
+  const idxBegin = ctor.indexOf('BeginStart();');
+  assert.ok(idxPads >= 0 && idxXbox >= 0 && idxPerf >= 0 && idxBegin >= 0, 'initialisations ou BeginStart() manquants dans MainWindow()');
+  assert.ok(idxBegin > idxPads, 'BeginStart() doit suivre _pads = new XInputPads');
+  assert.ok(idxBegin > idxXbox, 'BeginStart() doit suivre _xbox = new VirtualXbox (évite NullReferenceException dans PrepareHidHide)');
+  assert.ok(idxBegin > idxPerf, 'BeginStart() doit suivre _perf = new PerfOverlay');
+});
