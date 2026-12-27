@@ -151,6 +151,53 @@ test('power-profiles débloque automatiquement 30 W dès que le chargeur est suf
   assert.equal(calls[calls.length - 1].expanded.charger30w, true);
 });
 
+test('power-profiles conserve le mode Personnalisé au réveil, au redémarrage et après l’économiseur d’énergie', async () => {
+  const powerLib = require('../host/lib/power-profiles');
+  let cfg = { powerProfiles: { auto: true, plugTurbo: true, saverEco: true, battery: { mode: 'balanced' }, ac: { mode: 'performance' } } };
+  let pol = { ac: true, charger30w: true, chargerMode: 1, saver: false };
+  const appliedModes = [];
+  const makeCtrl = () => powerLib.create({
+    read: () => JSON.parse(JSON.stringify(cfg)),
+    write: next => { cfg = JSON.parse(JSON.stringify(next)); },
+    policy: async () => pol,
+    turbo: async () => true,
+    expand: async prof => (['eco', 'balanced', 'performance'].includes(prof.mode) ? { mode: prof.mode } : {}),
+    apply: async () => ({ done: ['powermode'], errors: [] }),
+    applied: m => appliedModes.push(m),
+  });
+
+  const ctrl = makeCtrl();
+  // Bascule en Personnalisé (ex. pour Auto-TDP) dès l'ouverture, avant même le premier tick sync()
+  await ctrl.select('custom');
+  assert.equal(cfg.powerProfiles.ac.mode, 'custom');
+  assert.equal(appliedModes.at(-1), 'custom');
+
+  // Tick keepPerf normal, sortie de veille (refresh: true) et redémarrage à froid : Personnalisé est préservé
+  await ctrl.sync();
+  await ctrl.sync({ refresh: true });
+  assert.equal(cfg.powerProfiles.ac.mode, 'custom');
+  assert.equal(appliedModes.at(-1), 'custom');
+
+  const restarted = makeCtrl();
+  await restarted.sync();
+  assert.equal(cfg.powerProfiles.ac.mode, 'custom');
+  assert.equal(appliedModes.at(-1), 'custom');
+
+  // Économiseur Windows actif puis coupé : revient bien en Personnalisé
+  pol = { ...pol, saver: true };
+  await restarted.sync();
+  assert.equal(appliedModes.at(-1), 'eco');
+  pol = { ...pol, saver: false };
+  await restarted.sync();
+  assert.equal(cfg.powerProfiles.ac.mode, 'custom');
+  assert.equal(appliedModes.at(-1), 'custom');
+
+  // Débranchement physique réel sur ROG Ally (plugTurbo actif) : repasse en Équilibré sur batterie
+  pol = { ac: false, charger30w: false, chargerMode: 0, saver: false };
+  await restarted.sync();
+  assert.equal(cfg.powerProfiles.battery.mode, 'balanced');
+});
+
 test('resolveGameExe trouve le vrai .exe d’un jeu Steam/Unreal pour Game Booster', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'km-exe-'));
   try {

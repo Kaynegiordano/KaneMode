@@ -1,6 +1,7 @@
 // Choix persistants par alimentation, appliqués par l'hôte même pendant un jeu.
 'use strict';
 const MODES = ['eco', 'balanced', 'performance'];
+const ALL_MODES = [...MODES, 'custom'];
 const PERF_FIELDS = ['mode', 'powerMode', 'vendor', 'tdp', 'cpuMax', 'boost'];
 function profiles(config) {
   const p = config.powerProfiles || {};
@@ -12,6 +13,7 @@ function source(ac) {
 }
 function effectiveMode(profile) {
   if (PERF_FIELDS.some(k => k !== 'mode' && profile[k] != null)) return 'custom';
+  if (profile.mode === 'custom') return 'custom';
   return MODES.includes(profile.mode) ? profile.mode : null;
 }
 function create({ read, write, policy, expand, apply, applied, turbo = async () => false }) {
@@ -20,7 +22,7 @@ function create({ read, write, policy, expand, apply, applied, turbo = async () 
   const key = (src, p, c30) => JSON.stringify([src, p.auto, p[src], c30 ?? null]);
   async function perform(src, p, opts = {}) {
     const prof = p[src], expanded = await expand(prof, src, opts);
-    const result = await apply(expanded, opts);
+    const result = Object.keys(expanded || {}).length ? await apply(expanded, opts) : { done: [], errors: [] };
     if (!result.errors.length) {
       last = key(src, p, opts.charger30w);
       if (effectiveMode(prof)) applied(effectiveMode(prof), prof, src, opts);
@@ -48,15 +50,17 @@ function create({ read, write, policy, expand, apply, applied, turbo = async () 
           ecoOn = !r.errors.length;
           return { ...r, saver: true };
         }
-        if (ecoOn) { ecoOn = false; prevSrc = null; prev30w = null; refresh = true; }
+        if (ecoOn) { ecoOn = false; refresh = true; }
         // Chargeur suffisant (65 W+ / PD non déchargeant) branché : Performant 30 W débloqué automatiquement.
         // Débranché : Équilibré (17 W sur Ally X, 15 W sur Ally). Si un chargeur PD finit sa négociation 65 W+
         // après le branchement (prev30w passe de false à true), on débloque aussitôt le 30 W.
+        // Au premier démarrage (prevSrc === null), un profil déjà enregistré (ex. Autonomie ou Personnalisé) est respecté.
+        const firstBootConfigured = prevSrc === null && Object.keys(p[src]).length > 0;
         const switched = src !== prevSrc;
         const upgraded30w = src === 'ac' && charger30w === true && prev30w === false;
         prevSrc = src;
         prev30w = charger30w;
-        const canTurbo = (switched || upgraded30w) && p.plugTurbo && await turbo();
+        const canTurbo = ((switched && !firstBootConfigured) || upgraded30w) && p.plugTurbo && await turbo();
         if (canTurbo) {
           const c = read();
           if (src === 'ac' && charger30w !== false) {
@@ -76,24 +80,32 @@ function create({ read, write, policy, expand, apply, applied, turbo = async () 
       return perform(src, p, opts);
     }),
     select: mode => serial(async () => {
-      if (!MODES.includes(mode)) throw new Error('Mode inconnu');
+      if (!ALL_MODES.includes(mode)) throw new Error('Mode inconnu');
       const pol = await policy();
       const src = source(pol.ac), c = read(), p = profiles(c);
-      const opts = { charger30w: typeof pol.charger30w === 'boolean' ? pol.charger30w : (src === 'ac'), chargerMode: pol.chargerMode ?? null };
-      for (const field of PERF_FIELDS) delete p[src][field];
+      const charger30w = typeof pol.charger30w === 'boolean' ? pol.charger30w : (src === 'ac');
+      const opts = { charger30w, chargerMode: pol.chargerMode ?? null };
+      prevSrc = src;
+      prev30w = charger30w;
+      if (mode !== 'custom') {
+        for (const field of PERF_FIELDS) delete p[src][field];
+      }
       p[src].mode = mode; c.powerProfiles = p; write(c);
       return perform(src, p, opts);
     }),
     adjust: (field, value, execute) => serial(async () => {
       const pol = await policy();
       const src = source(pol.ac);
+      const charger30w = typeof pol.charger30w === 'boolean' ? pol.charger30w : (src === 'ac');
       const result = await execute();
       const c = read(), p = profiles(c);
       if (field === 'vendor') delete p[src].tdp;
       p[src][field] = field === 'vendor' ? result.mode || value : result[field] ?? value;
       c.powerProfiles = p; write(c);
+      prevSrc = src;
+      prev30w = charger30w;
       // Les réglages viennent d'être appliqués à la main : pas de deuxième application au prochain tick.
-      last = key(src, p, typeof pol.charger30w === 'boolean' ? pol.charger30w : (src === 'ac'));
+      last = key(src, p, charger30w);
       applied('custom', p[src], src, { charger30w: pol.charger30w, chargerMode: pol.chargerMode });
       return result;
     }),

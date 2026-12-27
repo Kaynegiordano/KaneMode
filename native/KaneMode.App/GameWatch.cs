@@ -338,8 +338,36 @@ public partial class MainWindow
             _xbox.SetGameLaunching(false);
             _xbox.Wake();
         }
+        // Synchronise Magpie auto (si activé pour ce jeu) avec le véritable exécutable et la classe Win32 de la fenêtre
+        if (_ready && !string.IsNullOrEmpty(s.Id) && !s.Id.StartsWith("rom:", StringComparison.Ordinal)
+            && !s.Id.StartsWith("stream:", StringComparison.Ordinal) && s.Id != "kaneplay")
+        {
+            string gameId = s.Id;
+            uint pid = s.Pid;
+            string winClass = Native.WindowClass(hwnd);
+            if (!string.IsNullOrEmpty(winClass))
+            {
+                _ = Task.Run(() =>
+                {
+                    string? exePath = TryProcessExe(pid);
+                    _host.PostQuiet("/api/upscalers/magpie-window",
+                        System.Text.Json.JsonSerializer.Serialize(new { id = gameId, exe = exePath, className = winClass }));
+                });
+            }
+        }
         // Assez souvent pour revenir sur KaneMode dès la fermeture du jeu
         if (_gameTimer != null) _gameTimer.Interval = TimeSpan.FromMilliseconds(500);
+    }
+
+    private static string? TryProcessExe(uint pid)
+    {
+        if (pid == 0) return null;
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            return p.MainModule?.FileName;
+        }
+        catch { return null; }
     }
 
     private static bool HasKernelAntiCheatProcess(GameState s)

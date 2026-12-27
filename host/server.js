@@ -711,7 +711,7 @@ setInterval(() => {
   keepPerf(woke ? 'sortie de veille' : null);
 }, 5000);
 const PROFILE_FIELDS = {
-  mode: v => PERF_MODES.includes(v),
+  mode: v => PERF_MODES.includes(v) || v === 'custom',
   powerMode: v => ['efficiency', 'balanced', 'performance'].includes(v),
   vendor: v => /^[a-z]{3,12}$/.test(v),
   tdp: v => (Number.isInteger(v) && v >= 5 && v <= 40) || (v && typeof v === 'object' && Number.isInteger(v.spl) && v.spl >= 5 && v.spl <= 40 && ['sppt', 'fppt'].every(k => Number.isInteger(v[k]) && v[k] >= 5 && v[k] <= 55)),
@@ -2266,15 +2266,16 @@ const routes = {
     // Neutralise AVANT l'ouverture de l'exécutable les réglages doublons en jeu (GameUserSettings.ini) et dans le pilote
     if (isLocalGame) {
       await perfGuard.beforeLaunch(e, { mode: gm, fps: gfps, refresh: ghz, opti: upscalers.gameStatus(e), hdr: ghdr }).catch(() => {});
-      // Magpie auto : écrit le profil config.json (autoScale: true) et démarre Magpie silencieusement (-t)
+      // Magpie auto : écrit le profil config.json (autoScale = 1) et démarre Magpie silencieusement (-t) avant l'ouverture de la fenêtre
       const gmag = (cfgBefore.gameMagpie || {})[id];
       if (gmag && gmag.mode) {
-        upscalers.prepareMagpieForGame(e, gmag).then(mr => {
+        try {
+          const mr = await upscalers.prepareMagpieForGame(e, gmag);
           if (mr && mr.ok) {
             gameMagpieState.id = id;
             console.log(`Magpie auto (${mr.mode}) prêt pour ${e.name}`);
           }
-        }).catch(err => console.error('Magpie auto :', err.message));
+        } catch (err) { console.error('Magpie auto :', err.message); }
       }
       // Purge RAM prudente (sautée automatiquement si RAM libre >= 4 Go, exclut le jeu et les services hôte)
       if (cperf.ramCleanOnLaunch) {
@@ -2347,7 +2348,8 @@ const routes = {
           const hhId = dev && dev.handheld ? dev.handheld.id : null;
           const v = hhId && ASUS_WATTS[hhId];
           const vKey = activeMode === 'eco' ? 'silent' : activeMode === 'performance' ? 'turbo' : 'performance';
-          effTdp = v && v[vKey] ? tdpSplOf(v[vKey][onAc ? 1 : 0]) : (activeMode === 'eco' ? 12 : activeMode === 'performance' ? 28 : 17);
+          const can30w = !!(onAc && (!launchSt || launchSt.charger30w !== false));
+          effTdp = v && v[vKey] ? tdpSplOf(v[vKey][can30w ? 1 : 0]) : (activeMode === 'eco' ? 12 : activeMode === 'performance' ? 28 : 17);
         }
         effectiveCpu = amdPerfLib.adaptiveCpuForTdp(effTdp);
       }
@@ -3024,15 +3026,17 @@ const routes = {
     c.gameHdr = m; writeJson(FILES.config, c);
     json(res, 200, { id: b.id, mode: b.mode ?? null });
   },
-  // Mode de performance (Autonomie, Équilibré, Performant, Personnalisé) : tout est appliqué d'un coup
+  // Mode de performance (Autonomie, Équilibré, Performant, Personnalisé) : tout est appliqué et mémorisé par source
   'POST /api/power/mode': async (req, res) => {
     const b = await readBody(req);
     if (b.mode === 'custom') {
       keeperQuiet();
-      setPerfMode('custom');
+      keeper.fixes = []; keeper.pausedUntil = 0;
+      const r = await powerController.select('custom').catch(() => { setPerfMode('custom'); return { done: [], errors: [] }; });
+      keeperQuiet();
       const st = await sysctl.state(true).catch(() => null);
       const hh = (await device.info().catch(() => ({}))).handheld;
-      return json(res, 200, { mode: 'custom', done: [], errors: [], state: st && { ...st, mode: 'custom', handheld: hh ? hh.id : null, modeConflict: keeperConflict(), customTdp: config().customTdp ?? null } });
+      return json(res, 200, { mode: 'custom', ...r, state: st && { ...st, mode: 'custom', handheld: hh ? hh.id : null, modeConflict: keeperConflict(), customTdp: config().customTdp ?? null } });
     }
     if (!PERF_MODES.includes(b.mode)) return json(res, 400, { error: 'Mode inconnu' });
     keeperQuiet();
@@ -3149,10 +3153,16 @@ const routes = {
       if (b.tool === 'magpie') {
         const enable = b.action !== 'disable';
         const mode = upscalersLib.MAGPIE_MODES[b.mode] ? String(b.mode) : 'fsr';
-        const magSt = upscalers.configureMagpieForGame(g, { enabled: enable, mode });
         const c = config();
+        const prev = (c.gameMagpie || {})[g.id] || {};
+        const magSt = await upscalers.configureMagpieForGame(g, {
+          enabled: enable,
+          mode,
+          exeOverride: prev.exe || null,
+          classNames: Array.isArray(prev.classes) ? prev.classes : null,
+        });
         const map = { ...(c.gameMagpie || {}) };
-        if (enable) map[g.id] = { mode }; else delete map[g.id];
+        if (enable) map[g.id] = { ...prev, mode }; else delete map[g.id];
         c.gameMagpie = map;
         writeJson(FILES.config, c);
         return json(res, 200, { ...upscalers.gameStatus(g), magpie: magSt });
@@ -3170,6 +3180,35 @@ const routes = {
       });
       json(res, 200, { ...st, magpie: upscalers.magpieGameStatus(g, (c.gameMagpie || {})[g.id] || null), cleaned: sync.modified, restored: sync.restored });
     } catch (e) { json(res, 400, { error: e.message }); }
+  },
+  // Fenêtre réelle d'un jeu détectée par l'app native (HWND -> vrai .exe + className Win32) : synchronise Magpie si actif
+  'POST /api/upscalers/magpie-window': async (req, res) => {
+    const b = await readBody(req);
+    const id = String(b.id || '');
+    const c = config();
+    const gmag = id && (c.gameMagpie || {})[id];
+    if (!gmag || !gmag.mode) return json(res, 200, { ok: false, active: false });
+    const g = allEntries(false).byId.get(id) || { id, name: id };
+    try {
+      const r = await upscalers.notifyGameWindow(g, {
+        exePath: typeof b.exe === 'string' ? b.exe : null,
+        className: typeof b.className === 'string' ? b.className : null,
+        mode: gmag.mode,
+        classes: Array.isArray(gmag.classes) ? gmag.classes : null,
+      });
+      if (r && r.ok && r.exe && r.className) {
+        const nextCfg = config();
+        const cur = (nextCfg.gameMagpie || {})[id];
+        if (cur && cur.mode) {
+          const classes = [...new Set([r.className, ...(Array.isArray(cur.classes) ? cur.classes : [])])].slice(0, 8);
+          nextCfg.gameMagpie = { ...(nextCfg.gameMagpie || {}), [id]: { ...cur, exe: r.exe, classes } };
+          writeJson(FILES.config, nextCfg);
+        }
+        gameMagpieState.id = id;
+        if (r.restarted) console.log(`Magpie auto : règle synchronisée sur la fenêtre de ${g.name} (${r.className})`);
+      }
+      json(res, 200, r);
+    } catch (e) { json(res, 200, { ok: false, error: e.message }); }
   },
   'GET /api/power/profiles': (req, res) => json(res, 200, powerProfiles()),
   // Icône de batterie de la barre d'état : secteur, chargeur 30 W, économiseur d'énergie, mode de performance

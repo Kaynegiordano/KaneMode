@@ -95,7 +95,12 @@ test('OptiScaler : Frame Gen désactivé par défaut et blocage automatique sur 
   }
 });
 
-test('Magpie auto par jeu : configure config.json portable (autoScale + silencieux) sans écraser les autres profils', () => {
+test('Magpie auto par jeu : génère un config.json v0.13+ valide (_defaultProfile en [0], classNameRule non vide, NIS, synchronisation de fenêtre)', async () => {
+  assert.equal(upscalers.normalizeMagpieClassName('HwndWrapper[MyApp;;01234567-89ab-cdef-0123-456789abcdef]'), 'MyApp');
+  assert.equal(upscalers.normalizeMagpieClassName('Chrome_WidgetWin_4'), 'Chrome_WidgetWin_1');
+  assert.equal(upscalers.normalizeMagpieClassName('XWindow_12'), 'XWindow_0');
+  assert.equal(upscalers.normalizeMagpieClassName('UnrealWindow'), 'UnrealWindow');
+
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'km-magpie-'));
   try {
     const dataDir = path.join(tmp, 'data');
@@ -103,11 +108,11 @@ test('Magpie auto par jeu : configure config.json portable (autoScale + silencie
     const cfgDir = path.join(magDir, 'config');
     fs.mkdirSync(cfgDir, { recursive: true });
     fs.writeFileSync(path.join(magDir, 'Magpie.exe'), 'MAGPIE_BIN');
-    // Config utilisateur existante avec un profil tiers et scalingModes
+    // Config utilisateur existante avec un profil tiers placé en [0] et scalingModes sans NIS
     const cfgPath = path.join(cfgDir, 'config.json');
     fs.writeFileSync(cfgPath, JSON.stringify({
       scalingModes: [{ name: 'Lanczos' }, { name: 'AMD FSR 1.0' }, { name: 'Anime4K' }],
-      profiles: [{ name: 'Mon Profil Perso', pathRule: 'C:\\Other\\App.exe', autoScale: false }],
+      profiles: [{ name: 'Mon Profil Perso', packaged: false, pathRule: 'C:\\Other\\App.exe', classNameRule: 'OtherWnd', autoScale: 0 }],
     }), 'utf8');
 
     const gameRoot = path.join(tmp, 'IndieGame');
@@ -118,25 +123,47 @@ test('Magpie auto par jeu : configure config.json portable (autoScale + silencie
     const mgr = upscalers.create({ dataDir });
     const game = { id: 'g-indie', name: 'Indie', installDir: gameRoot };
 
-    const st1 = mgr.configureMagpieForGame(game, { enabled: true, mode: 'anime4k' });
+    const st1 = await mgr.configureMagpieForGame(game, { enabled: true, mode: 'anime4k' });
     assert.equal(st1.installed, true);
     assert.equal(st1.enabled, true);
     assert.equal(st1.mode, 'anime4k');
 
     const saved = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-    assert.equal(saved.isShowNotifyIcon, true);
-    assert.equal(saved.profiles.length, 2);
-    assert.equal(saved.profiles[0].name, 'Mon Profil Perso');
-    assert.equal(saved.profiles[1].pathRule, exe);
-    assert.equal(saved.profiles[1].autoScale, true);
-    assert.equal(saved.profiles[1].scalingMode, 2); // Anime4K trouvé par nom !
+    assert.equal(saved.showNotifyIcon, true);
+    assert.equal(saved.showTrayIcon, true);
+    // profiles[0] DOIT être _defaultProfile (sans name ni pathRule ni classNameRule)
+    assert.equal(saved.profiles[0].name, undefined);
+    assert.equal(saved.profiles[0].pathRule, undefined);
+    assert.equal(saved.profiles[0]['3DGameMode'], true);
+    // Le profil tiers existant est préservé à l'index 1
+    assert.equal(saved.profiles[1].name, 'Mon Profil Perso');
+    // Toutes les règles générées pour le jeu sont à index >= 2, avec classNameRule non vide et autoScale = 1
+    const gameRules = saved.profiles.slice(1).filter(p => p.pathRule === exe);
+    assert.ok(gameRules.length >= 4, 'pré-initialise les classes Win32 des moteurs courants');
+    for (const r of gameRules) {
+      assert.ok(typeof r.classNameRule === 'string' && r.classNameRule.length > 0, 'classNameRule ne doit jamais être vide');
+      assert.equal(r.autoScale, 1);
+      assert.equal(r.scalingMode, 2); // Anime4K trouvé par nom !
+      assert.equal(r['3DGameMode'], true);
+    }
 
-    // Désactivation : supprime uniquement le profil géré par KaneMode
-    const st2 = mgr.configureMagpieForGame(game, { enabled: false });
+    // Mode NIS absent de scalingModes : ajouté automatiquement au tableau scalingModes
+    await mgr.configureMagpieForGame(game, { enabled: true, mode: 'nis', classNames: ['CustomEngineWnd'] });
+    const withNis = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const nisIdx = withNis.scalingModes.findIndex(m => m.name === 'NIS');
+    assert.ok(nisIdx >= 0, 'le shader NIS doit être ajouté s’il manquait');
+    const customRule = withNis.profiles.slice(1).find(p => p.pathRule === exe && p.classNameRule === 'CustomEngineWnd');
+    assert.ok(customRule, 'la classe Win32 détectée sur la fenêtre du jeu doit être enregistrée');
+    assert.equal(customRule.scalingMode, nisIdx);
+    assert.equal(customRule.autoScale, 1);
+
+    // Désactivation : supprime uniquement les règles gérées par KaneMode, conserve _defaultProfile et le profil tiers
+    const st2 = await mgr.configureMagpieForGame(game, { enabled: false });
     assert.equal(st2.enabled, false);
     const after = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-    assert.equal(after.profiles.length, 1);
-    assert.equal(after.profiles[0].name, 'Mon Profil Perso');
+    assert.equal(after.profiles.length, 2);
+    assert.equal(after.profiles[0].pathRule, undefined);
+    assert.equal(after.profiles[1].name, 'Mon Profil Perso');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

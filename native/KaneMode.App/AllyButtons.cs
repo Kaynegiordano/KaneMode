@@ -23,8 +23,18 @@ public sealed class AllyButtons : IDisposable
     /// <summary>Bouton pressé : « cc » (Command Center), « ac » (Armoury Crate), « ac-hold » (appui long).</summary>
     public event Action<string>? Pressed;
 
+    /// <summary>Déclenché dès que la présence d'une manette intégrée ASUS ROG Ally est confirmée.</summary>
+    public event Action? HardwareDetected;
+
     /// <summary>Vrai dès qu'une manette intégrée ASUS ROG Ally est présente sur cette machine.</summary>
     public volatile bool IsAllyDevice;
+
+    private void MarkAllyDetected()
+    {
+        if (IsAllyDevice) return;
+        IsAllyDevice = true;
+        try { HardwareDetected?.Invoke(); } catch { }
+    }
 
     /// <summary>Permet de suspendre le rappel automatique du Mode Manette si l'utilisateur coupe la manette intégrée.</summary>
     public Func<bool> ShouldForceGamepadMode { get; set; } = () => true;
@@ -64,7 +74,7 @@ public sealed class AllyButtons : IDisposable
                 for (uint i = 0; SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref hidGuid, i, ref iface); i++)
                 {
                     string? path = InterfacePath(set, ref iface);
-                    if (path != null && IsAlly(path)) { IsAllyDevice = true; return true; }
+                    if (path != null && IsAlly(path)) { MarkAllyDetected(); return true; }
                 }
             }
             finally { SetupDiDestroyDeviceInfoList(set); }
@@ -99,7 +109,7 @@ public sealed class AllyButtons : IDisposable
 
             int applied = WriteGamepadModeToDevices(fullInit);
             if (applied <= 0) return false;
-            IsAllyDevice = true;
+            MarkAllyDetected();
             _lastGamepadEnforcedAt = now;
             if (!string.IsNullOrEmpty(reason))
                 Log.Write($"Manette ROG Ally : mode Manette Xbox appliqué ({reason})");
@@ -130,7 +140,7 @@ public sealed class AllyButtons : IDisposable
             {
                 found = Open(out bool asus);
                 if (!asus) { Log.Write("Boutons ASUS : pas de manette ROG Ally sur ce PC"); return; }
-                IsAllyDevice = true;
+                MarkAllyDetected();
             }
             catch (Exception ex) { Log.Write("Boutons ASUS : " + ex.Message); }
             if (found == null)

@@ -135,8 +135,10 @@ test('Solidité démarrage & récupération après panne de batterie d’une man
   assert.match(vx, /OnPadsCycled\?\.Invoke/);
   // 3. Démarrage console pur (jamais bloqué en mode clavier/souris par Armoury Crate SE ou une absence d'appui initial)
   assert.match(ally, /public bool DetectHardware\(\)/);
+  assert.match(ally, /public event Action\? HardwareDetected;/);
   assert.match(ally, /2000, 5000, 10000, 18000, 30000, 45000/);
-  assert.match(mw, /_buttons\.DetectHardware\(\);/);
+  assert.match(mw, /_buttons\.DetectHardware\(\)/);
+  assert.match(mw, /_buttons\.HardwareDetected \+= \(\) => _pads\.SetBackgroundRaw\(true\);/);
   assert.match(mw, /PushPadSnapshotIfOurs\(\);/);
   assert.match(nav, /maybeHealAllyDesktopPointer\(\)/);
   assert.match(nav, /setInput\('pad'/);

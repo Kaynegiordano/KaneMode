@@ -127,6 +127,7 @@ public partial class MainWindow : Window
             }
         };
         _buttons.ShouldForceGamepadMode = () => _xbox.BuiltinOn && !_closing;
+        _buttons.HardwareDetected += () => _pads.SetBackgroundRaw(true);
         _perf = new PerfOverlay(() => _ready ? _host.Url : null, () => _game is { Seen: true, Cover: false } && Native.GetForegroundWindow() != _hwnd);
         _pads.Changed += json => Dispatcher.BeginInvoke(() => { if (_webSuspended || _uiBgPaused) return; try { Core?.PostWebMessageAsJson("{\"type\":\"xpad\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
         _pads.BatteryChanged += json => Dispatcher.BeginInvoke(() => { if (_webSuspended || _uiBgPaused) return; try { Core?.PostWebMessageAsJson("{\"type\":\"pad-battery\",\"pads\":" + json + "}"); } catch (InvalidOperationException) { } });
@@ -228,7 +229,10 @@ public partial class MainWindow : Window
         });
         _prepStart ??= Task.Run(() =>
         {
-            try { _buttons.DetectHardware(); }
+            try
+            {
+                if (_buttons.DetectHardware()) _pads.SetBackgroundRaw(true);
+            }
             catch (Exception ex) { Log.Write("Détection matérielle ROG Ally : " + ex); }
             try { _xbox?.PrepareHidHide(); }
             catch (Exception ex) { Log.Write("Restauration HidHide au démarrage : " + ex); }
