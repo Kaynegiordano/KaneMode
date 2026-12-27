@@ -577,11 +577,15 @@ function hudSample() {
   }
   return hudLive.p;
 }
-// Auto-TDP dynamique : ajuste automatiquement les watts pendant un jeu selon la cible d'images/s
+// Auto-TDP dynamique : ajuste automatiquement les watts pendant un jeu local selon la cible d'images/s
+const isStreamEntryId = id => id === 'kaneplay' || /^stream:/i.test(String(id || ''));
+const streamSession = { active: false, energyApplied: false, savedMode: null };
+const isStreamingActive = () => streamSession.active || isStreamEntryId(fpsScope.game);
+
 const autoTdp = autoTdpLib.create({
   read: config,
   write: c => writeJson(FILES.config, c),
-  isGameFront: () => !fpsScope.front && !!fpsScope.game,
+  isGameFront: () => !fpsScope.front && !!fpsScope.game && !isStreamingActive(),
   currentGameId: () => fpsScope.game,
   sample: hudSample,
   limits: async () => {
@@ -614,8 +618,13 @@ setInterval(() => { autoTdp.tick().catch(() => {}); }, 2500).unref();
 // choisie est gardée (config.fpsLimit) et appliquée seulement quand KaneMode n'est pas au premier
 // plan ; l'app signale chaque passage (POST /api/graphics/front).
 const fpsScope = { front: true, busy: null, game: null };
-// Limite propre au jeu en cours (menu du jeu → Performance du jeu), sinon la limite générale
-const gameFpsLimit = c => { const own = (c.gameFps || {})[fpsScope.game]; return Number.isFinite(own) ? own : c.fpsLimit; };
+// Limite propre au jeu en cours (menu du jeu → Performance du jeu), sinon 0 en streaming (évite qu'un
+// Radeon Chill global à 60 i/s ne bride un flux KanePlay 120 i/s), sinon la limite générale
+const gameFpsLimit = c => {
+  const own = (c.gameFps || {})[fpsScope.game];
+  if (Number.isFinite(own)) return own;
+  return isStreamingActive() ? 0 : c.fpsLimit;
+};
 // Mode de performance changé pour un jeu : le mode d'avant, remis à sa fermeture
 const gamePerf = { id: null, prev: null };
 // Fréquence de l'écran propre à un jeu (limite d'images accordée à l'écran) : celle d'avant revient ensuite
@@ -639,7 +648,7 @@ async function applyFpsScope() {
     const want = fpsScope.front ? 0 : gameFpsLimit(c);
     const now = st.fps.on ? st.fps.value : 0;
     if (want === now) return st;
-    console.log(want ? `Limite de ${want} i/s appliquée (jeu au premier plan)` : 'Limite d’images levée (KaneMode au premier plan)');
+    console.log(want ? `Limite de ${want} i/s appliquée (jeu au premier plan)` : 'Limite d’images levée (KaneMode ou streaming au premier plan)');
     return gfx.set('fps', want);
   };
   // Une application à la fois, dans l'ordre des passages
@@ -652,10 +661,54 @@ const losslessCheck = { t: 0, p: null }; // Lossless Scaling ouvert (GET /api/wi
 const overlayLevel = () => Math.max(0, Math.min(4, Math.round(Number(config().perfOverlay) || 0)));
 /** Un réglage vient d'être fait à la main ou par un mode : pas de vérification pendant 4 s. */
 const keeperQuiet = () => { keeper.quiet = Date.now(); };
+async function applyStreamEnergy(on) {
+  if (on) {
+    const explicitMode = fpsScope.game && (config().gameModes || {})[fpsScope.game];
+    if (explicitMode) return;
+    const hh = (await device.info().catch(() => ({}))).handheld;
+    if (!syscontrol.vendorOf(hh)) return;
+    const curMode = config().perfMode || null;
+    if (!['balanced', 'performance'].includes(curMode)) return;
+    const st = await sysctl.state().catch(() => null);
+    const eco = perfPreset('eco', st || {}, hh.id);
+    // Enveloppe Streaming : profil thermique/TDP silencieux (13 W sur Ally X, 10 W sur Ally) mais
+    // mode Windows maintenu en « balanced » pour ne jamais brider la latence Wi-Fi ni le décodeur VCN 120 i/s.
+    const streamProfile = {
+      powerMode: 'balanced',
+      cpuMax: 100,
+      boost: false,
+      ...(eco.vendor ? { vendor: eco.vendor } : {}),
+      ...(eco.tdp ? { tdp: eco.tdp } : {}),
+    };
+    streamSession.savedMode = streamSession.energyApplied ? streamSession.savedMode : curMode;
+    streamSession.energyApplied = true;
+    keeperQuiet();
+    await sysctl.apply(streamProfile).catch(() => {});
+    keeperQuiet();
+    console.log(`Streaming actif : enveloppe silencieuse basse latence appliquée (avant : ${streamSession.savedMode})`);
+    return;
+  }
+  if (!streamSession.energyApplied) return;
+  const prev = streamSession.savedMode;
+  streamSession.energyApplied = false;
+  streamSession.savedMode = null;
+  if (PERF_MODES.includes(prev) && config().perfMode === prev) {
+    keeperQuiet();
+    await sysctl.apply(await expandProfile({ mode: prev })).catch(() => {});
+    keeperQuiet();
+    console.log(`Streaming terminé : mode ${prev} rétabli`);
+  }
+}
+
 async function keepPerf(reason) {
   if (keeper.busy) return;
   keeper.busy = true;
   try {
+    // Pendant une session de streaming, préserver l'enveloppe silencieuse 10–13 W sans réécraser avec 25–30 W
+    if (streamSession.active && streamSession.energyApplied) {
+      if (reason === 'sortie de veille') await applyStreamEnergy(true);
+      return;
+    }
     // Pendant qu'Auto-TDP pilote les watts, ne pas réécraser le TDP sauf sortie de veille ou arrêt explicite
     const autoTdpDriving = autoTdp.isActive() && !['sortie de veille', 'fin Auto-TDP', 'arrêt Auto-TDP', 'retour KaneMode'].includes(reason);
     if (!autoTdpDriving) await powerController.sync({ refresh: reason === 'sortie de veille' });
@@ -839,11 +892,16 @@ const KANEMODE_ICON = [path.join(ROOT, 'kanemode.ico'), path.join(ROOT, 'setup',
 // Jaquette : dessinée par l'interface (ui/js/streamcover.js), aux couleurs et dans la langue de KaneMode
 const KANEPLAY_COVER = null;
 const kp = { exe: null, entries: [], hosts: [] };
-// Apparence de KaneMode reprise par l'écran de streaming : icône, couleur d'accent, coins, langue
+let handheldVrr = (() => {
+  const cached = readJson(path.join(DATA, 'device.json'), null);
+  return !!(cached && cached.handheld && /^(rog-|legion-go-2|zotac-zone)/.test(cached.handheld.id));
+})();
+// Apparence de KaneMode reprise par l'écran de streaming : icône, couleur d'accent, coins, langue, écran VRR
 const engineLook = () => {
   const cfg = config();
   return { icon: KANEMODE_ICON, accent: cfg.accent, corners: cfg.corners, lang: cfg.lang,
-    sounds: cfg.sounds === true, soundTheme: cfg.soundTheme, soundVolume: cfg.soundVolume, soundMoves: cfg.soundMoves };
+    sounds: cfg.sounds === true, soundTheme: cfg.soundTheme, soundVolume: cfg.soundVolume, soundMoves: cfg.soundMoves,
+    vrr: handheldVrr };
 };
 // Langues de l'interface (ui/js/i18n.js) : la langue choisie est gardée pour les widgets et le streaming
 const LANGS = ['fr', 'en'];
@@ -851,6 +909,10 @@ let kpLast = 0;
 async function refreshKanePlay() {
   kpLast = Date.now();
   try {
+    if (!handheldVrr) {
+      const hh = (await device.info().catch(() => ({}))).handheld;
+      if (hh && /^(rog-|legion-go-2|zotac-zone)/.test(hh.id)) handheldVrr = true;
+    }
     const exe = await kaneplay.findExe(KANEPLAY_BUNDLED, KANEPLAY_DEV);
     const hosts = exe ? await kaneplay.hosts() : [];
     const one = kaneplay.entry(exe, KANEPLAY_COVER, engineLook());
@@ -2488,6 +2550,11 @@ const routes = {
     if (fpsScope.game === id) fpsScope.game = null;
     if (autoTdp.reset()) keepPerf('fin Auto-TDP').catch(() => {});
     Promise.resolve(perfGuard.afterGame(id)).catch(() => {});
+    // Fermeture éventuelle d'une session de streaming dont le signal de fin n'aurait pas été reçu
+    if (isStreamEntryId(id) && (streamSession.active || streamSession.energyApplied)) {
+      streamSession.active = false;
+      await applyStreamEnergy(false).catch(() => {});
+    }
     // Fermeture propre de l'instance silencieuse Magpie lancée par KaneMode pour ce jeu
     if (gameMagpieState.id && (!id || gameMagpieState.id === id)) {
       gameMagpieState.id = null;
@@ -3004,6 +3071,11 @@ const routes = {
   'POST /api/hdr/stream': async (req, res) => {
     const b = await readBody(req);
     if (!['stream', 'hdr'].includes(b.event)) return json(res, 400, { error: 'Événement inconnu' });
+    if (b.event === 'stream') {
+      streamSession.active = !!b.on;
+      applyFpsScope().catch(() => {});
+      applyStreamEnergy(!!b.on).catch(e => console.error('Énergie du streaming :', e.message));
+    }
     try { await autoHdr.stream(b.event, !!b.on); } catch (e) { console.error('HDR du streaming :', e.message); }
     json(res, 200, { ok: true });
   },
@@ -3058,8 +3130,12 @@ const routes = {
     const b = await readBody(req);
     const wasFront = fpsScope.front;
     fpsScope.front = !!b.front;
-    // Retour sur KaneMode : rattrape les contrôles différés pendant la partie (scans, ROMs, HDR, Auto-TDP)
+    // Retour sur KaneMode : rattrape les contrôles différés pendant la partie (scans, ROMs, HDR, Auto-TDP, streaming)
     if (fpsScope.front) {
+      if (streamSession.active || streamSession.energyApplied) {
+        streamSession.active = false;
+        applyStreamEnergy(false).catch(() => {});
+      }
       autoHdr.front();
       if (autoTdp.reset()) keepPerf('retour KaneMode').catch(() => {});
       if (!wasFront) {
@@ -3369,6 +3445,11 @@ const routes = {
   // Ouvre l'écran de streaming (ou le ramène devant, là où il en était)
   'POST /api/stream/open': async (req, res) => {
     if (!kp.exe) return json(res, 404, { error: 'Moteur de streaming absent' });
+    const prevVrr = handheldVrr;
+    const hh = (await device.info().catch(() => ({}))).handheld;
+    handheldVrr = !!(hh && /^(rog-|legion-go-2|zotac-zone)/.test(hh.id));
+    if (handheldVrr !== prevVrr) refreshKanePlay().catch(() => {});
+    fpsScope.game = 'kaneplay';
     const r = await run({ kind: 'exe', target: kp.exe, args: '', env: kaneplay.env('show', engineLook()) });
     if (r.ok) recordPlay('kaneplay');
     json(res, 200, r);

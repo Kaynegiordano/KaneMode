@@ -41,3 +41,30 @@ test('Combinaison de fin de streaming : LB + RB + Select + Y maintenus 5 seconde
   const timeout = pad.slice(pad.indexOf('void SdlInputHandler::handleGamepadComboTimeout'));
   assert.match(timeout, /state->buttons == QUIT_COMBO_FLAGS &&[\s\S]{0,120}GAMEPAD_QUIT_HOLD_MS - 50[\s\S]{0,900}setQuitHostApp\(\)/);
 });
+
+test('Performances streaming KanePlay : Wi-Fi anti-scan 60 s, VRR Flip Model 120 Hz, D3D11VA sync, limite FPS pilote levée et enveloppe silencieuse', () => {
+  const kaneplay = require('../host/lib/kaneplay');
+  assert.equal(kaneplay.env('show', { vrr: true }).KANEMODE_VRR, '1');
+  assert.equal(kaneplay.env('show', { vrr: false }).KANEMODE_VRR, undefined);
+
+  const netH = read('engine', 'KanePlay', 'app', 'streaming', 'networkinfo.h');
+  const netCpp = read('engine', 'KanePlay', 'app', 'streaming', 'networkinfo.cpp');
+  const sessCpp = read('engine', 'KanePlay', 'app', 'streaming', 'session.cpp');
+  const prefsCpp = read('engine', 'KanePlay', 'app', 'settings', 'streamingpreferences.cpp');
+  const d3dCpp = read('engine', 'KanePlay', 'app', 'streaming', 'video', 'ffmpeg-renderers', 'd3d11va.cpp');
+  const ffCpp = read('engine', 'KanePlay', 'app', 'streaming', 'video', 'ffmpeg.cpp');
+  const srv = read('host', 'server.js');
+
+  assert.match(netH, /class WifiStreamingGuard/);
+  assert.match(netCpp, /wlan_intf_opcode_media_streaming_mode/);
+  assert.match(netCpp, /wlan_intf_opcode_background_scan_enabled/);
+  assert.match(netCpp, /ProcessPowerThrottling/);
+  assert.match(sessCpp, /WifiStreamingGuard wifiGuard;/);
+  assert.match(prefsCpp, /kanemodeflipmodel_v1/);
+  assert.match(prefsCpp, /kanemodevrr_v1/);
+  assert.match(d3dCpp, /m_DecodeTextureArray/);
+  assert.match(d3dCpp, /lumaTexMax/);
+  assert.match(ffCpp, /avcodec_flush_buffers\(m_VideoDecoderCtx\)/);
+  assert.match(srv, /return isStreamingActive\(\) \? 0 : c\.fpsLimit;/);
+  assert.match(srv, /async function applyStreamEnergy\(on\)/);
+});
