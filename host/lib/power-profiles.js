@@ -15,15 +15,15 @@ function effectiveMode(profile) {
   return MODES.includes(profile.mode) ? profile.mode : null;
 }
 function create({ read, write, policy, expand, apply, applied, turbo = async () => false }) {
-  let pending = Promise.resolve(), last = '', prevSrc = null, ecoOn = false;
+  let pending = Promise.resolve(), last = '', prevSrc = null, prev30w = null, ecoOn = false;
   const serial = work => { const next = pending.catch(() => {}).then(work); pending = next; return next; };
-  const key = (src, p) => JSON.stringify([src, p.auto, p[src]]);
-  async function perform(src, p) {
-    const prof = p[src], expanded = await expand(prof, src);
-    const result = await apply(expanded);
+  const key = (src, p, c30) => JSON.stringify([src, p.auto, p[src], c30 ?? null]);
+  async function perform(src, p, opts = {}) {
+    const prof = p[src], expanded = await expand(prof, src, opts);
+    const result = await apply(expanded, opts);
     if (!result.errors.length) {
-      last = key(src, p);
-      if (effectiveMode(prof)) applied(effectiveMode(prof), prof, src);
+      last = key(src, p, opts.charger30w);
+      if (effectiveMode(prof)) applied(effectiveMode(prof), prof, src, opts);
     }
     return { ...result, source: src, applied: expanded };
   }
@@ -35,51 +35,66 @@ function create({ read, write, policy, expand, apply, applied, turbo = async () 
       if (!p.auto && !force && !((p.plugTurbo || p.saverEco) && await turbo())) return { skipped: true };
       const pol = force && ['battery', 'ac'].includes(requested) ? null : await policy();
       const src = pol ? source(pol.ac) : requested;
+      const charger30w = pol && typeof pol.charger30w === 'boolean' ? pol.charger30w : (src === 'ac');
+      const chargerMode = pol ? pol.chargerMode ?? null : null;
+      const opts = { charger30w, chargerMode };
       let plugged = false;
       if (!force) {
-        // Économiseur d'énergie de Windows : mode Éco (13 W sur Ally X, 10 W sur Ally) tant qu'il est
+        // Économiseur d'énergie de Windows : mode Autonomie (13 W sur Ally X, 10 W sur Ally) tant qu'il est
         // actif, sans toucher aux profils mémorisés. À sa sortie, la puissance de la source revient.
         if (p.saverEco && pol.saver) {
           if (ecoOn) return { skipped: true, source: src, saver: true };
-          const r = await perform(src, { ...p, [src]: { mode: 'eco' } });
+          const r = await perform(src, { ...p, [src]: { mode: 'eco' } }, opts);
           ecoOn = !r.errors.length;
           return { ...r, saver: true };
         }
-        if (ecoOn) { ecoOn = false; prevSrc = null; refresh = true; }
-        // Chargeur branché : Performance, Turbo 30 W. Débranché : Équilibré, profil Performance du
-        // constructeur (17 W sur Ally X, 15 W sur Ally). Le démarrage de KaneMode compte comme un
-        // changement. Un réglage fait ensuite à la main tient jusqu'au prochain changement.
+        if (ecoOn) { ecoOn = false; prevSrc = null; prev30w = null; refresh = true; }
+        // Chargeur suffisant (65 W+ / PD non déchargeant) branché : Performant 30 W débloqué automatiquement.
+        // Débranché : Équilibré (17 W sur Ally X, 15 W sur Ally). Si un chargeur PD finit sa négociation 65 W+
+        // après le branchement (prev30w passe de false à true), on débloque aussitôt le 30 W.
         const switched = src !== prevSrc;
+        const upgraded30w = src === 'ac' && charger30w === true && prev30w === false;
         prevSrc = src;
-        plugged = switched && p.plugTurbo && await turbo();
-        if (plugged) {
+        prev30w = charger30w;
+        const canTurbo = (switched || upgraded30w) && p.plugTurbo && await turbo();
+        if (canTurbo) {
           const c = read();
-          for (const field of PERF_FIELDS) delete p[src][field];
-          p[src].mode = src === 'ac' ? 'performance' : 'balanced'; c.powerProfiles = p; write(c);
+          if (src === 'ac' && charger30w !== false) {
+            plugged = true;
+            for (const field of PERF_FIELDS) delete p[src][field];
+            p[src].mode = 'performance'; c.powerProfiles = p; write(c);
+          } else if (switched) {
+            plugged = true;
+            for (const field of PERF_FIELDS) delete p[src][field];
+            p[src].mode = 'balanced'; c.powerProfiles = p; write(c);
+          }
         }
       }
       if (!p.auto && !force && !plugged) return { skipped: true, source: src };
-      if (!force && !refresh && !plugged && key(src, p) === last) return { skipped: true, source: src };
-      if (!Object.keys(p[src]).length) { last = key(src, p); return { skipped: true, source: src }; }
-      return perform(src, p);
+      if (!force && !refresh && !plugged && key(src, p, charger30w) === last) return { skipped: true, source: src };
+      if (!Object.keys(p[src]).length) { last = key(src, p, charger30w); return { skipped: true, source: src }; }
+      return perform(src, p, opts);
     }),
     select: mode => serial(async () => {
       if (!MODES.includes(mode)) throw new Error('Mode inconnu');
-      const src = source((await policy()).ac), c = read(), p = profiles(c);
+      const pol = await policy();
+      const src = source(pol.ac), c = read(), p = profiles(c);
+      const opts = { charger30w: typeof pol.charger30w === 'boolean' ? pol.charger30w : (src === 'ac'), chargerMode: pol.chargerMode ?? null };
       for (const field of PERF_FIELDS) delete p[src][field];
       p[src].mode = mode; c.powerProfiles = p; write(c);
-      return perform(src, p);
+      return perform(src, p, opts);
     }),
     adjust: (field, value, execute) => serial(async () => {
-      const src = source((await policy()).ac);
+      const pol = await policy();
+      const src = source(pol.ac);
       const result = await execute();
       const c = read(), p = profiles(c);
       if (field === 'vendor') delete p[src].tdp;
       p[src][field] = field === 'vendor' ? result.mode || value : result[field] ?? value;
       c.powerProfiles = p; write(c);
       // Les réglages viennent d'être appliqués à la main : pas de deuxième application au prochain tick.
-      last = key(src, p);
-      applied('custom', p[src], src);
+      last = key(src, p, typeof pol.charger30w === 'boolean' ? pol.charger30w : (src === 'ac'));
+      applied('custom', p[src], src, { charger30w: pol.charger30w, chargerMode: pol.chargerMode });
       return result;
     }),
   };

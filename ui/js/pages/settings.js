@@ -713,20 +713,14 @@ const BUILDERS = {
       }, 'optiscaler-install');
 
     const mag = st.magpie || {};
-    if (mag.installed) {
-      actionRow(s, 'i-view', t('Ouvrir Magpie ({v})', { v: esc(mag.version || 'installé') }),
-        t('Remplaçant libre de Lossless Scaling (FSR 1, NIS, SGSR) · Win + Maj + A sur une fenêtre de jeu'),
-        async () => {
-          try { await api.post('/api/upscalers/launch', { tool: 'magpie' }); toast(t('Ouverture de Magpie…')); }
-          catch (e) { toast(e.message, { error: true }); }
-        }, 'magpie-launch');
-    }
     actionRow(s, 'i-download2',
-      mag.installed ? t('Mettre à jour Magpie') : t('Installer Magpie (remplaçant libre de Lossless Scaling)'),
-      t('Upscaling plein écran ultra-léger sur ROG Ally X et PC (AMD & NVIDIA) · GitHub officiel Blinue/Magpie'),
+      mag.installed ? t('Magpie installé ({v}) · automatique par jeu', { v: esc(mag.version || 'local') }) : t('Installer Magpie (upscaling plein écran automatique)'),
+      mag.installed
+        ? t('Piloté automatiquement par KaneMode jeu par jeu (fiche du jeu → Performance → Personnalisé → Mise à l’échelle) · A pour mettre à jour')
+        : t('Gratuit et open-source (GitHub Blinue/Magpie) : FSR 1, NIS, Lanczos, Anime4K sans jamais ouvrir de logiciel externe'),
       async () => {
         busy(t('Téléchargement de Magpie depuis GitHub…'));
-        try { await api.post('/api/upscalers/install', { tool: 'magpie' }); toast(t('Magpie installé et disponible dans le widget Game Bar')); }
+        try { await api.post('/api/upscalers/install', { tool: 'magpie' }); toast(t('Magpie installé · activable jeu par jeu directement dans KaneMode')); }
         catch (e) { toast(e.message, { error: true }); }
         busy(null);
         rerender('magpie-install');

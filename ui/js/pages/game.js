@@ -385,7 +385,7 @@ async function options(g) {
       { label: (settings.homePins || []).some(p => p.type === 'game' && p.id === g.id) ? t('Retirer de l’accueil') : t('Épingler sur l’accueil'), value: 'pin', icon: 'i-home' },
       ...(!g.demo && g.type === 'game' ? [{ label: t('Performance du jeu…'), value: 'mode', icon: 'i-cpu' }] : []),
       ...(!g.demo && g.type === 'game' && !g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Manette du jeu : {a}…', { a: padModeLabel(g) }), value: 'pad', icon: 'i-gamepad' }] : []),
-      ...(!g.demo && g.type === 'game' && g.installed && !g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Mise à l’échelle (OptiScaler)…'), value: 'upscaler', icon: 'i-bolt' }] : []),
+      ...(!g.demo && g.type === 'game' && g.installed && !g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Mise à l’échelle (OptiScaler / Magpie)…'), value: 'upscaler', icon: 'i-bolt' }] : []),
       ...(!g.demo && !g.streamHost && g.source !== 'kaneplay' ? [{ label: t('HDR du jeu…'), value: 'hdr', icon: 'i-hdr' }] : []),
       ...(!g.demo ? [{ label: t('Visuels (SteamGridDB, image perso)…'), value: 'art', icon: 'i-image' }] : []),
       ...(!g.demo ? [{ label: t('Musique de la fiche…'), value: 'music', icon: 'i-music' }] : []),
@@ -434,13 +434,13 @@ export async function removeFromLibrary(g) {
   } catch (error) { toast(error.message, { error: true }); return false; }
 }
 
-// Performance propre à un jeu : mode de performance et limite d'images (accordée à l'écran, avec sa
-// fréquence). L'hôte les applique à chaque lancement ; à la fermeture du jeu, les réglages d'avant
-// reviennent. Les images/s mesurées sur cette console (pilote AMD) sont rappelées par mode.
+// Performance propre à un jeu : 4 modes unifiés (Autonomie, Équilibré, Performant, Personnalisé).
+// L'hôte les applique à chaque lancement ; à la fermeture du jeu, les réglages d'avant reviennent.
 const PERF_NAMES = {
-  eco: t('Économie'), balanced: t('Équilibré'), performance: t('Performance'), custom: t('Personnalisé'),
-  fps_max: t('Fluidité max'), boost_720p: t('Boost extrême'), battery_45: t('Fluide & Autonomie'), native: t('Qualité native'),
+  eco: t('Autonomie'), balanced: t('Équilibré'), performance: t('Performant'), custom: t('Personnalisé'),
+  fps_max: t('Performant'), boost_720p: t('Performant'), battery_45: t('Autonomie'), native: t('Équilibré'),
 };
+const MAGPIE_MODE_LABELS = { fsr: 'FSR 1', nis: 'NIS', lanczos: 'Lanczos', anime4k: 'Anime4K' };
 const CPU_PRESET_NAMES = {
   gpu: () => t('Priorité GPU (Boost OFF · EPP 75)'),
   balanced: () => t('Équilibré (Boost ON · EPP 40)'),
@@ -451,13 +451,13 @@ const CPU_PRESET_SHORT = {
   balanced: () => t('CPU/GPU équilibré'),
   cpu: () => t('Priorité CPU'),
 };
-/** « 61 i/s (min 52) en Fluidité max · 38 i/s (min 29) en Équilibré » : moyennes mesurées sur cette console. */
+/** « 61 i/s (min 52) en Performant · 38 i/s (min 29) en Équilibré » : moyennes mesurées sur cette console. */
 const measured = modes => modes.map(m => {
   const low = m.low && m.low < m.avg ? t(' (min {low})', { low: m.low }) : '';
   return t('{n} i/s{low} en {mode}', { n: m.avg, low, mode: PERF_NAMES[m.mode] || m.mode });
 }).join(' · ');
 
-/** Menu simple en 1 clic sur la fiche du jeu (les réglages détaillés restent sous « Réglages avancés… »). */
+/** Menu simple à 4 modes sur la fiche du jeu : Autonomie, Équilibré, Performant, Personnalisé. */
 async function gamePerfDialog(g) {
   const [modes, limits, stats, atdpInfo] = await Promise.all([
     api.get('/api/game-mode').catch(() => ({})),
@@ -471,22 +471,22 @@ async function gamePerfDialog(g) {
   const atdpMap = (atdpInfo && atdpInfo.games) || {};
   const gameAtdp = Object.hasOwn(atdpMap, g.id) ? atdpMap[g.id] : null;
   const hasCustom = !!(preset || mode || fps != null || stats.res || stats.cpu || gameAtdp != null);
+  const isCustomOnly = hasCustom && !preset;
   const mark = on => (on ? ' ✓' : '');
   const seen = stats.modes && stats.modes.length ? '<br>' + t('Mesuré sur cette console : {list}.', { list: esc(measured(stats.modes)) }) : '';
 
-  // Pour un jeu streamé, pas de profils locaux 900p/720p : on ouvre directement les réglages
+  // Pour un jeu streamé, pas de profils locaux 900p/720p : on ouvre directement les réglages personnalisés
   if (g.streamHost || g.source === 'kaneplay') return gamePerfAdvancedDialog(g);
 
   const choice = await dialog({
     title: t('Performance · {name}', { name: g.name }),
-    text: t('Choisissez un profil prêt à jouer en un clic : tout est appliqué au lancement puis remis à la normale à la fermeture.') + seen,
+    text: t('Choisissez le mode de performance de {name} : appliqué au lancement puis remis à la normale à la fermeture.', { name: esc(g.name) }) + seen,
     buttons: [
-      { label: t('Fluidité max (+FPS · 900p + Priorité GPU)') + mark(preset === 'fps_max'), value: 'p:fps_max', icon: 'i-bolt', primary: !preset || preset === 'fps_max' },
-      { label: t('Boost extrême (720p + Max FPS)') + mark(preset === 'boost_720p'), value: 'p:boost_720p', icon: 'i-bolt' },
-      { label: t('Fluide & Autonomie (40–45 i/s · Auto-TDP)') + mark(preset === 'battery_45'), value: 'p:battery_45', icon: 'i-battery' },
-      { label: t('Qualité native (résolution d’origine)') + mark(preset === 'native'), value: 'p:native', icon: 'i-view' },
-      ...(hasCustom ? [{ label: t('Par défaut (tout automatique)'), value: 'p:default', icon: 'i-refresh' }] : []),
-      { label: t('Réglages avancés (OptiScaler, FPS, manette…)'), value: 'advanced', icon: 'i-settings' },
+      { label: t('Autonomie (40–45 i/s · Auto-TDP)') + mark(preset === 'eco' || preset === 'battery_45'), value: 'p:eco', icon: 'i-battery' },
+      { label: t('Équilibré (60 i/s · netteté & fluidité)') + mark(preset === 'balanced' || preset === 'native'), value: 'p:balanced', icon: 'i-view', primary: !hasCustom || preset === 'balanced' },
+      { label: t('Performant (FPS max · 900p + RSR)') + mark(preset === 'performance' || preset === 'fps_max' || preset === 'boost_720p'), value: 'p:performance', icon: 'i-bolt' },
+      { label: t('Personnalisé (FPS, résolution, OptiScaler / Magpie…)') + mark(isCustomOnly), value: 'advanced', icon: 'i-sliders' },
+      ...(hasCustom ? [{ label: t('Par défaut (mode en cours)'), value: 'p:default', icon: 'i-refresh' }] : []),
       { label: t('Fermer'), value: null },
     ],
   });
@@ -501,17 +501,20 @@ async function gamePerfDialog(g) {
         toast(t('Réglages par défaut remis pour {name}', { name: g.name }));
       } else {
         const resNote = r && r.res && r.res.size ? ` (${r.res.size}${r.res.rsr ? ' + RSR' : ''})` : '';
-        toast(t('Profil « {p} » activé pour {name}{res}', { p: PERF_NAMES[pick] || pick, name: g.name, res: resNote }));
+        toast(t('Mode « {p} » activé pour {name}{res}', { p: PERF_NAMES[pick] || pick, name: g.name, res: resNote }));
       }
     } catch (e) { toast(e.message, { error: true }); }
   }
 }
 
 async function gamePerfAdvancedDialog(g) {
-  const [modes, limits, stats, atdpInfo] = await Promise.all([api.get('/api/game-mode').catch(() => ({})), api.get('/api/game-fps').catch(() => ({})),
+  const [modes, limits, stats, atdpInfo, upSt] = await Promise.all([api.get('/api/game-mode').catch(() => ({})), api.get('/api/game-fps').catch(() => ({})),
     api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}&limits=1`).catch(() => ({ modes: [], limits: [] })),
-    api.get('/api/auto-tdp').catch(() => ({ games: {} }))]);
-  const MODES = [['eco', t('Économie')], ['balanced', t('Équilibré')], ['performance', t('Performance')]];
+    api.get('/api/auto-tdp').catch(() => ({ games: {} })),
+    !g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay'
+      ? api.get(`/api/upscalers/game?id=${encodeURIComponent(g.id)}`).catch(() => null)
+      : Promise.resolve(null)]);
+  const MODES = [['eco', t('Autonomie')], ['balanced', t('Équilibré')], ['performance', t('Performant')]];
   const mode = modes[g.id] || null;
   const fps = Number.isFinite(limits[g.id]) ? limits[g.id] : null;
   const res = stats.res || null;
@@ -523,6 +526,12 @@ async function gamePerfAdvancedDialog(g) {
   const hzNote = hz => (hz && hz !== stats.screen ? ' · ' + t('écran {hz} Hz', { hz }) : '');
   const fpsLabel = v => (v === null ? t('Limite générale') : v === 0 ? t('Sans limite') : t('{n} i/s', { n: v }) + hzNote(stats.refresh));
   const resLabel = r => (!r ? t('Inchangée') : r.size + (r.rsr ? ' + RSR' : ''));
+  const upLabel = (() => {
+    const parts = [];
+    if (upSt && upSt.enabled) parts.push('OptiScaler' + (upSt.fg ? ' + FG' : ''));
+    if (upSt && upSt.magpie && upSt.magpie.enabled) parts.push(`Magpie ${MAGPIE_MODE_LABELS[upSt.magpie.mode] || 'FSR 1'}`);
+    return parts.length ? parts.join(' + ') : t('Automatique');
+  })();
   const cpuLabel = c => {
     if (!c) return t('Automatique');
     const parts = [];
@@ -534,22 +543,19 @@ async function gamePerfAdvancedDialog(g) {
   const mark = on => (on ? ' ✓' : '');
   const seen = stats.modes && stats.modes.length ? '<br>' + t('Mesuré sur cette console : {list}.', { list: esc(measured(stats.modes)) }) : '';
   const choice = await dialog({
-    title: t('Réglages avancés · {name}', { name: g.name }),
+    title: t('Personnalisé · {name}', { name: g.name }),
     text: t('Appliqué à chaque lancement de {name}. Les éventuels réglages doublons en jeu et dans le pilote sont désactivés automatiquement ; à la fermeture, vos réglages reviennent.', { name: esc(g.name) }) + seen,
     buttons: [
-      { label: t('Mode de performance : {a}', { a: mode ? MODES.find(m => m[0] === mode)[1] : t('Mode en cours') }), value: 'mode', icon: 'i-cpu' },
+      { label: t('Mode de puissance : {a}', { a: mode ? MODES.find(m => m[0] === mode)[1] : t('Mode en cours') }), value: 'mode', icon: 'i-cpu' },
+      ...(!g.streamHost ? [{ label: t('Limite d’images : {a}', { a: fpsLabel(fps) }), value: 'fps', icon: 'i-clock' }] : []),
       ...(!g.streamHost ? [{ label: t('Auto-TDP dynamique : {a}', { a: atdpLabel(gameAtdp) }), value: 'autotdp', icon: 'i-bolt' }] : []),
       ...(!g.streamHost && g.source !== 'kaneplay' ? [{ label: t('Résolution au lancement : {a}', { a: resLabel(res) }), value: 'res', icon: 'i-view' }] : []),
+      ...(!g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Mise à l’échelle : {a}', { a: upLabel }), value: 'upscaler', icon: 'i-bolt' }] : []),
       ...(!g.streamHost && g.source !== 'kaneplay' ? [{ label: t('Budget CPU / GPU (APU AMD) : {a}', { a: cpuLabel(cpu) }), value: 'cpu', icon: 'i-cpu' }] : []),
-      // La limite du pilote graphique vaut pour les jeux de cette machine, pas pour un jeu streamé
-      ...(!g.streamHost ? [{ label: t('Limite d’images : {a}', { a: fpsLabel(fps) }), value: 'fps', icon: 'i-clock' }] : []),
-      ...(!g.streamHost && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Manette du jeu : {a}…', { a: padModeLabel(g) }), value: 'pad', icon: 'i-gamepad' }] : []),
-      ...(!g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Mise à l’échelle (OptiScaler FSR / FG)…'), value: 'upscaler', icon: 'i-bolt' }] : []),
       { label: t('Retour'), value: null },
     ],
   });
   if (!choice) return;
-  if (choice === 'pad') return gamePadDialog(g);
   if (choice === 'upscaler') return gameUpscalerDialog(g);
   const body = { id: g.id };
   if (choice === 'res') {
@@ -683,10 +689,12 @@ async function paintPerfButton(btn, g, statsPromise = null) {
     const atdpMap = (atdpInfo && atdpInfo.games) || {};
     const atdp = Object.hasOwn(atdpMap, g.id) ? atdpMap[g.id] : null;
     const optiOn = !!(opti && opti.enabled);
+    const magOn = !!(opti && opti.magpie && opti.magpie.enabled);
     const parts = [];
     if (stats && stats.preset && PERF_NAMES[stats.preset]) {
       parts.push(PERF_NAMES[stats.preset]);
       if (optiOn) parts.push('OptiScaler');
+      if (magOn) parts.push('Magpie');
     } else {
       if (mode && PERF_NAMES[mode]) parts.push(PERF_NAMES[mode]);
       if (atdp > 0) parts.push(t('Auto-TDP {n} i/s', { n: atdp }));
@@ -694,6 +702,7 @@ async function paintPerfButton(btn, g, statsPromise = null) {
       if (stats && stats.cpu && stats.cpu.preset && CPU_PRESET_SHORT[stats.cpu.preset]) parts.push(CPU_PRESET_SHORT[stats.cpu.preset]());
       if (fps != null) parts.push(fps === 0 ? t('Sans limite') : t('{n} i/s', { n: fps }));
       if (optiOn) parts.push('OptiScaler');
+      if (magOn) parts.push('Magpie');
     }
     const val = btn.querySelector('.btn-perf-txt b');
     if (val) val.textContent = parts.length ? parts.join(' · ') : t('Mode en cours');
@@ -990,51 +999,111 @@ function saveStatesSection(g, list) {
   return box;
 }
 
-// OptiScaler par jeu : FSR 3.1 / XeSS + Frame Generation avec les vrais vecteurs de mouvement (AMD & NVIDIA)
+// Mise à l'échelle 100 % pilotée par KaneMode : OptiScaler (FSR 3.1 / XeSS + FG) ou Magpie auto silencieux
 async function gameUpscalerDialog(g) {
   const st = await api.get(`/api/upscalers/game?id=${encodeURIComponent(g.id)}`).catch(() => null);
   if (!st || !st.supported) {
     toast(t('Dossier exécutable introuvable pour ce jeu'), { error: true });
     return;
   }
-  if (!st.optiReady) {
-    const goInstall = await confirmDialog(
-      t('Installer OptiScaler ?'),
-      t('OptiScaler est gratuit et open-source (GitHub officiel). Il permet d’injecter FSR 3.1 et la génération d’images jeu par jeu sur AMD et NVIDIA.'),
-      t('Installer'),
-    );
-    if (!goInstall) return;
-    try {
-      toast(t('Téléchargement d’OptiScaler…'));
-      await api.post('/api/upscalers/install', { tool: 'optiscaler' });
-      toast(t('OptiScaler installé'));
-    } catch (e) { toast(e.message, { error: true }); return; }
-    return gameUpscalerDialog(g);
-  }
-  const cur = st.enabled ? `${st.preset}:${st.fg ? 'fg' : 'nofg'}` : 'off';
-  const mark = k => (cur === k ? ' ✓' : '');
-  const pick = await dialog({
-    title: t('OptiScaler · {name}', { name: g.name }),
-    text: st.enabled
-      ? t('Actif dans ce jeu via {proxy} · touche Inser en jeu pour ouvrir le menu OptiScaler.', { proxy: esc(st.proxy) })
-      : t('Choisissez un profil pour maximiser les IPS avec moins de vraies images (AMD ROG Ally X & NVIDIA). Réversible en un clic.'),
+  const mag = st.magpie || {};
+  const mark = on => (on ? ' ✓' : '');
+  const activeDesc = [];
+  if (st.enabled) activeDesc.push(t('OptiScaler actif ({proxy}, touche Inser en jeu)', { proxy: esc(st.proxy) }));
+  if (mag.enabled) activeDesc.push(t('Magpie auto actif ({mode} · démarre en silence au lancement)', { mode: esc(MAGPIE_MODE_LABELS[mag.mode] || 'FSR 1') }));
+
+  const engine = await dialog({
+    title: t('Mise à l’échelle · {name}', { name: g.name }),
+    text: activeDesc.length
+      ? activeDesc.join('<br>')
+      : t('Tout est configuré et activé automatiquement par KaneMode (aucun logiciel externe à ouvrir).'),
     buttons: [
-      { label: t('Performance + Frame Gen (recommandé portable · 50 %)') + mark('performance:fg'), value: 'performance:fg', primary: true },
-      { label: t('Ultra Performance + Frame Gen (max IPS · 33 %)') + mark('ultra:fg'), value: 'ultra:fg' },
-      { label: t('Équilibré + Frame Gen (59 %)') + mark('balanced:fg'), value: 'balanced:fg' },
-      { label: t('Qualité sans Frame Gen (67 %)') + mark('quality:nofg'), value: 'quality:nofg' },
-      ...(st.enabled ? [{ label: t('Désactiver et nettoyer les fichiers'), value: 'off', icon: 'i-trash', danger: true }] : []),
+      { label: t('OptiScaler · FSR 3.1 / XeSS + Frame Gen') + mark(st.enabled), value: 'opti', icon: 'i-bolt', primary: !mag.enabled },
+      { label: t('Magpie auto · Upscaling plein écran silencieux') + mark(mag.enabled), value: 'magpie', icon: 'i-view' },
+      ...(st.enabled || mag.enabled ? [{ label: t('Tout désactiver (Automatique)'), value: 'off-all', icon: 'i-trash', danger: true }] : []),
       { label: t('Fermer'), value: null },
     ],
   });
-  if (!pick) return;
+  if (!engine) return;
   try {
+    if (engine === 'off-all') {
+      if (st.enabled) await api.post('/api/upscalers/game', { id: g.id, action: 'disable' });
+      if (mag.enabled) await api.post('/api/upscalers/game', { id: g.id, tool: 'magpie', action: 'disable' });
+      paintPerfButton($('#page-game [data-key="game-perf"]'), g);
+      toast(t('Mise à l’échelle remise en automatique pour {name}', { name: g.name }));
+      return;
+    }
+    if (engine === 'magpie') {
+      if (!mag.installed) {
+        const goInstall = await confirmDialog(
+          t('Installer Magpie ?'),
+          t('Magpie est gratuit et open-source (GitHub officiel). KaneMode écrit automatiquement son profil et le lance en silence au démarrage du jeu (sans fenêtre à ouvrir).'),
+          t('Installer'),
+        );
+        if (!goInstall) return;
+        toast(t('Téléchargement de Magpie…'));
+        await api.post('/api/upscalers/install', { tool: 'magpie' });
+        toast(t('Magpie installé'));
+        return gameUpscalerDialog(g);
+      }
+      const mPick = await dialog({
+        title: t('Magpie auto · {name}', { name: g.name }),
+        text: t('Choisissez le filtre d’upscaling (sans génération d’images) : KaneMode démarre Magpie en silence et met le jeu à l’échelle automatiquement.'),
+        buttons: [
+          { label: t('AMD FSR 1 (recommandé · net et polyvalent)') + mark(mag.enabled && mag.mode === 'fsr'), value: 'fsr', primary: true },
+          { label: t('NVIDIA NIS (netteté marquée)') + mark(mag.enabled && mag.mode === 'nis'), value: 'nis' },
+          { label: t('Lanczos (jeux rétro et interfaces fines)') + mark(mag.enabled && mag.mode === 'lanczos'), value: 'lanczos' },
+          { label: t('Anime4K (jeux 2D et style animé)') + mark(mag.enabled && mag.mode === 'anime4k'), value: 'anime4k' },
+          ...(mag.enabled ? [{ label: t('Désactiver Magpie pour ce jeu'), value: 'off', icon: 'i-trash', danger: true }] : []),
+          { label: t('Retour'), value: null },
+        ],
+      });
+      if (!mPick) return gameUpscalerDialog(g);
+      if (mPick === 'off') {
+        await api.post('/api/upscalers/game', { id: g.id, tool: 'magpie', action: 'disable' });
+        paintPerfButton($('#page-game [data-key="game-perf"]'), g);
+        toast(t('Magpie désactivé pour {name}', { name: g.name }));
+      } else {
+        await api.post('/api/upscalers/game', { id: g.id, tool: 'magpie', action: 'enable', mode: mPick });
+        paintPerfButton($('#page-game [data-key="game-perf"]'), g);
+        toast(t('Magpie auto ({mode}) activé pour {name}', { mode: MAGPIE_MODE_LABELS[mPick] || mPick, name: g.name }));
+      }
+      return;
+    }
+    if (!st.optiReady) {
+      const goInstall = await confirmDialog(
+        t('Installer OptiScaler ?'),
+        t('OptiScaler est gratuit et open-source (GitHub officiel). Il permet d’injecter FSR 3.1 et la génération d’images jeu par jeu sur AMD et NVIDIA.'),
+        t('Installer'),
+      );
+      if (!goInstall) return;
+      toast(t('Téléchargement d’OptiScaler…'));
+      await api.post('/api/upscalers/install', { tool: 'optiscaler' });
+      toast(t('OptiScaler installé'));
+      return gameUpscalerDialog(g);
+    }
+    const cur = st.enabled ? `${st.preset}:${st.fg ? 'fg' : 'nofg'}` : 'off';
+    const pick = await dialog({
+      title: t('OptiScaler · {name}', { name: g.name }),
+      text: st.enabled
+        ? t('Actif dans ce jeu via {proxy} · touche Inser en jeu pour ouvrir le menu OptiScaler.', { proxy: esc(st.proxy) })
+        : t('Choisissez un profil pour maximiser les IPS avec moins de vraies images (AMD ROG Ally X & NVIDIA). Réversible en un clic.'),
+      buttons: [
+        { label: t('Performance + Frame Gen (recommandé portable · 50 %)') + mark(cur === 'performance:fg'), value: 'performance:fg', primary: true },
+        { label: t('Ultra Performance + Frame Gen (max IPS · 33 %)') + mark(cur === 'ultra:fg'), value: 'ultra:fg' },
+        { label: t('Équilibré + Frame Gen (59 %)') + mark(cur === 'balanced:fg'), value: 'balanced:fg' },
+        { label: t('Qualité sans Frame Gen (67 %)') + mark(cur === 'quality:nofg'), value: 'quality:nofg' },
+        ...(st.enabled ? [{ label: t('Désactiver et nettoyer les fichiers'), value: 'off', icon: 'i-trash', danger: true }] : []),
+        { label: t('Retour'), value: null },
+      ],
+    });
+    if (!pick) return gameUpscalerDialog(g);
     if (pick === 'off') {
       await api.post('/api/upscalers/game', { id: g.id, action: 'disable' });
       paintPerfButton($('#page-game [data-key="game-perf"]'), g);
       toast(t('OptiScaler retiré de {name}', { name: g.name }));
     } else {
-      if (g.autoDirectPads && !st.enabled) {
+      if ((g.autoDirectPads || st.antiCheat) && !st.enabled) {
         const proceed = await confirmDialog(
           t('Anti-triche détecté sur {name}', { name: g.name }),
           t('Ce jeu embarque un anti-triche noyau (AntiCheatExpert) susceptible de bloquer l’injection de DLL OptiScaler. Voulez-vous quand même continuer ?'),
@@ -1044,7 +1113,7 @@ async function gameUpscalerDialog(g) {
         if (!proceed) return;
       }
       const [preset, fgMode] = pick.split(':');
-      const r = await api.post('/api/upscalers/game', { id: g.id, action: 'enable', preset, fg: fgMode === 'fg' });
+      const r = await api.post('/api/upscalers/game', { id: g.id, action: 'enable', preset, fg: fgMode === 'fg', force: !!(g.autoDirectPads || st.antiCheat) });
       paintPerfButton($('#page-game [data-key="game-perf"]'), g);
       toast(r && Array.isArray(r.cleaned) && r.cleaned.length
         ? t('OptiScaler activé ({proxy}) · doublons en jeu désactivés', { proxy: r.proxy || 'DLL' })

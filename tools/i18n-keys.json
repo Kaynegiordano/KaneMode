@@ -644,6 +644,9 @@
  "32 caractères": [
   "ui/js/pages/settings.js"
  ],
+ "4 modes de performance simplifiés, Magpie automatique & 30 W ROG Ally X": [
+  "ui/js/whatsnew.js"
+ ],
  "6 secondes": [
   "ui/js/personalization-settings.js"
  ],
@@ -698,6 +701,9 @@
  ],
  "Acheter ou activer Atmos": [
   "ui/js/dolby-settings.js"
+ ],
+ "Actif": [
+  "ui/js/widget.js"
  ],
  "Actif dans ce jeu via {proxy} · touche Inser en jeu pour ouvrir le menu OptiScaler.": [
   "ui/js/pages/game.js"
@@ -912,6 +918,9 @@
  "AMD Fluid Motion Frames non pris en charge": [
   "native/KaneMode.Amd/Amd.cpp"
  ],
+ "AMD FSR 1 (recommandé · net et polyvalent)": [
+  "ui/js/pages/game.js"
+ ],
  "Analyse de la bibliothèque…": [
   "ui/js/pages/settings.js"
  ],
@@ -926,6 +935,9 @@
  ],
  "Animations": [
   "ui/js/personalization-settings.js"
+ ],
+ "Anime4K (jeux 2D et style animé)": [
+  "ui/js/pages/game.js"
  ],
  "Annulation demandée…": [
   "ui/js/pages/settings.js"
@@ -1327,6 +1339,14 @@
  "Automatique par écran": [
   "ui/js/personalization-settings.js"
  ],
+ "Autonomie": [
+  "ui/js/pages/game.js",
+  "ui/js/qam.js",
+  "ui/js/statusbar.js"
+ ],
+ "Autonomie (40–45 i/s · Auto-TDP)": [
+  "ui/js/pages/game.js"
+ ],
  "Autorisation absente de cette version de KaneMode": [
   "host/lib/sunshine-games.js"
  ],
@@ -1415,6 +1435,9 @@
  "Batterie faible : {name} ({pct} %)": [
   "ui/js/core.js"
  ],
+ "Batterie max": [
+  "ui/js/qam.js"
+ ],
  "Battle.net": [
   "ui/js/core.js"
  ],
@@ -1470,12 +1493,6 @@
  ],
  "Boost court (quelques secondes)": [
   "ui/js/qam.js"
- ],
- "Boost extrême": [
-  "ui/js/pages/game.js"
- ],
- "Boost extrême (720p + Max FPS)": [
-  "ui/js/pages/game.js"
  ],
  "Boost IPS Pilote": [
   "ui/js/qam.js",
@@ -1668,6 +1685,15 @@
  "Chargement des offres et recommandations…": [
   "ui/js/pages/store.js"
  ],
+ "Chargeur faible · limité à 25 W": [
+  "ui/js/qam.js"
+ ],
+ "Chargeur faible détecté : puissance limitée à 25 W pour protéger la batterie.": [
+  "ui/js/statusbar.js"
+ ],
+ "Chargeur suffisant détecté : mode Performant 30 W débloqué.": [
+  "ui/js/statusbar.js"
+ ],
  "Chercher le jeu sur {b}": [
   "ui/js/pages/artpicker.js"
  ],
@@ -1749,6 +1775,12 @@
  "Choisissez le bouton physique à réaffecter pendant ce jeu.": [
   "ui/js/pages/game.js"
  ],
+ "Choisissez le filtre d’upscaling (sans génération d’images) : KaneMode démarre Magpie en silence et met le jeu à l’échelle automatiquement.": [
+  "ui/js/pages/game.js"
+ ],
+ "Choisissez le mode de performance de {name} : appliqué au lancement puis remis à la normale à la fermeture.": [
+  "ui/js/pages/game.js"
+ ],
  "Choisissez le son plus bas (« Son perso… »)": [
   "ui/js/pages/settings.js"
  ],
@@ -1758,13 +1790,10 @@
  "Choisissez Playnite.DesktopApp.exe": [
   "host/lib/accounts.js"
  ],
- "Choisissez un mode : il règle Windows, le processeur et le profil de la console": [
+ "Choisissez un mode : Autonomie, Équilibré, Performant ou Personnalisé": [
   "ui/js/qam.js"
  ],
  "Choisissez un profil pour maximiser les IPS avec moins de vraies images (AMD ROG Ally X & NVIDIA). Réversible en un clic.": [
-  "ui/js/pages/game.js"
- ],
- "Choisissez un profil prêt à jouer en un clic : tout est appliqué au lancement puis remis à la normale à la fermeture.": [
   "ui/js/pages/game.js"
  ],
  "Choisissez une archive .zip, .7z ou .rar": [
@@ -2164,9 +2193,6 @@
  "CPU/GPU équilibré": [
   "ui/js/pages/game.js"
  ],
- "Ctrl + Alt + S sur le jeu en cours": [
-  "ui/js/widget.js"
- ],
  "Cyberpunk 2077, Baldur’s Gate 3, Hades…": [
   "ui/js/pages/store.js"
  ],
@@ -2358,6 +2384,9 @@
  "Désactiver et nettoyer les fichiers": [
   "ui/js/pages/game.js"
  ],
+ "Désactiver Magpie pour ce jeu": [
+  "ui/js/pages/game.js"
+ ],
  "Désactiver MPO (Multi-Plane Overlay)": [
   "ui/js/pages/settings.js"
  ],
@@ -2477,17 +2506,10 @@
  "Échec de l’installation : {a}": [
   "ui/js/pages/settings.js"
  ],
- "Éco": [
-  "ui/js/statusbar.js"
- ],
  "Éco avec l’économiseur d’énergie": [
   "ui/js/pages/settings.js"
  ],
- "Économie": [
-  "ui/js/pages/game.js",
-  "ui/js/qam.js"
- ],
- "Économiseur d’énergie de Windows actif : la console est en mode Éco.": [
+ "Économiseur d’énergie de Windows actif : la console est en mode Autonomie.": [
   "ui/js/statusbar.js"
  ],
  "Économiseur d’énergie de Windows actif : mode Éco à {w} W, icône de batterie verte · la puissance revient quand il s’arrête": [
@@ -2700,6 +2722,9 @@
  "Équilibré (40)": [
   "ui/js/pages/settings.js"
  ],
+ "Équilibré (60 i/s · netteté & fluidité)": [
+  "ui/js/pages/game.js"
+ ],
  "Équilibré (Boost ON · EPP 40)": [
   "ui/js/pages/game.js"
  ],
@@ -2760,6 +2785,9 @@
  ],
  "Exécutable introuvable": [
   "host/server.js"
+ ],
+ "Exécutable introuvable pour ce jeu.": [
+  "host/lib/upscalers.js"
  ],
  "expérimental": [
   "ui/js/pages/emulation.js"
@@ -2871,18 +2899,6 @@
  ],
  "Flou": [
   "ui/js/pages/settings.js"
- ],
- "Fluide & Autonomie": [
-  "ui/js/pages/game.js"
- ],
- "Fluide & Autonomie (40–45 i/s · Auto-TDP)": [
-  "ui/js/pages/game.js"
- ],
- "Fluidité max": [
-  "ui/js/pages/game.js"
- ],
- "Fluidité max (+FPS · 900p + Priorité GPU)": [
-  "ui/js/pages/game.js"
  ],
  "Fonction {a} inconnue": [
   "host/lib/gpuctl.js"
@@ -3027,6 +3043,9 @@
  ],
  "Gratuit bientôt": [
   "ui/js/pages/store.js"
+ ],
+ "Gratuit et open-source (GitHub Blinue/Magpie) : FSR 1, NIS, Lanczos, Anime4K sans jamais ouvrir de logiciel externe": [
+  "ui/js/pages/settings.js"
  ],
  "Gratuit et open-source (GitHub officiel) : injecte FSR 3.1 / XeSS + Frame Gen dans vos jeux PC": [
   "ui/js/pages/settings.js"
@@ -3378,7 +3397,10 @@
  "Installer les pilotes de manette…": [
   "ui/js/pages/settings.js"
  ],
- "Installer Magpie (remplaçant libre de Lossless Scaling)": [
+ "Installer Magpie ?": [
+  "ui/js/pages/game.js"
+ ],
+ "Installer Magpie (upscaling plein écran automatique)": [
   "ui/js/pages/settings.js"
  ],
  "Installer maintenant": [
@@ -3413,6 +3435,9 @@
  ],
  "Interface adaptée à la console": [
   "ui/js/pages/settings.js"
+ ],
+ "Interface de performance refondue autour de 4 modes clairs (Autonomie, Équilibré, Performant, Personnalisé) dans l’accès rapide et sur chaque fiche de jeu, déblocage automatique du 30 W dès que le chargeur est suffisant sur ROG Ally / Ally X (y compris chargeurs USB-C PD 65 W+), et pilotage 100 % intégré de Magpie par jeu (démarrage silencieux, zéro fenêtre externe).": [
+  "ui/js/whatsnew.js"
  ],
  "Inutile au quotidien · utile seulement si l’accès public venait à changer": [
   "ui/js/pages/settings.js"
@@ -3684,9 +3709,6 @@
  "Lancements": [
   "ui/js/pages/game.js"
  ],
- "Lancer": [
-  "ui/js/widget.js"
- ],
  "LANCER": [
   "ui/js/pages/game.js"
  ],
@@ -3695,6 +3717,9 @@
  ],
  "Lanceurs détectés": [
   "ui/js/pages/home.js"
+ ],
+ "Lanczos (jeux rétro et interfaces fines)": [
+  "ui/js/pages/game.js"
  ],
  "Langue": [
   "ui/js/pages/settings.js"
@@ -3941,12 +3966,6 @@
  "Logo rebondissant": [
   "ui/js/pages/settings.js"
  ],
- "Lossless Scaling": [
-  "ui/js/widget.js"
- ],
- "Lossless Scaling n’est pas ouvert": [
-  "ui/js/widget.js"
- ],
  "Luminosité": [
   "ui/js/pages/settings.js",
   "ui/js/qam.js",
@@ -3955,17 +3974,41 @@
  "luminosité volume wifi bluetooth mode nuit performance batterie": [
   "ui/js/pages/search.js"
  ],
- "Magpie (Upscaling)": [
+ "Magpie (Auto)": [
   "ui/js/widget.js"
  ],
- "Magpie installé et disponible dans le widget Game Bar": [
+ "Magpie auto · {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Magpie auto · Upscaling plein écran silencieux": [
+  "ui/js/pages/game.js"
+ ],
+ "Magpie auto ({mode}) activé pour {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Magpie auto actif ({mode} · démarre en silence au lancement)": [
+  "ui/js/pages/game.js"
+ ],
+ "Magpie désactivé pour {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Magpie est gratuit et open-source (GitHub officiel). KaneMode écrit automatiquement son profil et le lance en silence au démarrage du jeu (sans fenêtre à ouvrir).": [
+  "ui/js/pages/game.js"
+ ],
+ "Magpie installé": [
+  "ui/js/pages/game.js"
+ ],
+ "Magpie installé · activable jeu par jeu directement dans KaneMode": [
   "ui/js/pages/settings.js"
+ ],
+ "Magpie installé ({v}) · automatique par jeu": [
+  "ui/js/pages/settings.js"
+ ],
+ "Magpie lancé en silence": [
+  "ui/js/widget.js"
  ],
  "Magpie n’est pas encore installé.": [
   "host/lib/upscalers.js"
- ],
- "Magpie prêt · Win + Maj + A sur le jeu": [
-  "ui/js/widget.js"
  ],
  "Maintenez Start/Options 1 s. Dans KaneMode : stick gauche et boutons pour naviguer, stick droit pour le curseur. Dans les autres fenêtres : sticks pour le curseur, A/Croix pour cliquer, Y/Triangle pour le clic droit, B/Rond pour revenir en arrière, X/Carré maintenu avec le stick pour défiler, LB/L1 pour le clic du milieu, RB/R1 pour avancer, croix pour défiler par crans.": [
   "ui/js/pages/settings.js"
@@ -4064,6 +4107,9 @@
   "ui/js/qam.js",
   "ui/js/statusbar.js"
  ],
+ "Manuel": [
+  "ui/js/qam.js"
+ ],
  "Masqué (visible dans l’onglet « Masqués »)": [
   "ui/js/pages/game.js"
  ],
@@ -4121,12 +4167,6 @@
  "Mettre à jour le service Joueur 1…": [
   "ui/js/pages/settings.js"
  ],
- "Mettre à jour Magpie": [
-  "ui/js/pages/settings.js"
- ],
- "Mettre à l’échelle": [
-  "ui/js/widget.js"
- ],
  "Mettre en veille": [
   "ui/js/main.js"
  ],
@@ -4161,13 +4201,13 @@
  "Mise à jour requise (bouton ci-dessous) : prend en charge le Joueur 1 sur ROG Ally (X) et manettes Xbox Bluetooth": [
   "ui/js/pages/settings.js"
  ],
- "Mise à l’échelle : Lossless Scaling": [
-  "ui/js/widget.js"
- ],
- "Mise à l’échelle (OptiScaler FSR / FG)…": [
+ "Mise à l’échelle : {a}": [
   "ui/js/pages/game.js"
  ],
- "Mise à l’échelle (OptiScaler)…": [
+ "Mise à l’échelle · {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Mise à l’échelle (OptiScaler / Magpie)…": [
   "ui/js/pages/game.js"
  ],
  "Mise à l’échelle & Boost IPS": [
@@ -4175,6 +4215,9 @@
  ],
  "Mise à l’échelle NVIDIA": [
   "ui/js/widget.js"
+ ],
+ "Mise à l’échelle remise en automatique pour {name}": [
+  "ui/js/pages/game.js"
  ],
  "Mise en veille dans {secondsLeft} s · appuyez sur un bouton pour l’annuler": [
   "ui/js/power.js"
@@ -4207,6 +4250,9 @@
   "ui/js/monitor.js",
   "ui/js/statusbar.js"
  ],
+ "Mode « {p} » activé pour {name}{res}": [
+  "ui/js/pages/game.js"
+ ],
  "Mode {m}": [
   "ui/js/statusbar.js"
  ],
@@ -4235,10 +4281,10 @@
   "ui/js/pages/settings.js",
   "ui/js/qam.js"
  ],
- "Mode de performance : {a}": [
+ "Mode de performance du jeu": [
   "ui/js/pages/game.js"
  ],
- "Mode de performance du jeu": [
+ "Mode de puissance : {a}": [
   "ui/js/pages/game.js"
  ],
  "mode Éco": [
@@ -4263,9 +4309,6 @@
  ],
  "Mode Jeu Windows": [
   "ui/js/pages/settings.js"
- ],
- "Mode mémorisé pour la batterie": [
-  "ui/js/qam.js"
  ],
  "Mode mémorisé pour le secteur": [
   "ui/js/qam.js"
@@ -4539,6 +4582,9 @@
  "Nuit": [
   "ui/js/personalization-settings.js"
  ],
+ "NVIDIA NIS (netteté marquée)": [
+  "ui/js/pages/game.js"
+ ],
  "NVIDIA, AMD et Intel · vérifié chaque jour automatiquement": [
   "ui/js/pages/settings.js"
  ],
@@ -4573,6 +4619,12 @@
   "ui/js/pages/game.js"
  ],
  "OptiScaler · {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "OptiScaler · FSR 3.1 / XeSS + Frame Gen": [
+  "ui/js/pages/game.js"
+ ],
+ "OptiScaler actif ({proxy}, touche Inser en jeu)": [
   "ui/js/pages/game.js"
  ],
  "OptiScaler activé ({proxy}) · doublons en jeu désactivés": [
@@ -4630,8 +4682,7 @@
   "ui/js/widgets.js"
  ],
  "Ouvert": [
-  "ui/js/statusbar.js",
-  "ui/js/widget.js"
+  "ui/js/statusbar.js"
  ],
  "Ouverture dans {label}…": [
   "ui/js/pages/store.js"
@@ -4659,12 +4710,6 @@
  ],
  "Ouverture de la page officielle…": [
   "ui/js/pages/add.js"
- ],
- "Ouverture de Lossless Scaling…": [
-  "ui/js/widget.js"
- ],
- "Ouverture de Magpie…": [
-  "ui/js/pages/settings.js"
  ],
  "Ouverture de RecompLauncher…": [
   "ui/js/main.js"
@@ -4751,9 +4796,6 @@
  "Ouvrir les réglages du mode Xbox": [
   "ui/js/pages/settings.js"
  ],
- "Ouvrir Magpie ({v})": [
-  "ui/js/pages/settings.js"
- ],
  "Ouvrir sur {store}{price}": [
   "ui/js/pages/store.js"
  ],
@@ -4784,7 +4826,7 @@
  "Par défaut": [
   "ui/js/pages/game.js"
  ],
- "Par défaut (tout automatique)": [
+ "Par défaut (mode en cours)": [
   "ui/js/pages/game.js"
  ],
  "Paramètres": [
@@ -4904,10 +4946,8 @@
   "ui/js/main.js"
  ],
  "Performance": [
-  "ui/js/pages/game.js",
   "ui/js/pages/settings.js",
   "ui/js/qam.js",
-  "ui/js/statusbar.js",
   "ui/js/widget.js"
  ],
  "Performance · {name}": [
@@ -4925,6 +4965,14 @@
  "Performances ROG Ally X, zéro surcharge en jeu & démarrage sécurisé": [
   "ui/js/whatsnew.js"
  ],
+ "Performant": [
+  "ui/js/pages/game.js",
+  "ui/js/qam.js",
+  "ui/js/statusbar.js"
+ ],
+ "Performant (FPS max · 900p + RSR)": [
+  "ui/js/pages/game.js"
+ ],
  "Perso": [
   "ui/js/core.js"
  ],
@@ -4933,10 +4981,17 @@
   "ui/js/pages/emulation.js",
   "ui/js/pages/game.js",
   "ui/js/pages/settings.js",
+  "ui/js/qam.js",
   "ui/js/widget.js"
  ],
  "Personnalisé : réglages ajustés à la main ci-dessous": [
   "ui/js/qam.js"
+ ],
+ "Personnalisé · {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Personnalisé (FPS, résolution, OptiScaler / Magpie…)": [
+  "ui/js/pages/game.js"
  ],
  "Personnalisée": [
   "ui/js/pages/add.js"
@@ -4961,6 +5016,12 @@
  ],
  "Pilote {v} installé": [
   "ui/js/i18n.js"
+ ],
+ "Piloté automatiquement par KaneMode jeu par jeu (fiche du jeu → Performance → Personnalisé → Mise à l’échelle) · A pour mettre à jour": [
+  "ui/js/pages/settings.js"
+ ],
+ "Piloté jeu par jeu dans KaneMode": [
+  "ui/js/widget.js"
  ],
  "Pilotes à installer : {list}": [
   "ui/js/pages/settings.js"
@@ -5034,6 +5095,9 @@
  "Police": [
   "ui/js/pages/settings.js"
  ],
+ "Polyvalent": [
+  "ui/js/qam.js"
+ ],
  "Portage PC : ses mods se règlent dans le jeu lui-même": [
   "host/server.js"
  ],
@@ -5091,6 +5155,9 @@
  "presse-papiers refusé": [
   "ui/js/pages/settings.js"
  ],
+ "Prêt": [
+  "ui/js/widget.js"
+ ],
  "Prête": [
   "ui/js/pages/settings.js"
  ],
@@ -5140,11 +5207,11 @@
  "Processeur sans limite": [
   "ui/js/qam.js"
  ],
- "Profil « {p} » activé pour {name}{res}": [
-  "ui/js/pages/game.js"
- ],
  "Profil « {toLowerCase} » appliqué": [
   "ui/js/pages/settings.js"
+ ],
+ "profil {a}": [
+  "ui/js/qam.js"
  ],
  "Profil {a}": [
   "ui/js/pages/settings.js",
@@ -5189,6 +5256,9 @@
  ],
  "profil relu différent": [
   "ui/js/widget.js"
+ ],
+ "profil Silencieux": [
+  "ui/js/qam.js"
  ],
  "Profils {a} : les mêmes que dans {b}. La puissance en watts est expérimentale : restez dans les valeurs proposées.": [
   "ui/js/pages/settings.js"
@@ -5269,17 +5339,14 @@
  "Puissance GPU": [
   "ui/js/widget.js"
  ],
+ "Puissance max": [
+  "ui/js/qam.js"
+ ],
  "Purger la RAM avant chaque jeu": [
   "ui/js/pages/settings.js"
  ],
  "Qualité de l’image": [
   "ui/js/pages/emulation.js"
- ],
- "Qualité native": [
-  "ui/js/pages/game.js"
- ],
- "Qualité native (résolution d’origine)": [
-  "ui/js/pages/game.js"
  ],
  "Qualité sans Frame Gen (67 %)": [
   "ui/js/pages/game.js"
@@ -5515,12 +5582,6 @@
  "Réglages audio Windows": [
   "ui/js/dolby-settings.js"
  ],
- "Réglages avancés · {name}": [
-  "ui/js/pages/game.js"
- ],
- "Réglages avancés (OptiScaler, FPS, manette…)": [
-  "ui/js/pages/game.js"
- ],
  "Réglages choisis pour cette machine (PC à carte dédiée ou ROG Ally X) et, pour les jeux connus, pour le jeu.": [
   "ui/js/pages/emulation.js"
  ],
@@ -5536,7 +5597,7 @@
  "Réglages de toute la console": [
   "ui/js/pages/emulation.js"
  ],
- "Réglages détaillés": [
+ "Réglages manuels actifs ci-dessous": [
   "ui/js/qam.js"
  ],
  "Réglages par défaut remis pour {name}": [
@@ -5598,12 +5659,6 @@
   "ui/js/pages/game.js"
  ],
  "Remet tous les réglages Windows modifiés ici dans leur état initial": [
-  "ui/js/pages/settings.js"
- ],
- "Remplaçant libre de Lossless Scaling": [
-  "ui/js/widget.js"
- ],
- "Remplaçant libre de Lossless Scaling (FSR 1, NIS, SGSR) · Win + Maj + A sur une fenêtre de jeu": [
   "ui/js/pages/settings.js"
  ],
  "Remplacer par une autre archive…": [
@@ -5915,6 +5970,9 @@
   "ui/js/pages/game.js"
  ],
  "Secteur": [
+  "ui/js/qam.js"
+ ],
+ "Secteur suffisant · 30 W débloqué": [
   "ui/js/qam.js"
  ],
  "Sections de l’accès rapide": [
@@ -6240,6 +6298,9 @@
  "Sur batterie · environ {d} restantes": [
   "ui/js/statusbar.js"
  ],
+ "Sur batterie · mode mémorisé": [
+  "ui/js/qam.js"
+ ],
  "Sur l’accueil, la bibliothèque et les fiches de jeu · chaque action les fait réapparaître": [
   "ui/js/personalization-settings.js"
  ],
@@ -6296,6 +6357,9 @@
  ],
  "Téléchargement de Magpie depuis GitHub…": [
   "ui/js/pages/settings.js"
+ ],
+ "Téléchargement de Magpie…": [
+  "ui/js/pages/game.js"
  ],
  "Téléchargement de RyzenAdj depuis GitHub…": [
   "ui/js/pages/settings.js"
@@ -6406,11 +6470,17 @@
  "Tout ce qui touche aux boutiques, bons plans, comparateur Steam / GOG / Epic, liste de souhaits et plateformes installées est réuni dans Boutique · Pour vous.": [
   "ui/js/whatsnew.js"
  ],
+ "Tout désactiver (Automatique)": [
+  "ui/js/pages/game.js"
+ ],
  "Tout effacer": [
   "ui/js/statusbar.js"
  ],
  "Tout est à jour": [
   "ui/js/statusbar.js"
+ ],
+ "Tout est configuré et activé automatiquement par KaneMode (aucun logiciel externe à ouvrir).": [
+  "ui/js/pages/game.js"
  ],
  "Tout mettre à jour": [
   "ui/js/pages/emulation.js"
@@ -6448,8 +6518,7 @@
  ],
  "Turbo": [
   "ui/js/pages/settings.js",
-  "ui/js/qam.js",
-  "ui/js/statusbar.js"
+  "ui/js/qam.js"
  ],
  "turbo activé": [
   "ui/js/qam.js"
@@ -6543,8 +6612,8 @@
  "Uni": [
   "ui/js/pages/settings.js"
  ],
- "Upscaling plein écran ultra-léger sur ROG Ally X et PC (AMD & NVIDIA) · GitHub officiel Blinue/Magpie": [
-  "ui/js/pages/settings.js"
+ "Upscaling silencieux actif": [
+  "ui/js/widget.js"
  ],
  "Utile sur AMD en cas de micro-saccades ou scintillements VRR en fenêtré (redémarrage requis)": [
   "ui/js/pages/settings.js"
@@ -6792,9 +6861,6 @@
  ],
  "Wi-Fi désactivé": [
   "ui/js/statusbar.js"
- ],
- "Win + Maj + A sur la fenêtre du jeu": [
-  "ui/js/widget.js"
  ],
  "Windows : économie d’énergie": [
   "ui/js/qam.js"

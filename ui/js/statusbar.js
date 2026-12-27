@@ -262,13 +262,18 @@ const RENDER = {
         out.append(row(lead('i-gamepad'), padModelName(p), esc(`${p.pct} % · ${st}`), null, 'pbat-' + idx));
       });
     }
-    if (bat.badge.saver) out.append(el('div', 'notice', esc(t('Économiseur d’énergie de Windows actif : la console est en mode Éco.'))));
+    if (bat.badge.saver) out.append(el('div', 'notice', esc(t('Économiseur d’énergie de Windows actif : la console est en mode Autonomie.'))));
+    if (bat.badge.ac && bat.badge.handheld && /^rog-/.test(bat.badge.handheld)) {
+      out.append(el('div', 'notice', esc(bat.badge.charger30w === false
+        ? t('Chargeur faible détecté : puissance limitée à 25 W pour protéger la batterie.')
+        : t('Chargeur suffisant détecté : mode Performant 30 W débloqué.'))));
+    }
     out.append(el('h3', 'sp-h', esc(t('Mode'))));
     const W = bat.badge.watts || {};
     const modes = el('div', 'sp-modes');
-    for (const [m, label, cls] of [['eco', t('Éco'), 'eco'], ['balanced', t('Équilibré'), 'bal'], ['performance', t('Turbo'), 'turbo']]) {
+    for (const [m, label, cls] of [['eco', t('Autonomie'), 'eco'], ['balanced', t('Équilibré'), 'bal'], ['performance', t('Performant'), 'turbo']]) {
       const cur = bat.badge.mode === m;
-      const b2 = nav(el('button', `sp-mode ${cls}${cur ? ' active' : ''}`, `<b>${esc(label)}</b><small>${W[m] ? W[m] + ' W' : m === 'performance' ? esc(t('Performance')) : ''}</small>`), async () => {
+      const b2 = nav(el('button', `sp-mode ${cls}${cur ? ' active' : ''}`, `<b>${esc(label)}</b><small>${W[m] ? W[m] + ' W' : ''}</small>`), async () => {
         try {
           await api.post('/api/power/mode', { mode: m });
           bat.badge.mode = m; paintBattery();

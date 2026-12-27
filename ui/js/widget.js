@@ -73,7 +73,13 @@ const CATS = [['all', t('Tout')], ['display', t('Écran')], ['graphics', t('Grap
 const filter = () => (CATS.some(c => c[0] === settings.hudFilter) ? settings.hudFilter : 'all');
 const onBattery = () => live && live.discharging === true;
 const fmtW = w => (Math.round(w * 10) / 10).toLocaleString(locale) + ' W';
-const watts = vmode => { const table = sys && PROFILE_WATTS[sys.handheld]; const w = table && vmode && table[vmode]; return w ? w[onBattery() ? 0 : 1] : null; };
+const watts = vmode => {
+  const table = sys && PROFILE_WATTS[sys.handheld];
+  const w = table && vmode && table[vmode];
+  if (!w) return null;
+  const can30w = sys && typeof sys.charger30w === 'boolean' ? (sys.ac !== false && sys.charger30w) : !onBattery();
+  return w[can30w ? 1 : 0];
+};
 const tdpLimits = () => sys && sys.vendor && sys.vendor.tdp;
 /** Puissance du curseur : celle réglée à la main, sinon celle du profil en cours. */
 const tdpValue = () => {
@@ -256,20 +262,11 @@ function tiles() {
   }
   if (info && info.magpie && info.magpie.installed) {
     const mp = info.magpie;
-    add({ key: 'magpie', cat: 'graphics', icon: 'lossless', title: t('Magpie (Upscaling)'), wide: true,
-      value: mp.running ? t('Ouvert') : t('Lancer'), sub: mp.running ? t('Win + Maj + A sur la fenêtre du jeu') : t('Remplaçant libre de Lossless Scaling'),
+    add({ key: 'magpie', cat: 'graphics', icon: 'lossless', title: t('Magpie (Auto)'), wide: true,
+      value: mp.running ? t('Actif') : t('Prêt'), sub: mp.running ? t('Upscaling silencieux actif') : t('Piloté jeu par jeu dans KaneMode'),
       act: async () => {
-        try { await api.post('/api/upscalers/launch', { tool: 'magpie' }); toast(t('Magpie prêt · Win + Maj + A sur le jeu')); }
+        try { await api.post('/api/upscalers/launch', { tool: 'magpie', silent: true }); toast(t('Magpie lancé en silence')); }
         catch (e) { toast(e.message, { error: true }); }
-      } });
-  }
-  if (info && info.lossless) {
-    const ls = info.lossless;
-    add({ key: 'lossless', cat: 'graphics', icon: 'lossless', title: t('Lossless Scaling'), wide: true,
-      value: ls.running ? t('Mettre à l’échelle') : t('Lancer'), sub: ls.running ? t('Ctrl + Alt + S sur le jeu en cours') : t('Lossless Scaling n’est pas ouvert'),
-      act: async () => {
-        if (ls.running) { await toApp('lossless').catch(() => {}); toast(t('Mise à l’échelle : Lossless Scaling')); }
-        else if (ls.id) { try { await api.post('/api/launch', { id: ls.id }); toast(t('Ouverture de Lossless Scaling…')); } catch (e) { toast(e.message, { error: true }); } }
       } });
   }
 

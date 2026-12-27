@@ -94,3 +94,50 @@ test('OptiScaler : Frame Gen désactivé par défaut et blocage automatique sur 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('Magpie auto par jeu : configure config.json portable (autoScale + silencieux) sans écraser les autres profils', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'km-magpie-'));
+  try {
+    const dataDir = path.join(tmp, 'data');
+    const magDir = path.join(dataDir, 'tools', 'magpie');
+    const cfgDir = path.join(magDir, 'config');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    fs.writeFileSync(path.join(magDir, 'Magpie.exe'), 'MAGPIE_BIN');
+    // Config utilisateur existante avec un profil tiers et scalingModes
+    const cfgPath = path.join(cfgDir, 'config.json');
+    fs.writeFileSync(cfgPath, JSON.stringify({
+      scalingModes: [{ name: 'Lanczos' }, { name: 'AMD FSR 1.0' }, { name: 'Anime4K' }],
+      profiles: [{ name: 'Mon Profil Perso', pathRule: 'C:\\Other\\App.exe', autoScale: false }],
+    }), 'utf8');
+
+    const gameRoot = path.join(tmp, 'IndieGame');
+    fs.mkdirSync(gameRoot, { recursive: true });
+    const exe = path.join(gameRoot, 'Indie.exe');
+    fs.writeFileSync(exe, 'EXE');
+
+    const mgr = upscalers.create({ dataDir });
+    const game = { id: 'g-indie', name: 'Indie', installDir: gameRoot };
+
+    const st1 = mgr.configureMagpieForGame(game, { enabled: true, mode: 'anime4k' });
+    assert.equal(st1.installed, true);
+    assert.equal(st1.enabled, true);
+    assert.equal(st1.mode, 'anime4k');
+
+    const saved = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    assert.equal(saved.isShowNotifyIcon, true);
+    assert.equal(saved.profiles.length, 2);
+    assert.equal(saved.profiles[0].name, 'Mon Profil Perso');
+    assert.equal(saved.profiles[1].pathRule, exe);
+    assert.equal(saved.profiles[1].autoScale, true);
+    assert.equal(saved.profiles[1].scalingMode, 2); // Anime4K trouvé par nom !
+
+    // Désactivation : supprime uniquement le profil géré par KaneMode
+    const st2 = mgr.configureMagpieForGame(game, { enabled: false });
+    assert.equal(st2.enabled, false);
+    const after = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    assert.equal(after.profiles.length, 1);
+    assert.equal(after.profiles[0].name, 'Mon Profil Perso');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

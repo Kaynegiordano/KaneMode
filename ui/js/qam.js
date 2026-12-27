@@ -38,22 +38,25 @@ async function send(cmd, value, extra = {}) {
 }
 
 // ---------------------------------------------------------------- modes de performance
-export const PERF_MODES = [['eco', t('Économie')], ['balanced', t('Équilibré')], ['performance', t('Performance')]];
+export const PERF_MODES = [['eco', t('Autonomie')], ['balanced', t('Équilibré')], ['performance', t('Performant')]];
+const QAM_PERF_MODES = [...PERF_MODES, ['custom', t('Personnalisé')]];
 /** Ce que règle chaque mode (même définition que perfPreset côté hôte). */
 export function modeSummary(mode, st = sys) {
   const v = st && st.vendor && st.vendor.modes ? st.vendor.modes : null;
   const pick = (...n) => (v ? n.find(x => v.includes(x)) : null);
   const parts = {
-    eco: [t('Windows en économie d’énergie'), t('processeur limité à 70 %'), t('turbo coupé'), pick('silent', 'quiet') && 'profil Silencieux'],
-    balanced: [t('Windows équilibré'), t('processeur à 100 %'), t('turbo activé'), pick('performance', 'balanced') && `profil ${VENDOR_LABELS[pick('performance', 'balanced')]}`],
-    performance: [t('Windows en performances maximales'), t('processeur à 100 %'), t('turbo activé'), pick('turbo', 'performance') && `profil ${VENDOR_LABELS[pick('turbo', 'performance')]}`],
+    eco: [t('Windows en économie d’énergie'), t('processeur limité à 70 %'), t('turbo coupé'), pick('silent', 'quiet') && t('profil Silencieux')],
+    balanced: [t('Windows équilibré'), t('processeur à 100 %'), t('turbo activé'), pick('performance', 'balanced') && t('profil {a}', { a: VENDOR_LABELS[pick('performance', 'balanced')] })],
+    performance: [t('Windows en performances maximales'), t('processeur à 100 %'), t('turbo activé'), pick('turbo', 'performance') && t('profil {a}', { a: VENDOR_LABELS[pick('turbo', 'performance')] })],
+    custom: [t('Réglages manuels actifs ci-dessous')],
   }[mode];
   return parts ? parts.filter(Boolean).join(' · ') : '';
 }
-// Puissance des profils du constructeur, en watts [sur batterie, sur secteur] (valeurs du fabricant)
+// Puissance des profils du constructeur, en watts [sur batterie, sur secteur 65 W+] (valeurs du fabricant)
 export const PROFILE_WATTS = {
   'rog-ally': { silent: [10, 10], performance: [15, 15], turbo: [25, 30] },
   'rog-ally-x': { silent: [13, 13], performance: [17, 17], turbo: [25, 30] },
+  'rog-xbox-ally': { silent: [13, 13], performance: [17, 17], turbo: [25, 30] },
   'legion-go': { quiet: [8, 8], balanced: [15, 15], performance: [20, 20] },
 };
 let live = null;      // dernières mesures (fréquence, charge, watts)
@@ -67,7 +70,11 @@ export const vendorFor = (mode, st = sys) => {
 function profileWatts(vmode, st = sys) {
   const watts = st && PROFILE_WATTS[st.handheld];
   const w = watts && vmode && watts[vmode];
-  return w ? w[live && live.discharging === false ? 1 : 0] : null;
+  if (!w) return null;
+  const can30w = st && typeof st.charger30w === 'boolean'
+    ? (st.ac !== false && st.charger30w)
+    : (st && st.ac === true) || (live && live.discharging === false);
+  return w[can30w ? 1 : 0];
 }
 const fmtW = w => (w == null ? '—' : (Math.round(w * 10) / 10).toLocaleString(locale) + ' W');
 const fmtGhz = mhz => (mhz ? (mhz / 1000).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' GHz' : '—');
@@ -106,7 +113,7 @@ function markCustom() {
   if (!sys) return;
   sys.mode = 'custom';
   const seg = $('#qam .perf-mode');
-  if (seg) seg.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+  if (seg) seg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.key === 'mode:custom'));
   const note = $('#qam .perf-note');
   if (note) note.textContent = t('Personnalisé : réglages ajustés à la main ci-dessous');
   const list = $('#qam .applied');
@@ -116,23 +123,31 @@ function markCustom() {
 const sendPerf = (cmd, value, extra) => send(cmd, value, extra).then(r => { markCustom(); return r; });
 const WIN_LABELS = { efficiency: t('Windows : économie d’énergie'), balanced: t('Windows : équilibré'), performance: t('Windows : performances maximales') };
 async function applyMode(mode) {
-  const name = PERF_MODES.find(m => m[0] === mode)[1];
+  const found = QAM_PERF_MODES.find(m => m[0] === mode);
+  const name = found ? found[1] : mode;
   try {
     const r = await api.post('/api/power/mode', { mode });
     if (r.state) sys = r.state;
-    settings.tdpActive = 0; // le profil du constructeur remplace une puissance réglée à la main
-    saveSettings();
-    // Ce qui a vraiment été fait, réglage par réglage
-    const a = r.applied || {}, done = new Set(r.done || []);
-    const items = [];
-    if (a.powerMode) items.push([done.has('powermode'), WIN_LABELS[a.powerMode]]);
-    if (a.cpuMax != null) items.push([done.has('cpumax'), a.cpuMax < 100 ? t('Processeur limité à {cpuMax} %', { cpuMax: a.cpuMax }) : t('Processeur sans limite')]);
-    if (a.boost != null) items.push([done.has('boost'), a.boost ? t('Turbo activé') : t('Turbo coupé')]);
-    if (a.vendor) { const w = a.tdp == null && profileWatts(a.vendor); items.push([done.has('vendor'), t('Profil {a}{b}', { a: VENDOR_LABELS[a.vendor] || a.vendor, b: w ? ` · ${w} W` : '' })]); }
-    if (a.tdp != null) items.push([done.has('tdp'), t('Puissance fixée à {a} W', { a: typeof a.tdp === 'object' ? a.tdp.spl : a.tdp })]);
-    applied = { mode, items };
-    if (r.errors && r.errors.length) toast(t('Mode {name} : {a}', { name, a: r.errors[0] }), { error: true });
-    else toast(t('Mode {name} appliqué', { name }));
+    else if (sys) sys.mode = mode;
+    if (mode !== 'custom') {
+      settings.tdpActive = 0; // le profil du constructeur remplace une puissance réglée à la main
+      saveSettings();
+    }
+    if (mode === 'custom') {
+      applied = null;
+    } else {
+      // Ce qui a vraiment été fait, réglage par réglage
+      const a = r.applied || {}, done = new Set(r.done || []);
+      const items = [];
+      if (a.powerMode) items.push([done.has('powermode'), WIN_LABELS[a.powerMode]]);
+      if (a.cpuMax != null) items.push([done.has('cpumax'), a.cpuMax < 100 ? t('Processeur limité à {cpuMax} %', { cpuMax: a.cpuMax }) : t('Processeur sans limite')]);
+      if (a.boost != null) items.push([done.has('boost'), a.boost ? t('Turbo activé') : t('Turbo coupé')]);
+      if (a.vendor) { const w = a.tdp == null && profileWatts(a.vendor); items.push([done.has('vendor'), t('Profil {a}{b}', { a: VENDOR_LABELS[a.vendor] || a.vendor, b: w ? ` · ${w} W` : '' })]); }
+      if (a.tdp != null) items.push([done.has('tdp'), t('Puissance fixée à {a} W', { a: typeof a.tdp === 'object' ? a.tdp.spl : a.tdp })]);
+      applied = { mode, items };
+      if (r.errors && r.errors.length) toast(t('Mode {name} : {a}', { name, a: r.errors[0] }), { error: true });
+      else toast(t('Mode {name} appliqué', { name }));
+    }
   } catch (e) { toast(e.message, { error: true }); }
   renderQam('mode:' + mode, false);
   paintLive(true);
@@ -246,18 +261,32 @@ const BUILD = {
   perf() {
     const kids = [];
     if (!sys) return section('perf', t('Performance'), el('div', 'qam-note', t('Lecture des réglages du système…')));
-    // Mode de performance : règle tout d'un coup (Windows, processeur, profil de la console)
-    const modeSeg = segment(PERF_MODES, sys.mode, applyMode, 'mode');
-    modeSeg.classList.add('perf-mode', 'big');
-    // Puissance de chaque mode sur cette console (profil du constructeur)
+    // 4 modes unifiés : Autonomie, Équilibré, Performant, Personnalisé (les réglages fins ne s'ouvrent qu'en Personnalisé)
+    const modeSeg = segment(QAM_PERF_MODES, sys.mode, applyMode, 'mode');
+    modeSeg.classList.add('perf-mode', 'big', 'grid4');
+    const modeHints = {
+      eco: t('Batterie max'),
+      balanced: t('Polyvalent'),
+      performance: t('Puissance max'),
+      custom: settings.tdpActive && sys.mode === 'custom' ? `${settings.tdpActive} W` : t('Manuel'),
+    };
     [...modeSeg.children].forEach((b, i) => {
-      const w = profileWatts(vendorFor(PERF_MODES[i][0]));
-      if (w) b.insertAdjacentHTML('beforeend', `<small>${w} W</small>`);
+      const id = QAM_PERF_MODES[i][0];
+      const w = id === 'custom' ? null : profileWatts(vendorFor(id));
+      b.insertAdjacentHTML('beforeend', `<small>${esc(w ? `${w} W` : modeHints[id])}</small>`);
     });
+    const isAlly = !!(sys.handheld && /^rog-/.test(sys.handheld));
+    const powerNote = sys.ac === false
+      ? t('Sur batterie · mode mémorisé')
+      : sys.ac === true
+        ? (isAlly
+          ? (sys.charger30w === false ? t('Chargeur faible · limité à 25 W') : t('Secteur suffisant · 30 W débloqué'))
+          : t('Mode mémorisé pour le secteur'))
+        : t('Source d’alimentation indisponible');
     kids.push(el('div', 'live-strip'), label(t('Mode de performance')), modeSeg,
-      el('div', 'qam-note', sys.ac === false ? t('Mode mémorisé pour la batterie') : sys.ac === true ? t('Mode mémorisé pour le secteur') : t('Source d’alimentation indisponible')),
+      el('div', 'qam-note', powerNote),
       el('div', 'qam-note perf-note', sys.mode === 'custom' ? t('Personnalisé : réglages ajustés à la main ci-dessous')
-        : sys.mode ? esc(modeSummary(sys.mode)) : t('Choisissez un mode : il règle Windows, le processeur et le profil de la console')));
+        : sys.mode ? esc(modeSummary(sys.mode)) : t('Choisissez un mode : Autonomie, Équilibré, Performant ou Personnalisé')));
     // Le mode est tenu par l'hôte ; un autre programme qui impose le sien est signalé
     if (sys.modeConflict) kids.push(el('div', 'qam-note', t('Un autre programme (Armoury Crate SE ?) remet sans cesse son propre profil : désactivez ses profils par jeu. KaneMode reprend la main dès que vous choisissez un mode.')));
     if (applied && applied.mode === sys.mode) {
@@ -272,37 +301,10 @@ const BUILD = {
         overlayNote.textContent = OVERLAY_LEVELS[r.level];
       }, 'overlay'),
       overlayNote);
-    const details = el('div', 'toggles');
-    if (gfx && gfx.available && (gfx.vendor === 'amd' || gfx.vendor === 'nvidia')) {
-      const isAmd = gfx.vendor === 'amd';
-      const avail = (isAmd ? ['rsr', 'antilag'] : ['antilag', 'nis']).filter(f => gfx[f]);
-      const primary = (isAmd ? ['rsr'] : ['nis']).filter(f => gfx[f]);
-      const activePool = primary.length ? primary : avail;
-      const boostOn = activePool.some(f => gfx[f]?.on);
-      if (avail.length) {
-        details.append(toggle('i-bolt', t('Boost IPS Pilote'), boostOn, async on => {
-          try {
-            gfx = await api.post('/api/graphics/boost', { on });
-            if (gfx.applied && gfx.applied.length) {
-              toast(on ? t('Boost IPS Pilote activé') : t('Boost IPS Pilote désactivé'));
-            } else if (gfx.errors && gfx.errors.length) {
-              toast(gfx.errors[0], { error: true });
-            } else {
-              toast(t('Aucune fonction Boost exposée par ce pilote'), { error: true });
-            }
-          } catch (e) { toast(e.message, { error: true }); throw e; }
-        }, 'gfx-boost'));
-      }
-    }
-    details.append(toggle('i-gear', t('Réglages détaillés'), settings.qamPerfDetails !== false, on => { settings.qamPerfDetails = on; saveSettings(); renderQam('perf-details', false); }, 'perf-details'));
-    kids.push(details);
-    if (settings.qamPerfDetails === false) return section('perf', t('Performance'), ...kids);
+    // Réglages fins affichés uniquement en mode « Personnalisé » pour garder l'accès rapide limpide
+    if (sys.mode !== 'custom') return section('perf', t('Performance'), ...kids);
+
     const vendor = sys.vendor;
-    if (vendor && vendor.modes) {
-      kids.push(label(t('Profil de la console')), segment(vendor.modes.map(m => [m, VENDOR_LABELS[m] || m]), vendor.mode, v => sendPerf('vendor', v).then(st => { if (st && st.modes) sys.vendor = st; settings.tdpActive = 0; saveSettings(); paintLive(true); }), 'vendor'));
-    } else if (vendor && vendor.error) {
-      kids.push(el('div', 'qam-note', t('Profil de la console indisponible : {a}', { a: esc(vendor.error) })));
-    }
     if (vendor && vendor.tdp) {
       // Auto-TDP dynamique : ajuste automatiquement les watts pour maintenir une cible d'images/s
       const atdp = sys.autoTdp || { enabled: false, targetFps: 60 };
@@ -337,10 +339,37 @@ const BUILD = {
       } else {
         kids.push(el('div', 'qam-note', t('Soutenue')), slider('i-cpu', cur.spl, { min: lim.min, max: lim.max, step: 1, unit: ' W', key: 'tdp-spl', onChange: v => { cur.spl = v; cur.sppt = Math.max(cur.sppt, v); cur.fppt = Math.max(cur.fppt, cur.sppt); sendTdp(); } }));
         kids.push(el('div', 'qam-note', t('Boost court (quelques secondes)')), slider('i-cpu', cur.sppt, { min: lim.min, max: lim.boostMax, step: 1, unit: ' W', key: 'tdp-sppt', onChange: v => { cur.sppt = Math.max(v, cur.spl); cur.fppt = Math.max(cur.fppt, cur.sppt); sendTdp(); } }));
-        kids.push(el('div', 'qam-note', 'Boost bref (pics)'), slider('i-cpu', cur.fppt, { min: lim.min, max: lim.boostMax, step: 1, unit: ' W', key: 'tdp-fppt', onChange: v => { cur.fppt = Math.max(v, cur.sppt); sendTdp(); } }));
+        kids.push(el('div', 'qam-note', t('Boost bref (pics)')), slider('i-cpu', cur.fppt, { min: lim.min, max: lim.boostMax, step: 1, unit: ' W', key: 'tdp-fppt', onChange: v => { cur.fppt = Math.max(v, cur.sppt); sendTdp(); } }));
       }
-      kids.push(el('div', 'toggles'));
-      kids[kids.length - 1].append(toggle('i-gear', t('Réglage avancé'), !!settings.tdpAdvanced, on => { settings.tdpAdvanced = on; saveSettings(); renderQam('tdp-adv'); }, 'tdp-adv'));
+      const advRow = el('div', 'toggles');
+      advRow.append(toggle('i-gear', t('Réglage avancé'), !!settings.tdpAdvanced, on => { settings.tdpAdvanced = on; saveSettings(); renderQam('tdp-adv'); }, 'tdp-adv'));
+      if (gfx && gfx.available && (gfx.vendor === 'amd' || gfx.vendor === 'nvidia')) {
+        const isAmd = gfx.vendor === 'amd';
+        const avail = (isAmd ? ['rsr', 'antilag'] : ['antilag', 'nis']).filter(f => gfx[f]);
+        const primary = (isAmd ? ['rsr'] : ['nis']).filter(f => gfx[f]);
+        const activePool = primary.length ? primary : avail;
+        const boostOn = activePool.some(f => gfx[f]?.on);
+        if (avail.length) {
+          advRow.append(toggle('i-bolt', t('Boost IPS Pilote'), boostOn, async on => {
+            try {
+              gfx = await api.post('/api/graphics/boost', { on });
+              if (gfx.applied && gfx.applied.length) {
+                toast(on ? t('Boost IPS Pilote activé') : t('Boost IPS Pilote désactivé'));
+              } else if (gfx.errors && gfx.errors.length) {
+                toast(gfx.errors[0], { error: true });
+              } else {
+                toast(t('Aucune fonction Boost exposée par ce pilote'), { error: true });
+              }
+            } catch (e) { toast(e.message, { error: true }); throw e; }
+          }, 'gfx-boost'));
+        }
+      }
+      kids.push(advRow);
+    }
+    if (vendor && vendor.modes) {
+      kids.push(label(t('Profil de la console')), segment(vendor.modes.map(m => [m, VENDOR_LABELS[m] || m]), vendor.mode, v => sendPerf('vendor', v).then(st => { if (st && st.modes) sys.vendor = st; settings.tdpActive = 0; saveSettings(); paintLive(true); }), 'vendor'));
+    } else if (vendor && vendor.error) {
+      kids.push(el('div', 'qam-note', t('Profil de la console indisponible : {a}', { a: esc(vendor.error) })));
     }
     // Processeur : pour tous les PC, par Windows (sans pilote ni droits administrateur)
     if (sys.cpu) {

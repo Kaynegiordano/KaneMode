@@ -105,6 +105,50 @@ test('buildGamePreset génère les profils 1 clic adaptés à l’écran (1080p 
   assert.equal(reset.preset, null);
   assert.equal(reset.mode, null);
   assert.equal(reset.res, null);
+
+  // Nouveaux profils unifiés (Autonomie / Équilibré / Performant)
+  const eco = amdPerf.buildGamePreset('eco', ally);
+  assert.equal(eco.mode, 'eco');
+  assert.equal(eco.fps, 40);
+  assert.equal(eco.autoTdp, 40);
+
+  const bal = amdPerf.buildGamePreset('balanced', ally);
+  assert.equal(bal.mode, 'balanced');
+  assert.equal(bal.res, null);
+  assert.equal(bal.fps, 60);
+  assert.equal(bal.cpu.boost, 4);
+
+  const perf = amdPerf.buildGamePreset('performance', ally);
+  assert.equal(perf.mode, 'performance');
+  assert.deepEqual(perf.res, { size: '1600x900', rsr: true });
+  assert.equal(perf.fps, 0);
+});
+
+test('power-profiles débloque automatiquement 30 W dès que le chargeur est suffisant (ROG Ally X)', async () => {
+  const powerLib = require('../host/lib/power-profiles');
+  let cfg = { powerProfiles: { auto: true, plugTurbo: true, saverEco: true, battery: {}, ac: {} } };
+  let pol = { ac: true, charger30w: false, chargerMode: 2, saver: false };
+  const calls = [];
+  const ctrl = powerLib.create({
+    read: () => cfg,
+    write: next => { cfg = next; },
+    policy: async () => pol,
+    turbo: async () => true,
+    expand: async (prof, src, opts) => ({ ...prof, src, charger30w: opts.charger30w }),
+    apply: async (expanded, opts) => { calls.push({ expanded, opts }); return { done: ['vendor', 'tdp'], errors: [] }; },
+    applied: () => {},
+  });
+
+  // Chargeur faible au branchement (charger30w = false) : reste prudemment en Équilibré (pas de 30 W)
+  await ctrl.sync();
+  assert.equal(cfg.powerProfiles.ac.mode, 'balanced');
+  assert.equal(calls[calls.length - 1].expanded.charger30w, false);
+
+  // Dès que le chargeur 65 W+ est négocié (charger30w passe à true) : débloque Performant 30 W !
+  pol = { ac: true, charger30w: true, chargerMode: 1, saver: false };
+  await ctrl.sync();
+  assert.equal(cfg.powerProfiles.ac.mode, 'performance');
+  assert.equal(calls[calls.length - 1].expanded.charger30w, true);
 });
 
 test('resolveGameExe trouve le vrai .exe d’un jeu Steam/Unreal pour Game Booster', () => {

@@ -514,6 +514,7 @@ namespace KaneMode {
     public const int ThrottlePolicy = 0x00120075;   // 0 performance, 1 turbo, 2 silencieux
     public const int PptSpl = 0x001200A3, PptSppt = 0x001200A0, PptFppt = 0x001200C1;
     public const int ChargeLimit = 0x00120057;
+    public const int ChargerMode = 0x0012006C;      // 0 batterie, 1 secteur 65 W+, 2 USB-C PD
     static int Call(uint method, byte[] args) {
       IntPtr h = CreateFile(@"\\.\ATKACPI", 0xC0000000, 3, IntPtr.Zero, 3, 0x80, IntPtr.Zero);
       if (h == new IntPtr(-1)) throw new InvalidOperationException("ATKACPI introuvable (pilote ASUS System Control Interface)");
@@ -634,11 +635,39 @@ function Vendor-State {
     $null
 }
 
+# Détecte si le chargeur branché délivre assez de puissance pour débloquer le 30 W sur ROG Ally / Ally X :
+#  - ChargerMode == 1 (ATKACPI 0x0012006C) : adaptateur pleine puissance 65 W+ reconnu par l'EC ASUS ;
+#  - ChargerMode == 2 (USB-C PD tiers) : suffisant pour 30 W tant que la batterie ne se décharge pas ;
+#  - Sur batterie ou chargeur faible (batterie qui se vide malgré le câble) : reste prudemment à 25 W.
+function Get-ChargerInfo {
+    $acRaw = [KaneMode.PowerSource]::OnAc()
+    $ac = if ($acRaw -ge 0) { [bool]$acRaw } else { $null }
+    if ($ac -ne $true) {
+        return [ordered]@{ ac = $ac; chargerMode = 0; charger30w = $false }
+    }
+    $cm = $null
+    $bat = $null
+    try { $bat = [KaneMode.Live]::Battery() } catch { }
+    $discharging = if ($bat) { [bool]$bat[1] } else { $false }
+    if ($Vendor -eq 'asus' -and [KaneMode.Asus]::Available()) {
+        try {
+            $raw = [KaneMode.Asus]::Get([KaneMode.Asus]::ChargerMode)
+            if ($raw -ge 0 -and $raw -le 4) { $cm = [int]$raw }
+        } catch { }
+        if ($cm -eq 1) { return [ordered]@{ ac = $true; chargerMode = 1; charger30w = $true } }
+        if ($cm -eq 2) { return [ordered]@{ ac = $true; chargerMode = 2; charger30w = (-not $discharging) } }
+        return [ordered]@{ ac = $true; chargerMode = $cm; charger30w = (-not $discharging) }
+    }
+    [ordered]@{ ac = $true; chargerMode = $cm; charger30w = (-not $discharging) }
+}
+
 # Lecture légère dédiée au lancement d'un jeu (sans WMI luminosité, sans radios WinRT, sans audio COM)
 function Get-LaunchState {
     $s = [ordered]@{}
-    $ac = [KaneMode.PowerSource]::OnAc()
-    $s.ac = if ($ac -ge 0) { [bool]$ac } else { $null }
+    $chg = Get-ChargerInfo
+    $s.ac = $chg.ac
+    $s.chargerMode = $chg.chargerMode
+    $s.charger30w = $chg.charger30w
     try { $s.refresh = [ordered]@{ current = [KaneMode.Display]::CurrentHz() } } catch { $s.refresh = $null }
     try { $s.resolution = [ordered]@{ current = [KaneMode.Display]::CurrentSize() } } catch { $s.resolution = $null }
     try {
@@ -651,8 +680,10 @@ function Get-LaunchState {
 
 function Get-State {
     $s = [ordered]@{}
-    $ac = [KaneMode.PowerSource]::OnAc()
-    $s.ac = if ($ac -ge 0) { [bool]$ac } else { $null }
+    $chg = Get-ChargerInfo
+    $s.ac = $chg.ac
+    $s.chargerMode = $chg.chargerMode
+    $s.charger30w = $chg.charger30w
     try { $s.volume = [KaneMode.Audio]::GetVolume(); $s.muted = [KaneMode.Audio]::GetMute() } catch { $s.volume = $null }
     try { $s.brightness = [int](Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1).CurrentBrightness } catch { $s.brightness = $null }
     try { $s.powerMode = [KaneMode.PowerMode]::Get() } catch { $s.powerMode = $null }
@@ -842,7 +873,7 @@ function Run($c) {
         'policy' {
             # Lecture rapide pour tenir le profil choisi (host/server.js, keepPerf) : un autre programme
             # (Armoury Crate SE et ses profils par jeu) ou la console elle-même peut en changer
-            $ac = [KaneMode.PowerSource]::OnAc()
+            $chg = Get-ChargerInfo
             $m = $null
             if ($Vendor -eq 'asus' -and [KaneMode.Asus]::Available()) {
                 $v = [KaneMode.Asus]::Get([KaneMode.Asus]::ThrottlePolicy)
@@ -851,7 +882,7 @@ function Run($c) {
                 $v = Lenovo-Mode
                 $m = ($lenovoModes.GetEnumerator() | Where-Object { $_.Value -eq $v } | Select-Object -First 1).Key
             }
-            return [ordered]@{ vendor = $m; ac = if ($ac -ge 0) { [bool]$ac } else { $null }; saver = [KaneMode.PowerSource]::Saver() }
+            return [ordered]@{ vendor = $m; ac = $chg.ac; chargerMode = $chg.chargerMode; charger30w = $chg.charger30w; saver = [KaneMode.PowerSource]::Saver() }
         }
         'chargelimit' {
             if ($Vendor -ne 'asus') { throw 'Limite de charge réglable seulement sur ROG Ally pour l''instant' }

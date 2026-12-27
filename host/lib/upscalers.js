@@ -22,6 +22,13 @@ const QUALITY_RATIOS = {
   performance: '2.0',
   ultraPerformance: '3.0',
 };
+const MAGPIE_MODES = {
+  fsr: { id: 'fsr', label: 'AMD FSR 1', match: ['fsr', 'amd fsr'], fallbackIdx: 1 },
+  nis: { id: 'nis', label: 'NVIDIA NIS', match: ['nis', 'nvidia'], fallbackIdx: 1 },
+  lanczos: { id: 'lanczos', label: 'Lanczos', match: ['lanczos'], fallbackIdx: 0 },
+  anime4k: { id: 'anime4k', label: 'Anime4K', match: ['anime4k'], fallbackIdx: 4 },
+};
+const MAGPIE_MODE_IDS = Object.keys(MAGPIE_MODES);
 const ANTICHEAT_MARKERS = [
   'AntiCheatExpert',
   'EasyAntiCheat',
@@ -239,6 +246,62 @@ function pickReleaseAsset(tool, assets) {
   return null;
 }
 
+/** Résout l'index de mode de mise à l'échelle dans config.json de Magpie. */
+function resolveMagpieModeIndex(cfg, modeId) {
+  const def = MAGPIE_MODES[modeId] || MAGPIE_MODES.fsr;
+  const list = cfg && Array.isArray(cfg.scalingModes) ? cfg.scalingModes : [];
+  for (let i = 0; i < list.length; i++) {
+    const n = String((list[i] && list[i].name) || '').toLowerCase();
+    if (def.match.some(m => n.includes(m))) return i;
+  }
+  return def.fallbackIdx;
+}
+
+/** Met à jour un profil de jeu dans config.json de Magpie (autoScale + démarrage silencieux en zone de notification). */
+function syncMagpieConfigFile(configPath, exePath, { name = 'Jeu', mode = 'fsr', enabled = true } = {}) {
+  const normExe = path.normalize(String(exePath || ''));
+  if (!normExe) return null;
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch { cfg = {}; }
+  if (!cfg || typeof cfg !== 'object') cfg = {};
+  // Garde Magpie silencieux en arrière-plan (zone de notification, aucune fenêtre pop-up)
+  cfg.isShowNotifyIcon = true;
+  cfg.showTrayIcon = true;
+  if (typeof cfg.autoRestore !== 'boolean') cfg.autoRestore = true;
+  const profiles = Array.isArray(cfg.profiles) ? [...cfg.profiles] : [];
+  const lower = normExe.toLowerCase();
+  const idx = profiles.findIndex(p => p && typeof p.pathRule === 'string' && path.normalize(p.pathRule).toLowerCase() === lower);
+  if (enabled) {
+    const scalingMode = resolveMagpieModeIndex(cfg, mode);
+    const existing = idx >= 0 ? profiles[idx] : {};
+    const next = {
+      ...existing,
+      name: existing.name || `KaneMode · ${name}`,
+      packaged: false,
+      pathRule: normExe,
+      classNameRule: existing.classNameRule || '',
+      launcherPath: existing.launcherPath || '',
+      autoScale: true,
+      scalingMode,
+      kanemodeManaged: true,
+    };
+    if (idx >= 0) profiles[idx] = next;
+    else profiles.push(next);
+  } else if (idx >= 0) {
+    if (profiles[idx].kanemodeManaged || String(profiles[idx].name || '').startsWith('KaneMode · ')) {
+      profiles.splice(idx, 1);
+    } else {
+      profiles[idx] = { ...profiles[idx], autoScale: false };
+    }
+  }
+  cfg.profiles = profiles;
+  fs.mkdirSync(path.dirname(configPath), { recursive: true });
+  const tmp = configPath + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2), 'utf8');
+  fs.renameSync(tmp, configPath);
+  return { configPath, pathRule: normExe, enabled, mode: enabled ? (MAGPIE_MODES[mode] ? mode : 'fsr') : null };
+}
+
 function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) {
   const toolsRoot = path.join(dataDir, 'tools');
   const dirOf = tool => path.join(toolsRoot, tool);
@@ -246,6 +309,7 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
   const readMeta = tool => { try { return JSON.parse(fs.readFileSync(metaPath(tool), 'utf8')); } catch { return null; } };
   const installing = new Map();
   let cachedOptiDll = undefined, cachedMagpieExe = undefined, statusCache = null;
+  let managedMagpiePid = null;
 
   function invalidateCache() {
     cachedOptiDll = undefined;
@@ -331,6 +395,10 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
         fs.rmSync(archive, { force: true });
         if (fs.existsSync(targetDir)) fs.rmSync(targetDir, { recursive: true, force: true });
         fs.renameSync(extracted, targetDir);
+        // Active le mode portable de Magpie pour que KaneMode pilote config/config.json sans interférer ailleurs
+        if (tool === 'magpie') {
+          try { fs.writeFileSync(path.join(targetDir, 'portable'), '', 'utf8'); } catch { /* ignoré */ }
+        }
         fs.writeFileSync(metaPath(tool), JSON.stringify({
           tool,
           version: rel.tag_name || rel.name,
@@ -445,19 +513,92 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
     return gameStatus(game);
   }
 
-  async function launch(tool) {
+  function findMagpieConfigPath(magExe = findMagpieExe()) {
+    if (!magExe) return null;
+    const dir = path.dirname(magExe);
+    const localRoot = path.normalize(dirOf('magpie')).toLowerCase();
+    const isManaged = path.normalize(dir).toLowerCase().startsWith(localRoot);
+    if (isManaged) {
+      try { if (!fs.existsSync(path.join(dir, 'portable'))) fs.writeFileSync(path.join(dir, 'portable'), '', 'utf8'); } catch { /* ignoré */ }
+      return path.join(dir, 'config', 'config.json');
+    }
+    if (fs.existsSync(path.join(dir, 'portable')) || fs.existsSync(path.join(dir, 'config', 'config.json'))) {
+      return path.join(dir, 'config', 'config.json');
+    }
+    const base = process.env.LOCALAPPDATA || '';
+    return base ? path.join(base, 'Magpie', 'config', 'config.json') : path.join(dir, 'config', 'config.json');
+  }
+
+  function magpieGameStatus(game, saved = null) {
+    const exe = resolveGameExe(game);
+    const magExe = findMagpieExe();
+    const mode = saved && MAGPIE_MODES[saved.mode] ? saved.mode : null;
+    return {
+      supported: !!exe,
+      installed: !!magExe,
+      enabled: !!(exe && mode),
+      mode: mode || 'fsr',
+      exe: exe || null,
+    };
+  }
+
+  function configureMagpieForGame(game, { enabled = true, mode = 'fsr' } = {}) {
+    const exe = resolveGameExe(game);
+    if (!exe) throw new Error('Exécutable introuvable pour ce jeu.');
+    const magExe = findMagpieExe();
+    if (!magExe) throw new Error('Magpie n’est pas encore installé.');
+    const cleanMode = MAGPIE_MODES[mode] ? mode : 'fsr';
+    const cfgPath = findMagpieConfigPath(magExe);
+    syncMagpieConfigFile(cfgPath, exe, { name: game && game.name ? game.name : path.basename(exe, '.exe'), mode: cleanMode, enabled: !!enabled });
+    return magpieGameStatus(game, enabled ? { mode: cleanMode } : null);
+  }
+
+  function stopManagedMagpie() {
+    if (!managedMagpiePid) return false;
+    const pid = managedMagpiePid;
+    managedMagpiePid = null;
+    try { process.kill(pid); } catch { /* déjà fermé */ }
+    statusCache = null;
+    return true;
+  }
+
+  async function prepareMagpieForGame(game, { mode = 'fsr' } = {}) {
+    const magExe = findMagpieExe();
+    const exe = resolveGameExe(game);
+    if (!magExe || !exe) return { ok: false };
+    // Si KaneMode a déjà lancé une instance silencieuse, on la redémarre proprement pour recharger config.json
+    stopManagedMagpie();
+    const cleanMode = MAGPIE_MODES[mode] ? mode : 'fsr';
+    const cfgPath = findMagpieConfigPath(magExe);
+    syncMagpieConfigFile(cfgPath, exe, { name: game && game.name ? game.name : path.basename(exe, '.exe'), mode: cleanMode, enabled: true });
+    const running = await isProcessRunning('Magpie.exe');
+    if (!running) {
+      const child = spawn(magExe, ['-t'], { cwd: path.dirname(magExe), detached: true, windowsHide: true, stdio: 'ignore' });
+      managedMagpiePid = child.pid || null;
+      child.unref();
+      statusCache = null;
+    }
+    return { ok: true, mode: cleanMode, exe, started: !running };
+  }
+
+  async function launch(tool, { silent = false } = {}) {
     if (tool === 'magpie') {
       const exe = findMagpieExe();
       if (!exe) throw new Error('Magpie n’est pas encore installé.');
-      const child = spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore' });
+      const args = silent ? ['-t'] : [];
+      const child = spawn(exe, args, { cwd: path.dirname(exe), detached: true, windowsHide: silent, stdio: 'ignore' });
+      if (silent) managedMagpiePid = child.pid || null;
       child.unref();
       statusCache = null;
-      return { ok: true, tool: 'magpie', exe };
+      return { ok: true, tool: 'magpie', exe, silent };
     }
     throw new Error(`Lancement non pris en charge pour ${tool}`);
   }
 
-  return { status, install, gameStatus, enableForGame, disableForGame, launch };
+  return {
+    status, install, gameStatus, enableForGame, disableForGame, launch,
+    magpieGameStatus, configureMagpieForGame, prepareMagpieForGame, stopManagedMagpie,
+  };
 }
 
 module.exports = {
@@ -468,4 +609,7 @@ module.exports = {
   resolveGameDir,
   hasKernelAntiCheat,
   buildOptiScalerIni,
+  MAGPIE_MODES,
+  MAGPIE_MODE_IDS,
+  syncMagpieConfigFile,
 };

@@ -464,16 +464,20 @@ function perfPreset(mode, st, handheld) {
   }[mode];
   if (!base) return {};
   const w = v && v.vendor === 'asus' && base.vendor && ASUS_WATTS[handheld] && ASUS_WATTS[handheld][base.vendor];
-  if (w) base.tdp = w[st.ac ? 1 : 0];
+  // 30 W débloqué dès que le chargeur est suffisant (65 W+ ou USB-C PD qui couvre la charge sans vider la batterie)
+  const use30w = !!(st && st.ac && st.charger30w !== false);
+  if (w) base.tdp = w[use30w ? 1 : 0];
   return base;
 }
 /** Profil complet : le mode choisi, puis les réglages précisés un par un (qui l'emportent). */
-async function expandProfile(profile, source) {
+async function expandProfile(profile, source, opts = {}) {
   const { mode, ...rest } = profile || {};
   if (!PERF_MODES.includes(mode)) return rest;
   const st = await sysctl.state().catch(() => null);
   const hh = (await device.info().catch(() => ({}))).handheld;
-  const base = perfPreset(mode, source ? { ...st, ac: source === 'ac' } : st, hh && hh.id);
+  const ac = source ? source === 'ac' : (st && st.ac);
+  const charger30w = typeof opts.charger30w === 'boolean' ? opts.charger30w : (st && typeof st.charger30w === 'boolean' ? st.charger30w : !!ac);
+  const base = perfPreset(mode, { ...st, ac, charger30w }, hh && hh.id);
   for (const k of Object.keys(base)) if (base[k] === undefined) delete base[k];
   return { ...base, ...rest };
 }
@@ -490,7 +494,7 @@ const setPerfMode = mode => {
 // veille peuvent remettre un autre profil ou une autre puissance sur la console. Toutes les 5 s,
 // KaneMode lit le profil en cours (lecture ACPI, instantanée) et rétablit le mode choisi. S'il est
 // changé sans cesse, un autre programme l'impose : KaneMode s'efface 10 minutes et le signale.
-const keeper = { tick: Date.now(), ac: null, fixes: [], pausedUntil: 0, quiet: 0, busy: false, st: null, stAt: 0 };
+const keeper = { tick: Date.now(), ac: null, charger30w: null, fixes: [], pausedUntil: 0, quiet: 0, busy: false, st: null, stAt: 0 };
 const keeperConflict = () => Date.now() < keeper.pausedUntil;
 const netState = { t: 0, p: null }; // connexion réseau (GET /api/net)
 const hostScale = hostScaleLib.create(ROOT); // complément PC hôte (Paramètres → Streaming)
@@ -620,6 +624,7 @@ const gameScreen = { id: null, prev: null, hz: null };
 const gameResolution = { id: null, prev: null, size: null, enabledRsr: false };
 const gameCpuState = { id: null, prevBoost: null, prevEpp: null, hadGpuClock: false };
 const gameBoostState = { id: null, active: false, timers: [] };
+const gameMagpieState = { id: null };
 function clearGameBoostTimers() {
   for (const t of gameBoostState.timers) clearTimeout(t);
   gameBoostState.timers = [];
@@ -660,13 +665,15 @@ async function keepPerf(reason) {
     if (!syscontrol.vendorOf(hh)) return;
     const pol = await sysctl.policy();
     const acChanged = keeper.ac != null && pol.ac != null && pol.ac !== keeper.ac;
+    const chgChanged = keeper.charger30w != null && typeof pol.charger30w === 'boolean' && pol.charger30w !== keeper.charger30w;
     if (pol.ac != null) keeper.ac = pol.ac;
+    if (typeof pol.charger30w === 'boolean') keeper.charger30w = pol.charger30w;
     const c = config();
     if (PERF_MODES.includes(c.perfMode)) {
       // Profils proposés par la console : l'état complet n'est relu que toutes les 5 minutes (il
       // interroge aussi le son, l'écran, les radios…), la source d'alimentation vient de la lecture rapide
       if (!keeper.st || Date.now() - keeper.stAt > 300000) { keeper.st = await sysctl.state(); keeper.stAt = Date.now(); }
-      const p = perfPreset(c.perfMode, { ...keeper.st, ac: pol.ac != null ? pol.ac : keeper.st.ac }, hh.id);
+      const p = perfPreset(c.perfMode, { ...keeper.st, ac: pol.ac != null ? pol.ac : keeper.st.ac, charger30w: typeof pol.charger30w === 'boolean' ? pol.charger30w : keeper.st.charger30w }, hh.id);
       for (const k of Object.keys(p)) if (p[k] === undefined) delete p[k];
       if (Date.now() - keeper.quiet < 4000 || config().perfMode !== c.perfMode) return; // changé entre-temps
       if (p.vendor && pol.vendor && pol.vendor !== p.vendor) {
@@ -682,12 +689,15 @@ async function keepPerf(reason) {
         // Ne pas écraser le profil CPU/GPU (Boost / EPP) propre au jeu en cours
         const applyP = gameCpuState.id && gameCpuState.id === fpsScope.game ? { ...p, boost: undefined, epp: undefined, powerMode: undefined } : p;
         await sysctl.apply(applyP);
-      } else if (acChanged || reason) {
-        // Même profil : la puissance est remise (le secteur change celle du profil Turbo)
-        if (reason) console.log(`Mode ${c.perfMode} : puissance remise (${reason})`);
-        await sysctl.apply({ vendor: acChanged ? p.vendor : undefined, tdp: p.tdp });
+      } else if (acChanged || chgChanged || reason) {
+        // Même profil : la puissance est remise (le chargeur 65 W+ débloque 30 W / 43 W / 53 W)
+        if (reason || chgChanged) console.log(`Mode ${c.perfMode} : puissance remise (${reason || (pol.charger30w ? 'chargeur 30 W prêt' : 'chargeur limité 25 W')})`);
+        await sysctl.apply({ vendor: (acChanged || chgChanged) ? p.vendor : undefined, tdp: p.tdp });
+        if (pol.chargerMode === 2 && pol.charger30w && tdpSplOf(p.tdp) >= 30 && ryzenadj.isReady()) {
+          ryzenadj.applyTdp(p.tdp).catch(() => {});
+        }
       }
-    } else if (c.perfMode === 'custom' && c.customTdp != null && (acChanged || reason)) {
+    } else if (c.perfMode === 'custom' && c.customTdp != null && (acChanged || chgChanged || reason)) {
       await sysctl.call('tdp', { value: c.customTdp });
     }
   } catch { /* console occupée : prochaine vérification dans 5 s */ }
@@ -717,7 +727,7 @@ const powerController = powerLib.create({ read: config, write: c => writeJson(FI
   policy: () => sysctl.policy(), expand: expandProfile,
   // Turbo à 30 W sur secteur : consoles dont le profil constructeur a cette puissance (ROG Ally)
   turbo: async () => { const hh = (await device.info().catch(() => ({}))).handheld; return !!(hh && ASUS_WATTS[hh.id]); },
-  apply: async p => {
+  apply: async (p, opts = {}) => {
     keeperQuiet();
     let r;
     const { tdp, ...rest } = p || {};
@@ -727,12 +737,18 @@ const powerController = powerLib.create({ read: config, write: c => writeJson(FI
       try { await ryzenadj.applyTdp(tdp); r.done.push('tdp'); } catch (e) { r.errors.push(`tdp : ${e.message}`); }
     } else {
       r = await sysctl.apply(p);
+      // Chargeur USB-C PD tiers suffisant (65 W+/100 W) sur ROG Ally / Ally X : si l'EC bride ATKACPI à 25 W,
+      // renforce les limites PPT 30/43/53 W via RyzenAdj lorsqu'il est disponible.
+      if (tdp != null && tdpSplOf(tdp) >= 30 && opts.chargerMode === 2 && opts.charger30w && ryzenadj.isReady()) {
+        ryzenadj.applyTdp(tdp).catch(() => {});
+      }
     }
     keeperQuiet();
     return r;
   },
-  applied: (mode, profile, source) => {
+  applied: (mode, profile, source, opts = {}) => {
     keeper.ac = source === 'ac';
+    if (typeof opts.charger30w === 'boolean') keeper.charger30w = opts.charger30w;
     keeper.fixes = []; keeper.pausedUntil = 0;
     setPerfMode(mode);
     const c = config();
@@ -2250,6 +2266,16 @@ const routes = {
     // Neutralise AVANT l'ouverture de l'exécutable les réglages doublons en jeu (GameUserSettings.ini) et dans le pilote
     if (isLocalGame) {
       await perfGuard.beforeLaunch(e, { mode: gm, fps: gfps, refresh: ghz, opti: upscalers.gameStatus(e), hdr: ghdr }).catch(() => {});
+      // Magpie auto : écrit le profil config.json (autoScale: true) et démarre Magpie silencieusement (-t)
+      const gmag = (cfgBefore.gameMagpie || {})[id];
+      if (gmag && gmag.mode) {
+        upscalers.prepareMagpieForGame(e, gmag).then(mr => {
+          if (mr && mr.ok) {
+            gameMagpieState.id = id;
+            console.log(`Magpie auto (${mr.mode}) prêt pour ${e.name}`);
+          }
+        }).catch(err => console.error('Magpie auto :', err.message));
+      }
       // Purge RAM prudente (sautée automatiquement si RAM libre >= 4 Go, exclut le jeu et les services hôte)
       if (cperf.ramCleanOnLaunch) {
         sysctl.call('ramclean', { skip: targetName }).then(rc => {
@@ -2460,6 +2486,11 @@ const routes = {
     if (fpsScope.game === id) fpsScope.game = null;
     if (autoTdp.reset()) keepPerf('fin Auto-TDP').catch(() => {});
     Promise.resolve(perfGuard.afterGame(id)).catch(() => {});
+    // Fermeture propre de l'instance silencieuse Magpie lancée par KaneMode pour ce jeu
+    if (gameMagpieState.id && (!id || gameMagpieState.id === id)) {
+      gameMagpieState.id = null;
+      upscalers.stopManagedMagpie();
+    }
     // Restauration Game Booster (priorités & EcoQoS arrière-plan)
     if (gameBoostState.active && (!id || gameBoostState.id === id)) {
       clearGameBoostTimers();
@@ -2993,9 +3024,16 @@ const routes = {
     c.gameHdr = m; writeJson(FILES.config, c);
     json(res, 200, { id: b.id, mode: b.mode ?? null });
   },
-  // Mode de performance (Économie, Équilibré, Performance) : tout est appliqué d'un coup
+  // Mode de performance (Autonomie, Équilibré, Performant, Personnalisé) : tout est appliqué d'un coup
   'POST /api/power/mode': async (req, res) => {
     const b = await readBody(req);
+    if (b.mode === 'custom') {
+      keeperQuiet();
+      setPerfMode('custom');
+      const st = await sysctl.state(true).catch(() => null);
+      const hh = (await device.info().catch(() => ({}))).handheld;
+      return json(res, 200, { mode: 'custom', done: [], errors: [], state: st && { ...st, mode: 'custom', handheld: hh ? hh.id : null, modeConflict: keeperConflict(), customTdp: config().customTdp ?? null } });
+    }
     if (!PERF_MODES.includes(b.mode)) return json(res, 400, { error: 'Mode inconnu' });
     keeperQuiet();
     keeper.fixes = []; keeper.pausedUntil = 0; // choix de l'utilisateur : KaneMode reprend la main
@@ -3091,19 +3129,34 @@ const routes = {
   },
   'POST /api/upscalers/launch': async (req, res) => {
     const b = await readBody(req);
-    try { json(res, 200, await upscalers.launch(String(b.tool || ''))); }
+    try { json(res, 200, await upscalers.launch(String(b.tool || ''), { silent: b.silent === true })); }
     catch (e) { json(res, 400, { error: e.message }); }
   },
   'GET /api/upscalers/game': (req, res, q) => {
     const g = allEntries(false).byId.get(q.get('id') || '');
     if (!g) return json(res, 404, { error: 'Jeu introuvable' });
-    json(res, 200, upscalers.gameStatus(g));
+    const c = config();
+    json(res, 200, {
+      ...upscalers.gameStatus(g),
+      magpie: upscalers.magpieGameStatus(g, (c.gameMagpie || {})[g.id] || null),
+    });
   },
   'POST /api/upscalers/game': async (req, res) => {
     const b = await readBody(req);
     const g = allEntries(false).byId.get(String(b.id || ''));
     if (!g) return json(res, 404, { error: 'Jeu introuvable' });
     try {
+      if (b.tool === 'magpie') {
+        const enable = b.action !== 'disable';
+        const mode = upscalersLib.MAGPIE_MODES[b.mode] ? String(b.mode) : 'fsr';
+        const magSt = upscalers.configureMagpieForGame(g, { enabled: enable, mode });
+        const c = config();
+        const map = { ...(c.gameMagpie || {}) };
+        if (enable) map[g.id] = { mode }; else delete map[g.id];
+        c.gameMagpie = map;
+        writeJson(FILES.config, c);
+        return json(res, 200, { ...upscalers.gameStatus(g), magpie: magSt });
+      }
       const st = b.action === 'disable'
         ? upscalers.disableForGame(g)
         : await upscalers.enableForGame(g, { preset: String(b.preset || 'performance'), fg: b.fg === true, force: !!b.force });
@@ -3115,19 +3168,21 @@ const routes = {
         opti: st,
         hdr: (c.gameHdr || {})[g.id] || null,
       });
-      json(res, 200, { ...st, cleaned: sync.modified, restored: sync.restored });
+      json(res, 200, { ...st, magpie: upscalers.magpieGameStatus(g, (c.gameMagpie || {})[g.id] || null), cleaned: sync.modified, restored: sync.restored });
     } catch (e) { json(res, 400, { error: e.message }); }
   },
   'GET /api/power/profiles': (req, res) => json(res, 200, powerProfiles()),
-  // Icône de batterie de la barre d'état : secteur, économiseur d'énergie, mode de performance
+  // Icône de batterie de la barre d'état : secteur, chargeur 30 W, économiseur d'énergie, mode de performance
   'GET /api/power/badge': async (req, res, q) => {
     const pol = await sysctl.policy().catch(() => ({}));
-    const out = { ac: pol.ac ?? null, saver: !!pol.saver, mode: config().perfMode || null, vendor: pol.vendor || null };
+    const out = { ac: pol.ac ?? null, charger30w: pol.charger30w ?? null, chargerMode: pol.chargerMode ?? null, saver: !!pol.saver, mode: config().perfMode || null, vendor: pol.vendor || null };
     // Panneau Batterie : puissance (SPL) de chaque mode sur la source actuelle (ROG Ally)
     if (q.get('full') === '1') {
       const st = await sysctl.state().catch(() => null);
       const hh = (await device.info().catch(() => ({}))).handheld;
-      out.watts = Object.fromEntries(PERF_MODES.map(m => [m, tdpSplOf(perfPreset(m, { ...st, ac: pol.ac ?? (st && st.ac) }, hh && hh.id).tdp)]));
+      const ac = pol.ac ?? (st && st.ac);
+      const charger30w = typeof pol.charger30w === 'boolean' ? pol.charger30w : (st && typeof st.charger30w === 'boolean' ? st.charger30w : !!ac);
+      out.watts = Object.fromEntries(PERF_MODES.map(m => [m, tdpSplOf(perfPreset(m, { ...st, ac, charger30w }, hh && hh.id).tdp)]));
       out.handheld = hh ? hh.id : null;
     }
     json(res, 200, out);
@@ -3594,6 +3649,7 @@ function gracefulShutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   try { fpsStats.flush(); } catch { /* ignoré */ }
+  try { upscalers.stopManagedMagpie(); } catch { /* ignoré */ }
   try { sysctl.stop(); } catch { /* ignoré */ }
   try { gfx.stop(); } catch { /* ignoré */ }
   process.exit(0);

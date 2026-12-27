@@ -51,7 +51,7 @@ function adaptiveCpuForTdp(tdpWatts) {
   return { preset: 'balanced', boost: 2, epp: 35, gpuClock: null };
 }
 
-const GAME_PRESET_IDS = ['fps_max', 'boost_720p', 'battery_45', 'native'];
+const GAME_PRESET_IDS = ['eco', 'balanced', 'performance', 'fps_max', 'boost_720p', 'battery_45', 'native'];
 
 function parseSize(sz) {
   const m = /^(\d{3,5})x(\d{3,5})$/.exec(String(sz || ''));
@@ -78,13 +78,41 @@ function buildGamePreset(presetId, { resolutions = [], currentRes = null, rsrSup
   if (presetId === 'default' || presetId == null) {
     return { preset: null, mode: null, res: null, cpu: null, fps: null, refresh: null, autoTdp: null };
   }
-  if (presetId === 'fps_max') {
-    const size = pickTargetRes(resolutions, currentRes, 900) || pickTargetRes(resolutions, currentRes, 720);
+  if (presetId === 'eco' || presetId === 'battery_45') {
+    const size = pickTargetRes(resolutions, currentRes, 900);
+    const list = Array.isArray(limits) ? limits : [];
+    const pick = list.find(l => l.fps === 40) || list.find(l => l.fps === 45) || list.find(l => l.fps === 48) || { fps: 40, hz: null };
+    const autoTarget = [40, 45].includes(pick.fps) ? pick.fps : 40;
     return {
-      preset: 'fps_max',
-      mode: 'performance',
+      preset: presetId,
+      mode: presetId === 'eco' ? 'eco' : 'balanced',
       res: size ? { size, rsr: !!rsrSupported } : null,
       cpu: { preset: 'gpu', boost: false, epp: 75, gpuClock: null },
+      fps: pick.fps,
+      refresh: pick.hz || null,
+      autoTdp: autoTarget,
+    };
+  }
+  if (presetId === 'balanced') {
+    const list = Array.isArray(limits) ? limits : [];
+    const pick60 = list.find(l => l.fps === 60) || null;
+    return {
+      preset: 'balanced',
+      mode: 'balanced',
+      res: null,
+      cpu: { preset: 'balanced', boost: 4, epp: 55, gpuClock: null },
+      fps: pick60 ? 60 : null,
+      refresh: pick60 && pick60.hz ? pick60.hz : null,
+      autoTdp: 0,
+    };
+  }
+  if (presetId === 'performance' || presetId === 'fps_max') {
+    const size = pickTargetRes(resolutions, currentRes, 900) || pickTargetRes(resolutions, currentRes, 720);
+    return {
+      preset: presetId,
+      mode: 'performance',
+      res: size ? { size, rsr: !!rsrSupported } : null,
+      cpu: presetId === 'performance' ? null : { preset: 'gpu', boost: false, epp: 75, gpuClock: null },
       fps: 0,
       refresh: null,
       autoTdp: 0,
@@ -100,21 +128,6 @@ function buildGamePreset(presetId, { resolutions = [], currentRes = null, rsrSup
       fps: 0,
       refresh: null,
       autoTdp: 0,
-    };
-  }
-  if (presetId === 'battery_45') {
-    const size = pickTargetRes(resolutions, currentRes, 900);
-    const list = Array.isArray(limits) ? limits : [];
-    const pick = list.find(l => l.fps === 40) || list.find(l => l.fps === 45) || list.find(l => l.fps === 48) || { fps: 40, hz: null };
-    const autoTarget = [40, 45].includes(pick.fps) ? pick.fps : 40;
-    return {
-      preset: 'battery_45',
-      mode: 'balanced',
-      res: size ? { size, rsr: !!rsrSupported } : null,
-      cpu: { preset: 'gpu', boost: false, epp: 75, gpuClock: null },
-      fps: pick.fps,
-      refresh: pick.hz || null,
-      autoTdp: autoTarget,
     };
   }
   if (presetId === 'native') {
