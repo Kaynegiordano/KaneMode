@@ -208,7 +208,7 @@ function tiles() {
     const V = gfxInfo();
     if (gfx.fps) {
       const f = gfx.fps;
-      const top = Math.max(60, (sys.refresh && sys.refresh.current) || 60);
+      const top = Math.max(60, (sys.refresh && sys.refresh.current) || 60, ...((sys.refresh && sys.refresh.available) || []));
       const limit = gfx.fpsLimit || 0;
       const presets = [30, 40, 45, 60, 72, 90, 120, 144, 165].filter(v => v <= top && v >= (f.min || 0) && (!f.max || v <= f.max));
       if (limit && !presets.includes(limit)) presets.push(limit);
@@ -279,7 +279,7 @@ function tiles() {
       value: atdp.enabled ? t('{n} i/s', { n: atdp.targetFps || 60 }) : t('Désactivé'), lit: !!atdp.enabled,
       sub: atdp.currentWatts ? `${atdp.currentWatts} W` : t('Régulation dynamique'),
       choice: {
-        options: [[0, t('Désactivé')], [30, '30 i/s'], [40, '40 i/s'], [45, '45 i/s'], [60, '60 i/s'], [90, '90 i/s']],
+        options: [[0, t('Désactivé')], [30, '30 i/s'], [40, '40 i/s'], [45, '45 i/s'], [60, '60 i/s'], [90, '90 i/s'], [120, '120 i/s']],
         get: () => (sys.autoTdp && sys.autoTdp.enabled ? sys.autoTdp.targetFps || 60 : 0),
         set: async fps => {
           try {

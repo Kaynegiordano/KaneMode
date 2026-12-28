@@ -261,6 +261,7 @@ Object.assign(qamShortcuts, {
     ['i-power', t('Alimentation'), () => actions['power-open'](), 'sc-power'],
     ['i-gamepad', t('Streaming'), () => openStreaming(), 'sc-kaneplay'],
     ['i-edit', t('Clavier virtuel'), () => { if (topLayer()) closeLayer(); native.send('osk', { open: true }); }, 'sc-osk'],
+    ['i-gamepad', t('Raccourcis manettes'), () => go('settings', { section: 'shortcuts' }), 'sc-shortcuts'],
     ['i-volume', 'Dolby Atmos', () => go('settings', { section: 'dolby' }), 'sc-dolby'],
     // Manette qui ne répond plus (retour d'une autre application) : déconnexion puis reconnexion
     ['i-refresh', t('Reconnecter les manettes'), () => { native.send('pads-reconnect'); toast(t('Manettes reconnectées')); }, 'sc-pads'],

@@ -636,13 +636,15 @@ async function gamePerfAdvancedDialog(g) {
       }
     }
   } else if (choice === 'autotdp') {
+    const maxHz = Math.max(60, Number(stats.maxScreen) || 0, Number(stats.screen) || 0);
+    const atdpTargets = [30, 40, 45, 60, ...(maxHz >= 90 ? [90] : []), ...(maxHz >= 120 ? [120] : [])];
     const pick = await dialog({
       title: t('Auto-TDP dynamique du jeu'),
       text: t('Ajuste automatiquement les watts de la console en direct pour tenir la cible d’images/s tout en économisant la batterie sur les scènes légères.'),
       buttons: [
         { label: t('Suivre le réglage général') + mark(gameAtdp === null), value: 'general' },
         { label: t('Désactivé pour ce jeu') + mark(gameAtdp === 0), value: 'a0' },
-        ...[30, 40, 45, 60, 90].map(v => ({ label: t('Cible {n} i/s', { n: v }) + mark(gameAtdp === v), value: 'a' + v })),
+        ...atdpTargets.map(v => ({ label: t('Cible {n} i/s', { n: v }) + mark(gameAtdp === v), value: 'a' + v })),
         { label: t('Retour'), value: null },
       ],
     });
@@ -1030,8 +1032,10 @@ function saveStatesSection(g, list) {
 async function gameFluidityDialog(g, returnTo = 'perf') {
   const stats = await api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}&limits=1`).catch(() => ({}));
   const cur = stats.fluidity || null;
-  const hz = Number.isFinite(stats.screen) && stats.screen >= 48 ? Math.round(stats.screen) : 120;
+  const curHz = Number.isFinite(stats.screen) && stats.screen >= 48 ? Math.round(stats.screen) : 120;
+  const maxHz = Number.isFinite(stats.maxScreen) && stats.maxScreen >= 48 ? Math.round(stats.maxScreen) : curHz;
   const vrr = !!stats.vrr;
+  const hz = vrr && maxHz >= 90 ? Math.max(curHz, maxHz) : curHz;
   const autoOut = vrr && hz >= 90 ? hz - 4 : hz;
   const autoBase = Math.max(30, Math.floor(autoOut / 2));
   const autoTarget = autoBase * 2;

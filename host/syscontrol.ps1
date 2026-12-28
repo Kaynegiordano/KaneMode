@@ -215,31 +215,64 @@ namespace KaneMode {
   }
   public static class Display {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE dm);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsEx(string device, int mode, ref DEVMODE dm, int flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsEx(string device, ref DEVMODE dm, IntPtr hwnd, int flags, IntPtr param);
     static DEVMODE Current() { DEVMODE d = new DEVMODE(); d.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)); EnumDisplaySettings(null, -1, ref d); return d; }
     public static int CurrentHz() { return Current().dmDisplayFrequency; }
+    static bool EnumMode(int i, int flags, out DEVMODE dm) {
+      dm = new DEVMODE(); dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+      return flags == 0 ? EnumDisplaySettings(null, i, ref dm) : EnumDisplaySettingsEx(null, i, ref dm, flags);
+    }
     public static int[] Rates() {
       DEVMODE cur = Current();
-      System.Collections.Generic.SortedSet<int> set = new System.Collections.Generic.SortedSet<int>();
-      DEVMODE d = new DEVMODE(); d.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
-      for (int i = 0; EnumDisplaySettings(null, i, ref d); i++) {
-        if (d.dmPelsWidth == cur.dmPelsWidth && d.dmPelsHeight == cur.dmPelsHeight && d.dmBitsPerPel == cur.dmBitsPerPel && d.dmDisplayFrequency > 1) set.Add(d.dmDisplayFrequency);
+      System.Collections.Generic.SortedSet<int> oriented = new System.Collections.Generic.SortedSet<int>();
+      System.Collections.Generic.SortedSet<int> any = new System.Collections.Generic.SortedSet<int>();
+      DEVMODE d;
+      for (int i = 0; EnumMode(i, 0, out d); i++) {
+        if (d.dmPelsWidth == cur.dmPelsWidth && d.dmPelsHeight == cur.dmPelsHeight && d.dmBitsPerPel == cur.dmBitsPerPel && d.dmDisplayFrequency > 1) {
+          any.Add(d.dmDisplayFrequency);
+          if (d.dmDisplayOrientation == cur.dmDisplayOrientation) oriented.Add(d.dmDisplayFrequency);
+        }
       }
+      System.Collections.Generic.SortedSet<int> set = oriented.Count > 0 ? oriented : any;
+      if (cur.dmDisplayFrequency > 1) set.Add(cur.dmDisplayFrequency);
       int[] a = new int[set.Count]; set.CopyTo(a); return a;
     }
+    static bool FindExactMode(int w, int h, int bpp, int orient, int prefFlags, int hz, out DEVMODE best) {
+      best = new DEVMODE();
+      bool found = false;
+      DEVMODE d;
+      for (int i = 0; EnumMode(i, 0, out d); i++) {
+        if (d.dmPelsWidth != w || d.dmPelsHeight != h || d.dmBitsPerPel != bpp) continue;
+        if (hz > 0 && d.dmDisplayFrequency != hz) continue;
+        if (!found || (d.dmDisplayOrientation == orient && best.dmDisplayOrientation != orient)
+            || (d.dmDisplayOrientation == orient && d.dmDisplayFlags == prefFlags && best.dmDisplayFlags != prefFlags)
+            || (hz == 0 && d.dmDisplayOrientation == orient && d.dmDisplayFrequency > best.dmDisplayFrequency)) {
+          best = d; found = true;
+        }
+      }
+      return found;
+    }
     public static int SetHz(int hz) {
-      DEVMODE d = Current();
-      d.dmDisplayFrequency = hz;
-      d.dmFields = 0x400000; // DM_DISPLAYFREQUENCY
-      return ChangeDisplaySettingsEx(null, ref d, IntPtr.Zero, 1 /* CDS_UPDATEREGISTRY */, IntPtr.Zero);
+      DEVMODE cur = Current();
+      DEVMODE target;
+      const int FULL_FIELDS = 0x40000 | 0x80000 | 0x100000 | 0x200000 | 0x400000; // BPP | W | H | FLAGS | FREQ
+      if (FindExactMode(cur.dmPelsWidth, cur.dmPelsHeight, cur.dmBitsPerPel, cur.dmDisplayOrientation, cur.dmDisplayFlags, hz, out target)) {
+        target.dmFields = FULL_FIELDS;
+        int r = ChangeDisplaySettingsEx(null, ref target, IntPtr.Zero, 1 /* CDS_UPDATEREGISTRY */, IntPtr.Zero);
+        if (r == 0) return 0;
+      }
+      cur.dmDisplayFrequency = hz;
+      cur.dmFields = 0x400000; // DM_DISPLAYFREQUENCY (secours)
+      return ChangeDisplaySettingsEx(null, ref cur, IntPtr.Zero, 1 /* CDS_UPDATEREGISTRY */, IntPtr.Zero);
     }
     // Résolutions de l'écran principal (« 1920x1080 »), de la plus grande à la plus petite
     public static string CurrentSize() { DEVMODE c = Current(); return c.dmPelsWidth + "x" + c.dmPelsHeight; }
     public static string[] Sizes() {
       DEVMODE cur = Current();
       System.Collections.Generic.List<long> keys = new System.Collections.Generic.List<long>();
-      DEVMODE d = new DEVMODE(); d.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
-      for (int i = 0; EnumDisplaySettings(null, i, ref d); i++) {
+      DEVMODE d;
+      for (int i = 0; EnumMode(i, 0, out d); i++) {
         if (d.dmBitsPerPel != cur.dmBitsPerPel || d.dmPelsWidth < 800) continue;
         long k = (long)d.dmPelsWidth * 100000 + d.dmPelsHeight;
         if (!keys.Contains(k)) keys.Add(k);
@@ -250,12 +283,20 @@ namespace KaneMode {
       return a;
     }
     public static int SetSize(int w, int h) {
-      DEVMODE d = Current();
-      int hz = d.dmDisplayFrequency;
-      d.dmPelsWidth = w; d.dmPelsHeight = h;
-      d.dmFields = 0x80000 | 0x100000; // DM_PELSWIDTH | DM_PELSHEIGHT
-      int r = ChangeDisplaySettingsEx(null, ref d, IntPtr.Zero, 1, IntPtr.Zero);
-      // Même fréquence si l'écran la propose dans cette résolution
+      DEVMODE cur = Current();
+      int hz = cur.dmDisplayFrequency;
+      DEVMODE target;
+      const int FULL_FIELDS = 0x40000 | 0x80000 | 0x100000 | 0x200000 | 0x400000;
+      // Préserve la fréquence actuelle (ex. 120 Hz) ou la plus haute disponible dans la nouvelle résolution en un seul appel
+      if (FindExactMode(w, h, cur.dmBitsPerPel, cur.dmDisplayOrientation, cur.dmDisplayFlags, hz, out target)
+          || FindExactMode(w, h, cur.dmBitsPerPel, cur.dmDisplayOrientation, cur.dmDisplayFlags, 0, out target)) {
+        target.dmFields = FULL_FIELDS;
+        int rExact = ChangeDisplaySettingsEx(null, ref target, IntPtr.Zero, 1, IntPtr.Zero);
+        if (rExact == 0) return 0;
+      }
+      cur.dmPelsWidth = w; cur.dmPelsHeight = h;
+      cur.dmFields = 0x80000 | 0x100000; // DM_PELSWIDTH | DM_PELSHEIGHT
+      int r = ChangeDisplaySettingsEx(null, ref cur, IntPtr.Zero, 1, IntPtr.Zero);
       if (r == 0 && Array.IndexOf(Rates(), hz) >= 0 && CurrentHz() != hz) SetHz(hz);
       return r;
     }

@@ -301,6 +301,17 @@ const BUILD = {
         overlayNote.textContent = OVERLAY_LEVELS[r.level];
       }, 'overlay'),
       overlayNote);
+    // Fréquence de l'écran : toujours accessible (Autonomie, Équilibré, Performant et Personnalisé)
+    if (sys.refresh && sys.refresh.available.length > 1) {
+      const rates = sys.refresh.available.filter(hz => hz >= 30).slice(-5);
+      kids.push(label(t('Fréquence de l’écran')), segment(rates.map(hz => [hz, hz + t(' Hz')]), sys.refresh.current, async v => {
+        const r = await send('refresh', +v);
+        if (r && r.refresh) {
+          sys.refresh.current = r.refresh;
+          toast(t('Écran réglé sur {hz} Hz', { hz: r.refresh }));
+        }
+      }, 'refresh'));
+    }
     // Réglages fins affichés uniquement en mode « Personnalisé » pour garder l'accès rapide limpide
     if (sys.mode !== 'custom') return section('perf', t('Performance'), ...kids);
 
@@ -317,8 +328,10 @@ const BUILD = {
       }, 'auto-tdp'));
       kids.push(autoRow);
       if (atdp.enabled) {
+        const maxHz = Math.max(60, ...((sys.refresh && sys.refresh.available) || [60]));
+        const targets = [30, 40, 45, 60, ...(maxHz >= 90 ? [90] : []), ...(maxHz >= 120 ? [120] : [])];
         kids.push(label(t('Cible Auto-TDP')),
-          segment([[30, '30 i/s'], [40, '40 i/s'], [45, '45 i/s'], [60, '60 i/s']], atdp.targetFps || 60, async v => {
+          segment(targets.map(v => [v, `${v} i/s`]), atdp.targetFps || 60, async v => {
             const r = await api.post('/api/auto-tdp', { enabled: true, targetFps: +v });
             sys.autoTdp = r;
             toast(t('Cible Auto-TDP : {n} i/s', { n: +v }));
@@ -378,10 +391,6 @@ const BUILD = {
       const tg = el('div', 'toggles');
       tg.append(toggle('i-cpu', t('Turbo du processeur'), sys.cpu.boostAc !== 0, on => sendPerf('boost', on), 'boost'));
       kids.push(tg);
-    }
-    if (sys.refresh && sys.refresh.available.length > 1) {
-      const rates = sys.refresh.available.filter(hz => hz >= 30).slice(-5);
-      kids.push(label(t('Fréquence de l’écran')), segment(rates.map(hz => [hz, hz + t(' Hz')]), sys.refresh.current, v => send('refresh', +v), 'refresh'));
     }
     if (!kids.length) kids.push(el('div', 'qam-note', t('Aucun réglage de performance disponible sur ce PC.')));
     return section('perf', t('Performance'), ...kids);

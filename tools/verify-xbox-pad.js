@@ -160,3 +160,26 @@ test('Démarrage MainWindow : BeginStart() appelé après l’initialisation de 
   assert.ok(idxBegin > idxXbox, 'BeginStart() doit suivre _xbox = new VirtualXbox (évite NullReferenceException dans PrepareHidHide)');
   assert.ok(idxBegin > idxPerf, 'BeginStart() doit suivre _perf = new PerfOverlay');
 });
+
+test('Game Bar & fréquence 120 Hz : aucune reprise de focus sur la Game Bar, sélecteur Hz toujours accessible', () => {
+  const nat = read('native', 'KaneMode.App', 'Native.cs');
+  assert.match(nat, /"KaneMode\.Widget"/, 'le widget KaneMode doit être reconnu comme superposition système');
+  assert.match(nat, /public static bool IsWindowBehind\(IntPtr me, IntPtr target\)/);
+  assert.match(nat, /SystemOverlayProcesses\.Contains\(ProcessName\(pid\)\)/);
+  const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
+  assert.match(mw, /if \(top == me\) return Native\.IsAppWindow\(f\) && Native\.IsWindowBehind\(me, f\) \? XInputPads\.Focus\.Orphan : XInputPads\.Focus\.Other;/);
+  assert.match(mw, /if \(f == Hwnd \|\| IsSystemOverlayActive\(f\)\) return;/);
+  assert.match(mw, /IsSystemOverlayActive\(fg\)\) return false;/);
+  const qam = read('ui', 'js', 'qam.js');
+  const idxRefresh = qam.indexOf("label(t('Fréquence de l’écran'))");
+  const idxCustomGuard = qam.indexOf("if (sys.mode !== 'custom') return section('perf'");
+  assert.ok(idxRefresh > 0 && idxCustomGuard > 0 && idxRefresh < idxCustomGuard, 'le sélecteur de fréquence de l’écran doit apparaître avant le garde-fou mode Personnalisé dans l’accès rapide');
+  const sc = read('host', 'syscontrol.ps1');
+  assert.match(sc, /FindExactMode\(/, 'SetHz et SetSize doivent appliquer un DEVMODE exact avec sa fréquence');
+  const scView = read('ui', 'js', 'pad-shortcuts-view.js');
+  assert.match(scView, /CONTROLLER_TABS/);
+  assert.match(scView, /ROG Ally \/ Ally X/);
+  assert.match(scView, /PlayStation/);
+  assert.match(scView, /Nintendo/);
+  assert.match(read('ui', 'js', 'pages', 'settings.js'), /\['shortcuts', 'i-info', t\('Raccourcis manettes'\)/);
+});

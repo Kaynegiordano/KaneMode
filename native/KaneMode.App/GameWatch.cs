@@ -31,8 +31,9 @@ public partial class MainWindow
     private static readonly HashSet<string> Shell = new(StringComparer.OrdinalIgnoreCase)
     {
         "explorer", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SearchApp", "TextInputHost",
-        "LockApp", "SystemSettings", "GameBar", "GameBarFTServer", "gamingservices", "ArmouryCrate",
-        "ArmouryCrateSE", "ArmourySocketServer", "KaneMode", "KanePlay", "msedgewebview2", "node",
+        "LockApp", "SystemSettings", "GameBar", "GameBarFTServer", "XboxGameBar", "XboxGameBarWidgets",
+        "GameBarElevatedFT_Alias", "GameBarPresenceWriter", "ApplicationFrameHost", "gamingservices",
+        "ArmouryCrate", "ArmouryCrateSE", "ArmourySocketServer", "KaneMode", "KaneMode.Widget", "KanePlay", "msedgewebview2", "node",
     };
 
     private sealed class GameState

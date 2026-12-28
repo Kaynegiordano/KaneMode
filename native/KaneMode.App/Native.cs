@@ -159,7 +159,10 @@ public static class Native
 
     private static readonly HashSet<string> SystemOverlayProcesses = new(StringComparer.OrdinalIgnoreCase)
     {
-        "GameBar", "GameBarFTServer", "XboxGameBar", "GameBarElevatedFT_Alias", "ShellHost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SearchApp", "CredentialUIBroker", "LockApp",
+        "GameBar", "GameBarFTServer", "XboxGameBar", "GameBarElevatedFT_Alias", "XboxGameBarWidgets", "GameBarPresenceWriter",
+        "KaneMode.Widget", "XboxPcApp", "XboxPcAppFT", "GamingServices",
+        "ShellHost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SearchApp",
+        "TextInputHost", "CredentialUIBroker", "LockApp", "ArmouryCrateSE", "ArmouryCrate.UserSessionHelper",
     };
 
     /// <summary>Vrai si `hwnd` est la fenêtre active du Multitâche / Vue des tâches de Windows.</summary>
@@ -176,9 +179,10 @@ public static class Native
     }
 
     /// <summary>
-    /// Vrai si `hwnd` (ou sa fenêtre racine, ex. CoreWindow hébergée dans XamlExplorerHostIslandWindow)
-    /// est une superposition système active : Multitâche / Gaming Task View, Alt+Tab, Game Bar, menu Démarrer.
-    /// `ForegroundStaging` n'est retenue que pendant `stagingGrace` (ouverture en cours de Win+Tab).
+    /// Vrai si `hwnd` (ou sa fenêtre racine, ex. CoreWindow hébergée dans XamlExplorerHostIslandWindow ou
+    /// ApplicationFrameWindow de la Game Bar / d'un widget UWP) est une superposition système active :
+    /// Multitâche / Gaming Task View, Alt+Tab, Game Bar, widget KaneMode, menu Démarrer.
+    /// `ForegroundStaging` n'est retenue que pendant `stagingGrace` (ouverture en cours de Win+Tab / Win+G).
     /// </summary>
     public static bool IsSystemOverlay(IntPtr hwnd, bool stagingGrace = false)
     {
@@ -192,13 +196,27 @@ public static class Native
         if (w <= 0 || h <= 0) return false;
         if (SystemOverlayClasses.Contains(cls) || SystemOverlayClasses.Contains(rootCls)) return true;
         string proc = ProcessName(WindowProcessId(root));
-        return SystemOverlayProcesses.Contains(proc);
+        if (SystemOverlayProcesses.Contains(proc)) return true;
+        if (hwnd != root)
+        {
+            string childProc = ProcessName(WindowProcessId(hwnd));
+            if (SystemOverlayProcesses.Contains(childProc)) return true;
+        }
+        // Fenêtre hôte UWP (ApplicationFrameHost) hébergeant la Game Bar ou l'un de ses widgets
+        if (rootCls == "ApplicationFrameWindow")
+        {
+            string title = WindowTitle(root);
+            if (title.Contains("Game Bar", StringComparison.OrdinalIgnoreCase)
+                || title.Contains("KaneMode", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
     /// Vrai si la fenêtre `target` (ou toute superposition système visible comme le Multitâche ou la Game Bar)
     /// se trouve visuellement DEVANT `me` dans l'ordre Z de Windows, y compris les fenêtres outils (`WS_EX_TOOLWINDOW`)
-    /// et les fenêtres possédées (`GW_OWNER != 0`). Empêche KaneMode de reprendre le focus pendant le multitâche.
+    /// et les fenêtres possédées (`GW_OWNER != 0`). Empêche KaneMode de reprendre le focus pendant le multitâche ou la Game Bar.
     /// </summary>
     public static bool HasVisibleWindowAbove(IntPtr me, IntPtr target)
     {
@@ -213,14 +231,40 @@ public static class Native
         {
             if (h == me) return false; // `me` atteint avant toute fenêtre cible ou superposition : rien devant nous
             if (!IsWindowVisible(h) || IsCloaked(h)) return true;
-            if (WindowProcessId(h) == selfPid) return true; // nos propres surimpressions (curseur, performances)
+            uint pid = WindowProcessId(h);
+            if (pid == selfPid) return true; // nos propres surimpressions (curseur, performances)
             var (w, ht) = WindowSize(h);
             if (w <= 1 || ht <= 1) return true;
             if (targetValid && h == targetRoot) { above = true; return false; }
-            if (w >= 200 && ht >= 120 && SystemOverlayClasses.Contains(WindowClass(h))) { above = true; return false; }
+            if (w >= 200 && ht >= 120 && (SystemOverlayClasses.Contains(WindowClass(h)) || SystemOverlayProcesses.Contains(ProcessName(pid))))
+            {
+                above = true;
+                return false;
+            }
             return true;
         }, IntPtr.Zero);
         return above;
+    }
+
+    /// <summary>
+    /// Vrai uniquement si la fenêtre `target` apparaît explicitement DERRIÈRE `me` dans l'ordre Z du bureau
+    /// (`EnumWindows`). Les superpositions système UWP/Game Bar vivant dans une bande Z supérieure ne sont pas
+    /// énumérées derrière `me` : renvoyer faux empêche KaneMode de leur voler le premier plan.
+    /// </summary>
+    public static bool IsWindowBehind(IntPtr me, IntPtr target)
+    {
+        if (me == IntPtr.Zero || target == IntPtr.Zero || target == me) return false;
+        IntPtr targetRoot = RootWindow(target);
+        if (targetRoot == IntPtr.Zero) targetRoot = target;
+        if (targetRoot == me) return false;
+        bool seenMe = false, behind = false;
+        EnumWindows((h, _) =>
+        {
+            if (h == me) { seenMe = true; return true; }
+            if (h == targetRoot) { behind = seenMe; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return behind;
     }
 
     /// <summary>Vrai si une superposition système (Multitâche / Vue des tâches) est visible DEVANT `me`.</summary>

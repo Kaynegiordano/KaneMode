@@ -520,9 +520,10 @@ public partial class MainWindow : Window
 
     private async void ReclaimAfterOverlayClosedAsync()
     {
-        await Task.Delay(120);
+        await Task.Delay(180);
         if (!_ready || _closing || _externalOpen.Active || Environment.TickCount64 < _systemOverlayUntil) return;
-        if (ComputePadFocus() != XInputPads.Focus.Orphan) return;
+        IntPtr fg = Native.GetForegroundWindow();
+        if (IsSystemOverlayActive(fg) || ComputePadFocus() != XInputPads.Focus.Orphan) return;
         ReclaimForeground();
         EnsureUiResumed();
     }
@@ -579,10 +580,11 @@ public partial class MainWindow : Window
             // fenêtre possédée, dialogue) située DEVANT KaneMode dans l'ordre Z garde le focus (Other).
             if (Native.HasVisibleWindowAbove(me, f)) return XInputPads.Focus.Other;
             if (Native.IsOrphanForeground(f)) return XInputPads.Focus.Orphan;
-            // Fenêtre ou barre système cachée DERRIÈRE KaneMode (HasVisibleWindowAbove a déjà vérifié qu'aucune
-            // fenêtre visible > 1×1 px ni superposition n'est devant nous) : KaneMode peut reprendre la main.
+            // Fenêtre d'application classique réellement cachée DERRIÈRE KaneMode : on peut reprendre la main.
+            // Les superpositions système (Game Bar, widgets UWP, fenêtres outils WS_EX_TOOLWINDOW ou bandes Z
+            // supérieures invisibles à EnumWindows) ne sont jamais derrière KaneMode : ne jamais leur voler le focus.
             IntPtr top = Native.VisibleWindows().FirstOrDefault(Native.IsAppWindow);
-            if (top == me) return XInputPads.Focus.Orphan;
+            if (top == me) return Native.IsAppWindow(f) && Native.IsWindowBehind(me, f) ? XInputPads.Focus.Orphan : XInputPads.Focus.Other;
         }
         // KaneMode en arrière-plan devant le bureau Windows (bureau, barre des tâches, Explorateur) : Start
         // maintenu y active le mode souris. Pas ailleurs (2.6.1) : un jeu en fenêtre lancé hors de
@@ -601,7 +603,7 @@ public partial class MainWindow : Window
         if (DateTime.UtcNow - _reclaimedAt < TimeSpan.FromSeconds(1)) return;
         _reclaimedAt = DateTime.UtcNow;
         IntPtr f = Native.GetForegroundWindow();
-        if (f == Hwnd) return;
+        if (f == Hwnd || IsSystemOverlayActive(f)) return;
         Log.Write($"Manette : premier plan repris (il était à « {Native.WindowTitle(f)} », {Native.ProcessName(Native.WindowProcessId(f))}, {Native.WindowClass(f)})");
         Native.ForceForeground(Hwnd);
         Web.Focus();
@@ -934,7 +936,7 @@ public partial class MainWindow : Window
         {
             case "gamebar":
                 StopInsisting();
-                _systemOverlayUntil = closingOverlay ? 0 : Environment.TickCount64 + 1200;
+                _systemOverlayUntil = closingOverlay ? 0 : Environment.TickCount64 + 2200;
                 _xbox.Wake();
                 if (!closingOverlay && _buttons.IsAllyDevice && _xbox.BuiltinOn)
                 {
@@ -1022,7 +1024,7 @@ public partial class MainWindow : Window
             {
                 if (!before.Add(w)) continue;
                 uint pid = Native.WindowProcessId(w);
-                if (pid == self) continue;
+                if (pid == self || Native.IsSystemOverlay(w)) continue;
                 string title = Native.WindowTitle(w);
                 string process = Native.ProcessName(pid);
                 bool asus = AsusPromptRegex.IsMatch(title + " " + process)
@@ -1382,9 +1384,9 @@ public partial class MainWindow : Window
         if (_closing || !_ready || IsActive || _osk.IsOpen || _game is { Cover: true }) return false;
         // Jamais pendant la fenêtre de démarrage sans jeu actif (protège l'intro #boot en Xbox FSE)
         if (_game == null && !_kanePlayOpen && Environment.TickCount64 - _readyAt < 15000) return false;
-        // Jamais si KaneMode ou son hôte WebView2 détient le premier plan Win32
+        // Jamais si KaneMode, son hôte WebView2 ou une superposition système (Game Bar / Multitâche) est devant
         IntPtr fg = Native.GetForegroundWindow();
-        if (fg == _hwnd || (fg != IntPtr.Zero && Native.RootWindow(fg) == _hwnd)) return false;
+        if (fg == _hwnd || (fg != IntPtr.Zero && Native.RootWindow(fg) == _hwnd) || IsSystemOverlayActive(fg)) return false;
         // Ne masquer / suspendre WebView2 que derrière un jeu, KanePlay, réduit ou réellement recouvert par une autre fenêtre
         return _game is { Seen: true, Cover: false } || _kanePlayOpen || WindowState == WindowState.Minimized || (_hwnd != IntPtr.Zero && !Native.IsTopVisibleWindow(_hwnd));
     }

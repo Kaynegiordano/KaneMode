@@ -3030,6 +3030,7 @@ const routes = {
       if (perf) keeperQuiet();
       const execute = () => (cmd === 'tdp' ? applyTdpUniversal(b.value) : sysctl.call(cmd, { value: b.value, kind: b.kind }));
       const r = perf ? await powerController.adjust({ powermode: 'powerMode', vendor: 'vendor', tdp: 'tdp', cpumax: 'cpuMax', boost: 'boost', epp: 'epp' }[cmd], b.value, execute) : await execute();
+      if (cmd === 'refresh' && r && Number.isFinite(r.refresh) && r.refresh >= 48) fluidityEnv.hz = r.refresh;
       json(res, 200, r);
     } catch (e) { json(res, 400, { error: e.message }); }
   },
@@ -3139,6 +3140,15 @@ const routes = {
       const gf = { ...(c.gameFluidity || {}) };
       if (!normFluidity) delete gf[b.id]; else gf[b.id] = normFluidity;
       c.gameFluidity = gf;
+      // Si l'écran VRR 120 Hz+ est temporairement à 60 Hz, cale automatiquement la fréquence du jeu sur le max VRR
+      if (normFluidity && !hasHz && !(c.gameRefresh && c.gameRefresh[b.id])) {
+        const [sysSt, dev] = await Promise.all([sysctl.state().catch(() => null), device.info().catch(() => null)]);
+        const scr = sysSt && sysSt.refresh;
+        const maxHz = scr && Array.isArray(scr.available) && scr.available.length ? Math.max(0, ...scr.available) : 0;
+        if (isVrrDisplay(dev && dev.handheld, scr) && maxHz >= 90 && (!scr.current || scr.current < maxHz)) {
+          c.gameRefresh = { ...(c.gameRefresh || {}), [b.id]: maxHz };
+        }
+      }
     }
     writeJson(FILES.config, c);
     if ((hasFps || hasFluidity) && fpsScope.game === b.id && !fpsScope.front) applyFpsScope().catch(() => {});
@@ -3184,12 +3194,15 @@ const routes = {
       const scr = sysSt && sysSt.refresh;
       const resInfo = sysSt && sysSt.resolution;
       const vrr = isVrrDisplay(dev && dev.handheld, scr);
+      const maxScreen = scr && Array.isArray(scr.available) && scr.available.length ? Math.max(0, ...scr.available) : (scr ? scr.current : null);
+      const effectiveHz = vrr && maxScreen >= 90 ? Math.max(scr && scr.current ? scr.current : 0, maxScreen) : (scr && scr.current ? scr.current : fluidityEnv.hz);
       const entry = id ? allEntries(false).byId.get(id) : null;
       const optiSt = entry ? upscalers.gameStatus(entry) : null;
       const vendor = (gfxSt && gfxSt.available && gfxSt.vendor) || fluidityEnv.vendor;
       const driverFgSupported = !!(gfxSt && gfxSt.available && ((vendor === 'amd' && gfxSt.afmf) || (vendor === 'nvidia' && gfxSt.smooth)));
       Object.assign(out, {
         screen: scr ? scr.current : null,
+        maxScreen,
         vrr,
         limits: framePacing.alignedLimits(scr && scr.available, scr && scr.current, { vrr }),
         currentRes: resInfo ? resInfo.current : null,
@@ -3200,7 +3213,7 @@ const routes = {
         afmf21: !!(gfxSt && gfxSt.available && gfxSt.afmf && gfxSt.afmf.v21),
         optiFg: !!(optiSt && optiSt.enabled && optiSt.fg),
         fluidityPlan: amdPerfLib.resolveFluidityPlan(out.fluidity || { target: 'auto' }, {
-          screenHz: scr && scr.current ? scr.current : fluidityEnv.hz,
+          screenHz: effectiveHz,
           vrr,
           vendor,
           isHandheld: !!(dev && dev.handheld),

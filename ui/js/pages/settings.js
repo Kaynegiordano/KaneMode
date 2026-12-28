@@ -15,6 +15,7 @@ import { AMBIENCES } from '../personalization.js';
 import { renderDolby } from '../dolby-settings.js';
 import { showWhatsNew } from '../whatsnew.js';
 import { renderAccounts } from '../accounts-settings.js';
+import { renderShortcutsView } from '../pad-shortcuts-view.js';
 
 // Thèmes prêts : plusieurs réglages d'Apparence d'un coup (chacun reste modifiable ensuite)
 const THEMES = [
@@ -38,6 +39,7 @@ export const SECTIONS = [
   ['home', 'i-home', t('Accueil'), ['homeperso']],
   ['media', 'i-volume', t('Son et image'), ['sounds', 'dolby', 'hdr', 'upscaling']],
   ['pad', 'i-gamepad', t('Manette'), ['pad', 'qam']],
+  ['shortcuts', 'i-info', t('Raccourcis manettes'), ['shortcuts']],
   ['energy', 'i-power', t('Énergie'), ['energy', 'handheldPerf', 'power']],
   ['access', 'i-info', t('Accessibilité'), ['access']],
   ['system', 'i-cpu', t('Système'), ['system', 'logs', 'device', 'storage', 'xbox']],
@@ -788,8 +790,26 @@ const BUILDERS = {
   },
 
   async hdr(s) {
+    const [p, sys] = await Promise.all([api.get('/api/hdr/auto'), api.get('/api/sys').catch(() => null)]);
+    if (sys && sys.refresh && sys.refresh.available && sys.refresh.available.length > 1) {
+      h2(s, 'i-view', t('Écran'));
+      const rates = sys.refresh.available.filter(hz => hz >= 30).slice(-5);
+      infoRow(s, t('Fréquence de l’écran'), t('Appliquée immédiatement à l’écran principal (120 Hz recommandé sur console VRR)'), segmented(
+        rates.map(hz => ({ value: hz, label: hz + t(' Hz') })),
+        sys.refresh.current,
+        async v => {
+          try {
+            const r = await api.post('/api/sys', { cmd: 'refresh', value: +v });
+            if (r && r.refresh) {
+              sys.refresh.current = r.refresh;
+              toast(t('Écran réglé sur {hz} Hz', { hz: r.refresh }));
+            }
+          } catch (e) { toast(e.message, { error: true }); }
+        },
+        'display-refresh',
+      ));
+    }
     h2(s, 'i-hdr', t('HDR automatique'));
-    const p = await api.get('/api/hdr/auto');
     s.append(el('div', 'notice', p.screen < 0
       ? t('Aucun écran HDR pour l’instant. Ces réglages servent dès qu’une TV ou un écran HDR est branché.')
       : t('Windows passe en HDR quand il le faut et revient en SDR ensuite. KaneMode ne coupe que le HDR qu’il a lui-même allumé.')));
@@ -1091,6 +1111,11 @@ const BUILDERS = {
       rerender('boot-sound-pick');
     }, 'boot-sound-del');
     toggle(s, 'splash', t('Logo pendant le chargement'), t('Quand l’animation de démarrage est désactivée'));
+  },
+
+  async shortcuts(s) {
+    const d = await device();
+    renderShortcutsView(s, { h2, infoRow, device: d });
   },
 
   async pad(s) {

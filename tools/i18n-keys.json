@@ -483,6 +483,9 @@
  "↗ Envoyé": [
   "ui/js/widget.js"
  ],
+ "+ stick": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "<b>Bureau à distance</b> : dans le streaming, le profil <b>Bureau</b> donne un texte net, la souris du bureau et 60 i/s. <b>Réglages → Système → Mise à l’échelle du PC hôte</b> passe l’écran du PC à 150 % (par exemple) pendant la session, puis le remet comme avant. Il faut le <b>complément PC hôte</b> sur le PC qui diffuse : il s’installe ci-dessous quand KaneMode est aussi sur ce PC.": [
   "ui/js/pages/settings.js"
  ],
@@ -680,10 +683,19 @@
  "Accès à la passerelle refusé": [
   "native/KaneMode.LibraryBridge/LibraryBridge.cs"
  ],
+ "Accès Accueil, Bibliothèque, Boutique, Paramètres…": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Accès rapide": [
   "ui/index.html",
   "ui/js/pages/search.js",
   "ui/js/pages/settings.js"
+ ],
+ "Accès rapide (performance, volume, 120 Hz…)": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Accès rapide et réglages sans couper le flux": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Accessibilité": [
   "ui/js/pages/settings.js"
@@ -772,8 +784,14 @@
  "Activer": [
   "ui/js/pages/game.js"
  ],
+ "Activer / couper le mode souris": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Activer les sons": [
   "ui/js/personalization-settings.js"
+ ],
+ "Activez « Bouton PS / Home » dans Paramètres → Manette": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Activez le mode souris puis déplacez le stick droit.": [
   "ui/js/pages/settings.js"
@@ -820,6 +838,9 @@
  ],
  "Aérée": [
   "ui/js/personalization-settings.js"
+ ],
+ "Affiche les touches et raccourcis adaptés à votre manette et à vos réglages actuels": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Affichée": [
   "ui/js/pages/settings.js"
@@ -1037,6 +1058,9 @@
  "Appliqué tout seul au lancement du jeu.": [
   "ui/js/pages/emulation.js"
  ],
+ "Appliquée immédiatement à l’écran principal (120 Hz recommandé sur console VRR)": [
+  "ui/js/pages/settings.js"
+ ],
  "Appliquer": [
   "ui/js/pages/artpicker.js",
   "ui/js/personalization-settings.js"
@@ -1050,8 +1074,17 @@
  "Applis web populaires <small>un clic pour les ajouter</small>": [
   "ui/js/pages/add.js"
  ],
+ "appui court": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Appui court sur PS / Home": [
   "ui/js/pages/settings.js"
+ ],
+ "appui long": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Appui long sur le bouton Armoury Crate": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Appui long sur PS / Home": [
   "ui/js/pages/settings.js"
@@ -1090,6 +1123,9 @@
  "Arguments de lancement (facultatif)": [
   "ui/js/pages/add.js"
  ],
+ "Armoury Crate": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Armoury Crate, appui long": [
   "ui/js/pages/settings.js"
  ],
@@ -1100,6 +1136,9 @@
  ],
  "Arrêter {name} ?": [
   "ui/js/pages/game.js"
+ ],
+ "Arrêter la session de streaming KanePlay": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Arrêter le jeu": [
   "ui/js/pages/game.js"
@@ -1478,6 +1517,9 @@
  "Bibliothèque importée": [
   "ui/js/accounts-settings.js"
  ],
+ "Bibliothèque, Accès rapide, Widget Game Bar": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Bientôt": [
   "ui/js/pages/store.js"
  ],
@@ -1571,22 +1613,51 @@
   "ui/js/pages/store.js"
  ],
  "Bouton Armoury Crate": [
+  "ui/js/pad-shortcuts-view.js",
   "ui/js/pages/settings.js"
  ],
+ "Bouton avancer souris": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Bouton Capture": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Bouton Command Center": [
+  "ui/js/pad-shortcuts-view.js",
   "ui/js/pages/settings.js"
  ],
  "Bouton d’alimentation, écran, veille du système": [
   "ui/js/pages/settings.js"
  ],
+ "Bouton haut droit · appui court": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Bouton haut gauche · modifiable dans Paramètres → Système": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Bouton Home": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Bouton LB maintenu": [
   "ui/js/pages/game.js"
+ ],
+ "Bouton Mute (DualSense)": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Bouton Mute (DualSense) / Capture (Switch)": [
   "ui/js/pages/settings.js"
  ],
+ "Bouton principal de confirmation": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Bouton PS": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Bouton PS / Home (PlayStation, Nintendo)": [
   "ui/js/pages/settings.js"
+ ],
+ "Bouton retour souris": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Boutons de la console": [
   "ui/js/pages/settings.js"
@@ -1675,6 +1746,9 @@
  ],
  "Changer": [
   "ui/js/pages/emulation.js"
+ ],
+ "Changer d’onglet ou de catégorie": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Changer le format spatial": [
   "ui/js/dolby-settings.js"
@@ -1777,6 +1851,9 @@
  ],
  "Choisir une jaquette": [
   "ui/js/personalization-settings.js"
+ ],
+ "Choisir une manette": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Choisir une musique pour {name}": [
   "ui/js/pages/game.js"
@@ -1920,6 +1997,18 @@
  "Clé SteamGridDB enregistrée": [
   "ui/js/pages/settings.js"
  ],
+ "Clic droit": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Clic du milieu": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Clic gauche": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Clic pavé tactile": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Cloud Gaming & Consoles <small>PS5 (Chiaki / PXPlay), Better xCloud, GeForce NOW…</small>": [
   "ui/js/pages/add.js"
  ],
@@ -1962,8 +2051,14 @@
  "Collections…": [
   "ui/js/pages/game.js"
  ],
+ "Combinaison universelle · hors streaming KanePlay": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Combinaisons universelles (Select + LB / RB / Y)": [
   "ui/js/pages/settings.js"
+ ],
+ "Combinaisons universelles désactivées": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Commande de son spatial indisponible": [
   "host/lib/dolby.js"
@@ -2181,6 +2276,9 @@
  "Correctif critique de démarrage parallèle sur ROG Ally X, suspension automatique de WebView2 et des tâches d’arrière-plan pendant les jeux, enveloppes TDP AMD réalistes (sPPT/fPPT), CPU Boost adaptatif, Auto-TDP affiné, respect du VRR 120 Hz, démarrage/réveil accélérés et navigation 120 Hz sans saccade.": [
   "ui/js/whatsnew.js"
  ],
+ "Correction Game Bar, accès direct au 120 Hz & Raccourcis manettes": [
+  "ui/js/whatsnew.js"
+ ],
  "Couleur d’accent": [
   "ui/js/pages/settings.js"
  ],
@@ -2217,6 +2315,9 @@
  "D’origine (plus léger)": [
   "ui/js/pages/emulation.js"
  ],
+ "Dans KaneMode : stick droit · ailleurs : stick gauche ou droit": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Dans la bibliothèque": [
   "ui/js/pages/settings.js"
  ],
@@ -2246,6 +2347,9 @@
  ],
  "Déconnecter": [
   "ui/js/statusbar.js"
+ ],
+ "Défilement fluide (molette)": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Dégradé ambré, coins carrés, sons graves et animations rapides": [
   "ui/js/personalization-settings.js"
@@ -2322,6 +2426,9 @@
  "Déplacer « {name} »": [
   "ui/js/pages/game.js"
  ],
+ "Déplacer le curseur": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Déplacer vers un autre disque…": [
   "ui/js/pages/game.js",
   "ui/js/pages/settings.js"
@@ -2377,6 +2484,7 @@
  ],
  "Désactivé": [
   "ui/js/dolby-settings.js",
+  "ui/js/pad-shortcuts-view.js",
   "ui/js/pages/game.js",
   "ui/js/pages/settings.js",
   "ui/js/widget.js"
@@ -2558,6 +2666,7 @@
   "ui/js/personalization-settings.js"
  ],
  "Écran": [
+  "ui/js/pages/settings.js",
   "ui/js/widget.js"
  ],
  "écran {hz} Hz": [
@@ -2577,6 +2686,10 @@
  ],
  "Écran LCD (portables)": [
   "ui/js/pages/emulation.js"
+ ],
+ "Écran réglé sur {hz} Hz": [
+  "ui/js/pages/settings.js",
+  "ui/js/qam.js"
  ],
  "Éditeur": [
   "ui/js/pages/emulation.js",
@@ -2683,6 +2796,9 @@
  ],
  "En cours : {w} W régulés pour viser {n} i/s et économiser la batterie": [
   "ui/js/qam.js"
+ ],
+ "En jeu : Émulation & Streaming KanePlay": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "En visant (LT maintenu)": [
   "ui/js/pages/game.js"
@@ -2845,8 +2961,14 @@
   "ui/js/pages/home.js",
   "ui/js/pages/library.js"
  ],
+ "Ferme aussi la Game Bar dans le widget KaneMode": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Ferme la Game Bar (dans la Game Bar seulement)": [
   "ui/js/widget.js"
+ ],
+ "Ferme proprement le flux et revient à KaneMode": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Fermée · la bibliothèque enregistrée reste disponible": [
   "ui/js/accounts-settings.js"
@@ -2884,6 +3006,9 @@
  ],
  "Fiche de compte invalide": [
   "host/lib/accounts.js"
+ ],
+ "Fiche de jeu, Bibliothèque ou Boutique": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Fiche KaneMode": [
   "ui/js/pages/emulation.js"
@@ -2969,6 +3094,9 @@
  "Fonction NVIDIA inconnue : {a}": [
   "native/KaneMode.Gpu/Nvidia.cpp"
  ],
+ "Fonctionne au-dessus de n’importe quelle fenêtre ou jeu": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Fond": [
   "ui/js/pages/artpicker.js",
   "ui/js/pages/emulation.js"
@@ -3051,6 +3179,9 @@
  ],
  "Genre": [
   "ui/js/pages/emulation.js"
+ ],
+ "Géré nativement par Windows": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Gérer": [
   "ui/js/pages/emulation.js"
@@ -3167,6 +3298,9 @@
  ],
  "Horloge iGPU remise en automatique": [
   "ui/js/pages/settings.js"
+ ],
+ "Hors de KaneMode": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Hors de l’app, l’hôte s’arrête et cette page se ferme.": [
   "ui/js/pages/game.js"
@@ -3505,6 +3639,9 @@
  "Inutile au quotidien · utile seulement si l’accès public venait à changer": [
   "ui/js/pages/settings.js"
  ],
+ "Inversé (Paramètres → Manette)": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Inverser l’axe horizontal (X)": [
   "ui/js/pages/game.js"
  ],
@@ -3742,6 +3879,9 @@
  "La fin des journaux de KaneMode et du streaming, à coller dans un message": [
   "ui/js/pages/settings.js"
  ],
+ "La Game Bar et ses widgets (dont le widget KaneMode) ne sont plus refermés involontairement par une reprise de focus de KaneMode, la fréquence de l’écran (60 / 120 Hz+) est toujours accessible dans l’accès rapide et dans Paramètres → Son et image, les changements de fréquence et de résolution conservent le 120 Hz sans retomber à 60 Hz, les cibles Auto-TDP / Fluidité ×2 montent jusqu’à 120 i/s, et un nouvel onglet Paramètres → Raccourcis manettes (aussi accessible depuis l’accès rapide) affiche tous les raccourcis adaptés à votre manette (ROG Ally / Ally X, Xbox, PlayStation, Nintendo).": [
+  "ui/js/whatsnew.js"
+ ],
  "La manette intégrée ROG Ally / Ally X reste pleinement active pendant le Multitâche (HidHide libéré et Mode Manette Xbox maintenu automatiquement), une manette externe prend automatiquement le dessus dès qu’elle se connecte (la manette intégrée reprend à sa déconnexion), le menu KaneMode est épuré et les boutiques s’affichent en bas de l’Accueil.": [
   "ui/js/whatsnew.js"
  ],
@@ -3792,6 +3932,9 @@
  ],
  "Latence": [
   "ui/js/widget.js"
+ ],
+ "LB / RB changent ensuite de section": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Le {date}": [
   "ui/js/core.js"
@@ -4029,6 +4172,9 @@
  "Logo rebondissant": [
   "ui/js/pages/settings.js"
  ],
+ "Longue vibration à 8 s · oublie la reprise auto": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Luminosité": [
   "ui/js/pages/settings.js",
   "ui/js/qam.js",
@@ -4076,8 +4222,20 @@
  "Maintenez Start/Options 1 s. Dans KaneMode : stick gauche et boutons pour naviguer, stick droit pour le curseur. Dans les autres fenêtres : sticks pour le curseur, A/Croix pour cliquer, Y/Triangle pour le clic droit, B/Rond pour revenir en arrière, X/Carré maintenu avec le stick pour défiler, LB/L1 pour le clic du milieu, RB/R1 pour avancer, croix pour défiler par crans.": [
   "ui/js/pages/settings.js"
  ],
+ "maintenu 0,5 s": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Maintenu 0,5 s (vibration courte)": [
   "ui/js/pages/settings.js"
+ ],
+ "maintenu 1 s": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "maintenu 5 s": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "maintenu 8 s": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Maintenu une seconde": [
   "ui/js/pages/settings.js"
@@ -4170,6 +4328,9 @@
   "ui/js/qam.js",
   "ui/js/statusbar.js"
  ],
+ "Manettes Xbox Series, Xbox One, Elite et manettes PC compatibles XInput (filaire, dongle ou Bluetooth).": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Manuel": [
   "ui/js/qam.js"
  ],
@@ -4209,8 +4370,20 @@
   "ui/js/pages/home.js",
   "ui/js/pages/settings.js"
  ],
+ "Menu (Start)": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Menu contextuel Windows": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Menu KaneMode pendant le streaming KanePlay": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Menu principal et accès rapide": [
   "ui/js/pages/settings.js"
+ ],
+ "Menu principal KaneMode": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Mesuré sur cette console : {list}.": [
   "ui/js/pages/game.js"
@@ -4404,6 +4577,9 @@
  "Mode souris · stick : curseur · A : clic · Y : clic droit · B : retour · X + stick : défilement · Start maintenu : quitter": [
   "ui/js/main.js"
  ],
+ "Mode souris (lanceurs, fenêtres et bureau)": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Mode souris désactivé": [
   "ui/js/main.js",
   "ui/js/widget.js"
@@ -4481,6 +4657,12 @@
  "Multitâche": [
   "ui/js/pages/settings.js"
  ],
+ "Multitâche (Vue des tâches)": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Multitâche / Vue des tâches (mode Xbox)": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Multitâche manette intégrée, priorité manette externe & Accueil": [
   "ui/js/whatsnew.js"
  ],
@@ -4516,6 +4698,9 @@
  ],
  "Nature": [
   "ui/js/pages/settings.js"
+ ],
+ "Navigation dans KaneMode": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Ne modifie pas le volume de Windows ni celui des jeux": [
   "ui/js/personalization-settings.js"
@@ -4553,6 +4738,9 @@
  ],
  "Nettoyage immédiat de la mémoire en veille (Standby List & Working Set)": [
   "ui/js/pages/settings.js"
+ ],
+ "Nintendo Switch Pro Controller et Joy-Con (gauche + droite) en USB ou Bluetooth · réglages dans Paramètres → Manette.": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Niveau, source, limite de charge": [
   "ui/js/qam.js"
@@ -4687,6 +4875,9 @@
  "Optimisations jeux fenêtrés (Flip Model)": [
   "ui/js/pages/settings.js"
  ],
+ "Option activée dans Paramètres → Manette": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Optionnel · obtenez une clé gratuite sur isthereanydeal.com/apps/my": [
   "ui/js/accounts-settings.js"
  ],
@@ -4698,6 +4889,9 @@
  ],
  "Options des sticks": [
   "ui/js/pages/game.js"
+ ],
+ "Options supplémentaires / Filtres": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "OptiScaler · {name}": [
   "ui/js/pages/game.js"
@@ -4737,6 +4931,12 @@
  ],
  "Orage": [
   "ui/js/statusbar.js"
+ ],
+ "Ou croix directionnelle par crans": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Ou extinction de la manette après 6 s": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Ou Select + Y à la manette": [
   "ui/js/widget.js"
@@ -4818,6 +5018,9 @@
  "Ouverture indisponible": [
   "host/lib/dolby.js"
  ],
+ "Ouverture nouvel onglet": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Ouverture…": [
   "ui/js/dolby-settings.js",
   "ui/js/pages/settings.js"
@@ -4845,6 +5048,15 @@
  ],
  "Ouvrir {name}": [
   "ui/js/pages/game.js"
+ ],
+ "Ouvrir / fermer la Game Bar": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Ouvrir / fermer le clavier virtuel système": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Ouvrir l’accès rapide": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Ouvrir la bibliothèque, puis Visuels sur la fiche du jeu": [
   "ui/js/personalization-settings.js"
@@ -4874,6 +5086,9 @@
  "Ouvrir le dossier des mods": [
   "ui/js/pages/emulation.js"
  ],
+ "Ouvrir le menu principal": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Ouvrir le streaming": [
   "ui/js/pages/settings.js"
  ],
@@ -4897,6 +5112,12 @@
  ],
  "Page inconnue": [
   "host/server.js"
+ ],
+ "Page précédente / Retour": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Page suivante": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Panneaux opaques": [
   "ui/js/pages/settings.js"
@@ -5098,6 +5319,9 @@
  "Petite": [
   "ui/js/pages/settings.js"
  ],
+ "Petite vibration à 5 s, puis relâchez": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Pilote {a}{when}": [
   "ui/js/pages/settings.js"
  ],
@@ -5142,6 +5366,9 @@
  ],
  "Playnite est introuvable": [
   "host/lib/accounts.js"
+ ],
+ "PlayStation DualSense (PS5), DualSense Edge et DualShock 4 (PS4) en USB ou Bluetooth · réglages dans Paramètres → Manette.": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Plébiscité · Metacritic {score}": [
   "ui/js/pages/store.js"
@@ -5230,6 +5457,9 @@
  "Préférer les visuels officiels Steam": [
   "ui/js/pages/settings.js"
  ],
+ "Prendre une capture d’écran (Game Bar)": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Préréglage": [
   "ui/js/pages/emulation.js"
  ],
@@ -5312,6 +5542,9 @@
  ],
  "Profil console": [
   "ui/js/widget.js"
+ ],
+ "Profil console ROG Ally / Ally X : inclut les boutons dédiés Command Center et Armoury Crate configurés dans Paramètres → Système.": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Profil CPU/GPU invalide": [
   "host/server.js"
@@ -5456,9 +5689,19 @@
  "Quitter KaneMode ?": [
   "ui/js/pages/game.js"
  ],
+ "Quitter l’émulateur en gardant la partie": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
+ "Quitter l’émulateur et repartir du début": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Raccourcis": [
   "ui/js/pages/game.js",
   "ui/js/qam.js"
+ ],
+ "Raccourcis manettes": [
+  "ui/js/main.js",
+  "ui/js/pages/settings.js"
  ],
  "Radeon Anti-Lag non pris en charge": [
   "native/KaneMode.Amd/Amd.cpp"
@@ -5489,6 +5732,9 @@
  ],
  "Rapides": [
   "ui/js/personalization-settings.js"
+ ],
+ "Réactivables dans Paramètres → Manette": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Réaffecter {btn} vers…": [
   "ui/js/pages/game.js"
@@ -5531,6 +5777,9 @@
  ],
  "Recherche en cours sur Windows Update…": [
   "ui/js/pages/settings.js"
+ ],
+ "Recherche rapide / Favori": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Recherche…": [
   "ui/js/pages/artpicker.js"
@@ -5731,6 +5980,7 @@
   "ui/js/pages/settings.js"
  ],
  "Relâché avant 0,5 s": [
+  "ui/js/pad-shortcuts-view.js",
   "ui/js/pages/settings.js"
  ],
  "Relire les sorties audio et l’installation de Dolby Access": [
@@ -5931,6 +6181,9 @@
   "ui/js/pages/settings.js",
   "ui/js/pages/store.js"
  ],
+ "Retour / Fermer le panneau": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Retour au bureau Windows": [
   "ui/index.html"
  ],
@@ -5958,6 +6211,9 @@
  ],
  "Revendeurs officiels": [
   "ui/js/pages/store.js"
+ ],
+ "Revenir à l’accueil KaneMode": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Revenir aux réglages de la console": [
   "ui/js/pages/emulation.js"
@@ -6111,6 +6367,9 @@
  ],
  "Sélectionnez un jeu ci-dessous pour le déplacer vers un autre disque (natif pour Steam, jonction NTFS transparente pour les autres boutiques) ou ouvrir sa fiche.": [
   "ui/js/pages/settings.js"
+ ],
+ "Selon la page affichée": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Sensibilité : {s}×": [
   "ui/js/pages/game.js"
@@ -6272,6 +6531,9 @@
  "Stick : curseur · A : clic": [
   "ui/js/widget.js"
  ],
+ "Stick gauche / droit": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Sticks : {a}": [
   "ui/js/pages/game.js"
  ],
@@ -6424,6 +6686,9 @@
  "système mises à jour version pilotes bios asus stockage disque espace mode xbox": [
   "ui/js/pages/search.js"
  ],
+ "Système, Game Bar & Multitâche": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Taille": [
   "ui/js/pages/emulation.js",
   "ui/js/pages/game.js",
@@ -6517,6 +6782,9 @@
  ],
  "Titres intégrés": [
   "ui/js/personalization-settings.js"
+ ],
+ "Touche Xbox": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Toujours": [
   "ui/js/pages/settings.js"
@@ -6678,6 +6946,9 @@
  "Un jeu": [
   "ui/js/personalization-settings.js"
  ],
+ "Un seul clic · jamais utilisé par les jeux PC": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Un seul clic sans attendre d’appui long · jamais utilisé par les jeux PC": [
   "ui/js/pages/settings.js"
  ],
@@ -6720,11 +6991,17 @@
  "Utiliser ma position": [
   "ui/js/statusbar.js"
  ],
+ "Valable partout, même dans un jeu ou un lanceur": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Valeur invalide": [
   "host/lib/gpuctl.js"
  ],
  "Valider": [
   "ui/js/widgets.js"
+ ],
+ "Valider / Lancer / Ouvrir": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "Veille": [
   "ui/index.html",
@@ -6813,6 +7090,9 @@
  "version du {day}": [
   "ui/js/pages/settings.js"
  ],
+ "Vibration courte à la détection": [
+  "ui/js/pad-shortcuts-view.js"
+ ],
  "Vide la mémoire en veille avant l’ouverture d’un jeu : évite le swap SSD et les saccades sur consoles 16 Go": [
   "ui/js/pages/settings.js"
  ],
@@ -6840,6 +7120,9 @@
  ],
  "Vider le cache de shaders AMD ({mb} Mo · {n} fichiers)": [
   "ui/js/pages/settings.js"
+ ],
+ "View (Select)": [
+  "ui/js/pad-shortcuts-view.js"
  ],
  "ViGEmBus et HidHide, gratuits, depuis leur page officielle · une autorisation de Windows à accepter, une seule fois": [
   "ui/js/pages/settings.js"
