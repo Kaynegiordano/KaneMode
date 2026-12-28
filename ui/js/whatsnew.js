@@ -4,8 +4,9 @@ import { t } from './i18n.js';
 import { esc } from './core.js';
 import { dialog } from './widgets.js';
 
-export async function showWhatsNew(version = '5.1.11') {
+export async function showWhatsNew(version = '5.1.12') {
   const items = [
+    [t('Fluidité ×2 par jeu (AFMF 2.1 calibré ROG Ally X) & Streaming VRR 120 Hz'), t('Nouveau mode « Fluidité ×2 » par jeu inspiré de MAKO : active AMD AFMF 2.1 (profil iGPU Performance + anti-bavure + mises à niveau FidelityFX) ou NVIDIA Smooth Motion uniquement lorsque le jeu est au premier plan, cale les vraies images sur la fenêtre FreeSync VRR (45×2 → 90 i/s ou 58×2 → 116 i/s), évite tout doublon avec OptiScaler FG et coupe tout dès le retour aux menus (compatible jeux à anti-triche). Moteur KanePlay optimisé pour le VRR 120 Hz sans scan Wi-Fi ni EcoQoS.')],
     [t('4 modes de performance simplifiés, Magpie automatique & 30 W ROG Ally X'), t('Interface de performance refondue autour de 4 modes clairs (Autonomie, Équilibré, Performant, Personnalisé) dans l’accès rapide et sur chaque fiche de jeu, déblocage automatique du 30 W dès que le chargeur est suffisant sur ROG Ally / Ally X (y compris chargeurs USB-C PD 65 W+), et pilotage 100 % intégré de Magpie par jeu (démarrage silencieux, zéro fenêtre externe).')],
     [t('Performances ROG Ally X, zéro surcharge en jeu & démarrage sécurisé'), t('Correctif critique de démarrage parallèle sur ROG Ally X, suspension automatique de WebView2 et des tâches d’arrière-plan pendant les jeux, enveloppes TDP AMD réalistes (sPPT/fPPT), CPU Boost adaptatif, Auto-TDP affiné, respect du VRR 120 Hz, démarrage/réveil accélérés et navigation 120 Hz sans saccade.')],
     [t('Boutique « Pour vous » multi-boutiques & comparateur étendu'), t('Promotions et comparateur élargis à Epic Games Store (promos payantes + gratuits), Ubisoft Store, Fanatical, Gamesplanet, GreenManGaming, GamersGate, GameBillet, WinGameStore et IndieGala avec conversion automatique en €, raccourcis 1 clic vers Instant Gaming, GG.deals, EA et Xbox, et support facultatif d’une clé gratuite IsThereAnyDeal (prix exacts en €, EA App, Humble Store, Xbox et plus bas historique).')],

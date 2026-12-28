@@ -16,7 +16,7 @@ const TOOLS = {
   nvidia: { pci: '10DE', label: 'NVIDIA', exe: 'kanemode-nvidia.exe', dev: ['native', 'KaneMode.Gpu', 'obj', 'gpu'],
     features: ['fps', 'antilag', 'vsync', 'smooth', 'nis'] },
   amd: { pci: '1002', label: 'AMD', exe: 'kanemode-amd.exe', dev: ['native', 'KaneMode.Amd', 'obj', 'amd'],
-    features: ['fps', 'rsr', 'rsrsharp', 'afmf', 'antilag', 'ris', 'rissharp'] },
+    features: ['fps', 'rsr', 'rsrsharp', 'afmf', 'afmfperf', 'afmfsearch', 'afmffast', 'antilag', 'ris', 'rissharp', 'ffxfsr', 'ffxfg'] },
   intel: { pci: '8086', label: 'Intel', exe: 'kanemode-intel.exe', dev: ['native', 'KaneMode.Gpu', 'obj', 'gpu'],
     features: ['fps', 'antilag', 'ris', 'rissharp'] },
 };

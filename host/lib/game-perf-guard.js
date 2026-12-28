@@ -142,11 +142,13 @@ function restoreIniOverrides(iniPath) {
   return restored;
 }
 
-function buildDesiredOverrides({ mode = null, fps = null, refresh = null, opti = null, hdr = null } = {}) {
+function buildDesiredOverrides({ mode = null, fps = null, refresh = null, opti = null, fluidity = null, hdr = null } = {}) {
   const optiOn = !!(opti && opti.enabled);
   const optiFg = !!(optiOn && opti.fg);
+  const fluidOn = !!(fluidity && (fluidity === true || fluidity.active || fluidity.target !== undefined));
+  const anyFg = optiFg || fluidOn;
   const hasFpsCap = Number.isFinite(fps) && fps > 0;
-  const active = Boolean(mode || hasFpsCap || optiOn);
+  const active = Boolean(mode || hasFpsCap || optiOn || fluidOn);
   if (!active) return { active: false, desired: {}, existingOnly: new Set() };
 
   const desired = {};
@@ -155,9 +157,9 @@ function buildDesiredOverrides({ mode = null, fps = null, refresh = null, opti =
   // Préserve la résolution dynamique (DRS) quand seul un mode d'énergie de base est actif :
   // elle aide à lisser les 1 % lows ; on ne la coupe qu'avec OptiScaler ou un plafond d'images strict.
   if (optiOn || hasFpsCap) desired.bUseDynamicResolution = 'False';
-  if (hasFpsCap || optiFg) desired.FrameRateLimit = '0.000000';
-  if (optiFg || (hasFpsCap && refresh)) desired.bUseVSync = 'False';
-  if (optiFg) {
+  if (hasFpsCap || anyFg) desired.FrameRateLimit = '0.000000';
+  if (anyFg || (hasFpsCap && refresh)) desired.bUseVSync = 'False';
+  if (anyFg) {
     for (const k of INGAME_FG_KEYS) { desired[k] = 'False'; existingOnly.add(k); }
     desired.FrameGenerationMode = '0';
     existingOnly.add('FrameGenerationMode');
@@ -187,7 +189,8 @@ function create({ gfx, localAppData } = {}) {
   async function beforeLaunch(game, opts = {}) {
     const cfgRes = syncGameConfigs(game, opts, localAppData);
     const optiOn = !!(opts.opti && opts.opti.enabled);
-    const active = Boolean(opts.mode || (Number.isFinite(opts.fps) && opts.fps > 0) || optiOn);
+    const fluidOn = !!(opts.fluidity && (opts.fluidity === true || opts.fluidity.active || opts.fluidity.target !== undefined));
+    const active = Boolean(opts.mode || (Number.isFinite(opts.fps) && opts.fps > 0) || optiOn || fluidOn);
     const driverCleaned = [];
 
     if (active && gfx) {
@@ -197,7 +200,7 @@ function create({ gfx, localAppData } = {}) {
           const toRestore = [];
           // 1. Suspend temporairement la génération d'images globale du pilote (AFMF / Smooth Motion) pendant la partie
           for (const fgKey of ['afmf', 'smooth']) {
-            if (st[fgKey] && st[fgKey].supported && st[fgKey].on) {
+            if (st[fgKey] && st[fgKey].supported !== false && st[fgKey].on) {
               await gfx.set(fgKey, 0).catch(() => {});
               toRestore.push({ feature: fgKey, value: 1 });
               driverCleaned.push(fgKey);
@@ -206,7 +209,7 @@ function create({ gfx, localAppData } = {}) {
           // 2. Si OptiScaler est actif sur ce jeu, suspend RSR / NIS du pilote pour éviter la double mise à l'échelle
           if (optiOn) {
             for (const upKey of ['rsr', 'nis']) {
-              if (st[upKey] && st[upKey].supported && st[upKey].on) {
+              if (st[upKey] && st[upKey].supported !== false && st[upKey].on) {
                 await gfx.set(upKey, 0).catch(() => {});
                 toRestore.push({ feature: upKey, value: 1 });
                 driverCleaned.push(upKey);

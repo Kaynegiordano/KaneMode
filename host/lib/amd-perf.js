@@ -172,6 +172,123 @@ function normalizeGameRes(raw) {
   return null;
 }
 
+const FLUIDITY_FAST_MODES = ['repeat', 'blend'];
+const FLUIDITY_SEARCH_MODES = ['auto', 'standard', 'high'];
+
+/**
+ * Normalise le réglage par jeu « Fluidité ×2 » (équivalent Windows/ADLX de MAKO Frame Generation) :
+ *  - target : 'auto' (cible VRR optimale, ex. 58×2 → 116 i/s sur 120 Hz), 90 (45×2 → 90 i/s), ou 0 (sans plafond) ;
+ *  - fastMotion : 'repeat' (anti-bavure net par défaut) ou 'blend' (fondu fluide) ;
+ *  - searchMode : 'auto' | 'standard' | 'high'.
+ */
+function normalizeGameFluidity(raw) {
+  if (raw == null || raw === false || raw === 'off' || raw === 'none') return null;
+  if (raw === true || raw === 'auto' || raw === 120 || raw === '120') {
+    return { target: 'auto', fastMotion: 'repeat', searchMode: 'auto' };
+  }
+  if (raw === 90 || raw === '90') {
+    return { target: 90, fastMotion: 'repeat', searchMode: 'auto' };
+  }
+  if (raw === 0 || raw === '0' || raw === 'uncapped') {
+    return { target: 0, fastMotion: 'repeat', searchMode: 'auto' };
+  }
+  if (typeof raw !== 'object') return null;
+  if (raw.enabled === false) return null;
+  let target = null;
+  if (raw.target === 'auto' || raw.target === 120 || raw.target === '120' || (raw.target == null && (raw.enabled === true || raw.fastMotion || raw.searchMode))) {
+    target = 'auto';
+  } else if (raw.target === 90 || raw.target === '90') {
+    target = 90;
+  } else if (raw.target === 0 || raw.target === '0' || raw.target === 'uncapped') {
+    target = 0;
+  } else {
+    return null;
+  }
+  const fastMotion = FLUIDITY_FAST_MODES.includes(raw.fastMotion) ? raw.fastMotion : 'repeat';
+  const searchMode = FLUIDITY_SEARCH_MODES.includes(raw.searchMode) ? raw.searchMode : 'auto';
+  return { target, fastMotion, searchMode };
+}
+
+/**
+ * Calcule le plan d'exécution sans conflit de « Fluidité ×2 » pour un jeu :
+ *  - Si OptiScaler + OptiFG est déjà actif sur le jeu, préserve OptiFG (vecteurs 3D + HUD Fix) et
+ *    garde AFMF / Smooth Motion coupé (zéro double génération), tout en alignant la limite VRR ;
+ *  - Sinon, active AFMF 2.1 (profil iGPU Performance sur console portable) ou NVIDIA Smooth Motion
+ *    uniquement en jeu, avec le plafond d'images réelles Radeon Chill (ex. 58 → 116 i/s ou 45 → 90 i/s)
+ *    ou Anti-Lag lorsque les images réelles sont sans plafond (Chill et Anti-Lag étant mutuellement
+ *    exclusifs dans ADLX).
+ */
+function resolveFluidityPlan(raw, {
+  screenHz = 120,
+  vrr = true,
+  vendor = 'amd',
+  isHandheld = true,
+  optiFg = false,
+} = {}) {
+  const f = normalizeGameFluidity(raw);
+  if (!f) return { active: false };
+  const hz = Number.isFinite(screenHz) && screenHz >= 48 ? Math.round(screenHz) : 120;
+  const maxOut = vrr && hz >= 90 ? hz - 4 : hz;
+  let baseFps = 0;
+  let targetFps = 0;
+  if (f.target === 0) {
+    baseFps = 0;
+    targetFps = 0;
+  } else if (f.target === 90 && hz >= 85) {
+    baseFps = 45;
+    targetFps = 90;
+  } else {
+    baseFps = Math.max(30, Math.floor(maxOut / 2));
+    targetFps = baseFps * 2;
+  }
+
+  if (optiFg) {
+    return {
+      active: true,
+      target: f.target,
+      fastMotion: f.fastMotion,
+      searchMode: f.searchMode,
+      engine: 'optifg',
+      useDriverFg: false,
+      fgFeature: null,
+      baseFps,
+      targetFps,
+      driverFpsCap: targetFps,
+      renderedFpsCap: baseFps,
+      useAntiLag: false,
+      afmfPerfMode: 0,
+      afmfSearchMode: 0,
+      afmfFastMotion: 0,
+      enableFfxUpgrade: false,
+    };
+  }
+
+  const fgFeature = vendor === 'nvidia' ? 'smooth' : (vendor === 'amd' ? 'afmf' : null);
+  const useDriverFg = fgFeature !== null;
+  const driverFpsCap = f.target === 0 ? 0 : baseFps;
+  // Dans ADLX (AMD), Radeon Chill et Radeon Anti-Lag s'excluent mutuellement : Chill assure déjà le
+  // cadencement basse latence quand un plafond est actif ; Anti-Lag prend le relais en mode sans plafond.
+  const useAntiLag = vendor === 'nvidia' ? true : driverFpsCap === 0;
+  return {
+    active: true,
+    target: f.target,
+    fastMotion: f.fastMotion,
+    searchMode: f.searchMode,
+    engine: fgFeature || 'none',
+    useDriverFg,
+    fgFeature,
+    baseFps,
+    targetFps,
+    driverFpsCap,
+    renderedFpsCap: driverFpsCap,
+    useAntiLag,
+    afmfPerfMode: isHandheld ? 2 : 0, // 2 = AFMF_PERFORMANCE_MODE_PERFORMANCE (spécial iGPU / ROG Ally X)
+    afmfSearchMode: f.searchMode === 'high' ? 2 : (f.searchMode === 'standard' ? 1 : 0),
+    afmfFastMotion: f.fastMotion === 'blend' ? 1 : 0,
+    enableFfxUpgrade: vendor === 'amd',
+  };
+}
+
 /** Recommandation VRAM (UMA) adaptée aux consoles portables AMD à mémoire unifiée. */
 function recommendVram(totalRamGb, vramMb) {
   const ramGb = Math.round(Number(totalRamGb) || 0);
@@ -470,6 +587,8 @@ module.exports = {
   adaptiveCpuForTdp,
   normalizeGameCpu,
   normalizeGameRes,
+  normalizeGameFluidity,
+  resolveFluidityPlan,
   buildGamePreset,
   recommendVram,
   shaderCacheInfo,

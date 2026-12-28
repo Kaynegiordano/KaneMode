@@ -588,6 +588,10 @@ const autoTdp = autoTdpLib.create({
   isGameFront: () => !fpsScope.front && !!fpsScope.game && !isStreamingActive(),
   currentGameId: () => fpsScope.game,
   sample: hudSample,
+  capTarget: (c, id) => {
+    const plan = id ? fluidityPlanFor(c, id) : null;
+    return plan && plan.active && plan.useDriverFg && plan.renderedFpsCap > 0 ? plan.renderedFpsCap : 0;
+  },
   limits: async () => {
     const st = keeper.st && Date.now() - keeper.stAt < 300000 ? keeper.st : await sysStateWithUniversal().catch(() => null);
     if (st) { keeper.st = st; keeper.stAt = Date.now(); }
@@ -618,9 +622,39 @@ setInterval(() => { autoTdp.tick().catch(() => {}); }, 2500).unref();
 // choisie est gardée (config.fpsLimit) et appliquée seulement quand KaneMode n'est pas au premier
 // plan ; l'app signale chaque passage (POST /api/graphics/front).
 const fpsScope = { front: true, busy: null, game: null };
-// Limite propre au jeu en cours (menu du jeu → Performance du jeu), sinon 0 en streaming (évite qu'un
-// Radeon Chill global à 60 i/s ne bride un flux KanePlay 120 i/s), sinon la limite générale
+// Contexte écran/GPU mis en cache pour calculer instantanément le plan Fluidité ×2 (AFMF 2.1 / Smooth Motion)
+const fluidityEnv = { hz: 120, vrr: true, isHandheld: false, vendor: 'amd' };
+const driverFgScope = { active: false, gameId: null, saved: null };
+function updateFluidityEnv({ sysSt = null, gfxSt = null, dev = null } = {}) {
+  const scr = sysSt && sysSt.refresh;
+  if (scr && Number.isFinite(scr.current) && scr.current >= 48) fluidityEnv.hz = scr.current;
+  if (dev && dev.handheld !== undefined) fluidityEnv.isHandheld = !!dev.handheld;
+  if (dev && scr) fluidityEnv.vrr = isVrrDisplay(dev.handheld, scr);
+  if (gfxSt && gfxSt.available && gfxSt.vendor) fluidityEnv.vendor = gfxSt.vendor;
+}
+function fluidityPlanFor(c, gameId, gfxSt = null) {
+  if (!gameId || isStreamEntryId(gameId)) return { active: false };
+  const raw = ((c && c.gameFluidity) || {})[gameId];
+  if (!raw) return { active: false };
+  if (gfxSt && gfxSt.available && gfxSt.vendor) fluidityEnv.vendor = gfxSt.vendor;
+  const entry = allEntries(false).byId.get(gameId);
+  const optiSt = entry ? upscalers.gameStatus(entry) : null;
+  const ghz = ((c && c.gameRefresh) || {})[gameId];
+  return amdPerfLib.resolveFluidityPlan(raw, {
+    screenHz: Number.isFinite(ghz) && ghz >= 48 ? ghz : fluidityEnv.hz,
+    vrr: fluidityEnv.vrr,
+    vendor: fluidityEnv.vendor,
+    isHandheld: fluidityEnv.isHandheld,
+    optiFg: !!(optiSt && optiSt.enabled && optiSt.fg),
+  });
+}
+// Limite propre au jeu en cours (Fluidité ×2 VRR prioritaire, sinon Performance du jeu, sinon 0 en
+// streaming pour éviter qu'un Radeon Chill global à 60 i/s ne bride un flux KanePlay 120 i/s, sinon générale)
 const gameFpsLimit = c => {
+  if (fpsScope.game && !isStreamingActive()) {
+    const plan = fluidityPlanFor(c, fpsScope.game);
+    if (plan.active) return plan.driverFpsCap;
+  }
   const own = (c.gameFps || {})[fpsScope.game];
   if (Number.isFinite(own)) return own;
   return isStreamingActive() ? 0 : c.fpsLimit;
@@ -638,11 +672,97 @@ function clearGameBoostTimers() {
   for (const t of gameBoostState.timers) clearTimeout(t);
   gameBoostState.timers = [];
 }
+async function restoreSavedDriverFluidity(st, saved) {
+  if (!st || !st.available || !saved) return st;
+  let cur = st;
+  if (cur.afmf && cur.afmf.on !== !!saved.afmf) cur = await gfx.set('afmf', saved.afmf ? 1 : 0).catch(() => cur);
+  if (cur.smooth && cur.smooth.on !== !!saved.smooth) cur = await gfx.set('smooth', saved.smooth ? 1 : 0).catch(() => cur);
+  if (cur.afmf && cur.afmf.v21) {
+    if (saved.afmfPerf != null && cur.afmf.perfMode !== saved.afmfPerf) cur = await gfx.set('afmfperf', saved.afmfPerf).catch(() => cur);
+    if (saved.afmfSearch != null && cur.afmf.searchMode !== saved.afmfSearch) cur = await gfx.set('afmfsearch', saved.afmfSearch).catch(() => cur);
+    if (saved.afmfFast != null && cur.afmf.fastMotion !== saved.afmfFast) cur = await gfx.set('afmffast', saved.afmfFast).catch(() => cur);
+  }
+  if (saved.antilag != null && cur.antilag && cur.antilag.on !== saved.antilag) cur = await gfx.set('antilag', saved.antilag ? 1 : 0).catch(() => cur);
+  if (saved.ffxfsr != null && cur.ffxfsr && cur.ffxfsr.on !== saved.ffxfsr) cur = await gfx.set('ffxfsr', saved.ffxfsr ? 1 : 0).catch(() => cur);
+  if (saved.ffxfg != null && cur.ffxfg && cur.ffxfg.on !== saved.ffxfg) cur = await gfx.set('ffxfg', saved.ffxfg ? 1 : 0).catch(() => cur);
+  return cur;
+}
+async function syncDriverFluidity(st, c) {
+  if (!st || !st.available) return st;
+  let cur = st;
+  const gameOn = !fpsScope.front && !!fpsScope.game && !isStreamingActive();
+  const plan = gameOn ? fluidityPlanFor(c, fpsScope.game, cur) : null;
+  const wantFg = !!(plan && plan.active && plan.useDriverFg && plan.fgFeature && cur[plan.fgFeature]);
+  if (wantFg) {
+    if (driverFgScope.saved && driverFgScope.gameId && driverFgScope.gameId !== fpsScope.game) {
+      cur = await restoreSavedDriverFluidity(cur, driverFgScope.saved);
+      driverFgScope.saved = null;
+      driverFgScope.active = false;
+    }
+    if (!driverFgScope.saved) {
+      driverFgScope.saved = {
+        afmf: !!(c.driverFrameGen && cur.afmf && cur.afmf.on),
+        smooth: !!(c.driverFrameGen && cur.smooth && cur.smooth.on),
+        afmfPerf: cur.afmf && cur.afmf.v21 ? cur.afmf.perfMode : null,
+        afmfSearch: cur.afmf && cur.afmf.v21 ? cur.afmf.searchMode : null,
+        afmfFast: cur.afmf && cur.afmf.v21 ? cur.afmf.fastMotion : null,
+        antilag: cur.antilag ? !!cur.antilag.on : null,
+        ffxfsr: cur.ffxfsr ? !!cur.ffxfsr.on : null,
+        ffxfg: cur.ffxfg ? !!cur.ffxfg.on : null,
+      };
+      driverFgScope.gameId = fpsScope.game;
+    }
+    if (cur.vendor === 'amd') {
+      if (cur.afmf && cur.afmf.v21) {
+        if (cur.afmf.perfMode !== plan.afmfPerfMode) cur = await gfx.set('afmfperf', plan.afmfPerfMode).catch(() => cur);
+        if (cur.afmf.searchMode !== plan.afmfSearchMode) cur = await gfx.set('afmfsearch', plan.afmfSearchMode).catch(() => cur);
+        if (cur.afmf.fastMotion !== plan.afmfFastMotion) cur = await gfx.set('afmffast', plan.afmfFastMotion).catch(() => cur);
+      }
+      if (plan.enableFfxUpgrade) {
+        if (cur.ffxfsr && !cur.ffxfsr.on) cur = await gfx.set('ffxfsr', 1).catch(() => cur);
+        if (cur.ffxfg && !cur.ffxfg.on) cur = await gfx.set('ffxfg', 1).catch(() => cur);
+      }
+      if (plan.useAntiLag && cur.antilag && !cur.antilag.on) cur = await gfx.set('antilag', 1).catch(() => cur);
+      if (cur.afmf && !cur.afmf.on) {
+        cur = await gfx.set('afmf', 1).catch(() => cur);
+        console.log(`Fluidité ×2 (AFMF${cur.afmf && cur.afmf.v21 ? ' 2.1' : ''}) activée pour le jeu au premier plan (cible ${plan.targetFps ? plan.targetFps + ' i/s' : 'libre'})`);
+      }
+    } else if (cur.vendor === 'nvidia') {
+      if (plan.useAntiLag && cur.antilag && !cur.antilag.on) cur = await gfx.set('antilag', 1).catch(() => cur);
+      if (cur.smooth && !cur.smooth.on) {
+        cur = await gfx.set('smooth', 1).catch(() => cur);
+        console.log(`Fluidité ×2 (Smooth Motion) activée pour le jeu au premier plan (cible ${plan.targetFps ? plan.targetFps + ' i/s' : 'libre'})`);
+      }
+    }
+    driverFgScope.active = true;
+    return cur;
+  }
+
+  const ending = !fpsScope.game
+    || (driverFgScope.gameId && fpsScope.game !== driverFgScope.gameId)
+    || !(driverFgScope.gameId && (c.gameFluidity || {})[driverFgScope.gameId]);
+  if (driverFgScope.active) {
+    const keepAfmf = !!(driverFgScope.saved && driverFgScope.saved.afmf);
+    const keepSmooth = !!(driverFgScope.saved && driverFgScope.saved.smooth);
+    if (cur.afmf && cur.afmf.on !== keepAfmf) cur = await gfx.set('afmf', keepAfmf ? 1 : 0).catch(() => cur);
+    if (cur.smooth && cur.smooth.on !== keepSmooth) cur = await gfx.set('smooth', keepSmooth ? 1 : 0).catch(() => cur);
+    driverFgScope.active = false;
+    console.log('Fluidité ×2 suspendue (retour menus ou fin de partie)');
+  }
+  if (ending && driverFgScope.saved) {
+    cur = await restoreSavedDriverFluidity(cur, driverFgScope.saved);
+    driverFgScope.saved = null;
+    driverFgScope.gameId = null;
+  }
+  return cur;
+}
 async function applyFpsScope() {
   const run = async () => {
-    const st = await gfx.state(true).catch(() => null);
-    if (!st || !st.available || !st.fps) return st;
+    let st = await gfx.state(true).catch(() => null);
+    if (!st || !st.available) return st;
     const c = config();
+    st = await syncDriverFluidity(st, c);
+    if (!st || !st.fps) return st;
     // Première fois : la limite déjà réglée dans le pilote devient celle des jeux
     if (c.fpsLimit == null) { c.fpsLimit = st.fps.on ? st.fps.value : 0; writeJson(FILES.config, c); }
     const want = fpsScope.front ? 0 : gameFpsLimit(c);
@@ -2317,17 +2437,22 @@ const routes = {
     const ghdr = (cfgBefore.gameHdr || {})[id] || null;
     const gres = amdPerfLib.normalizeGameRes((cfgBefore.gameRes || {})[id]);
     const gcpu = amdPerfLib.normalizeGameCpu((cfgBefore.gameCpu || {})[id]);
+    const gfluid = amdPerfLib.normalizeGameFluidity((cfgBefore.gameFluidity || {})[id]);
     const cperf = amdPerf.prefs();
     const isLocalGame = !b.dry && e.installed !== false && !emuOnly && e.source !== 'kaneplay' && !e.streamHost;
     // Lecture légère unique (résolution, fréquence, CPU, source secteur) au lieu de 3 sysctl.state(true) complets
-    const launchSt = isLocalGame && (gres || ghz || gcpu || cperf.autoGpuPriority)
+    const launchSt = isLocalGame && (gres || ghz || gcpu || gfluid || cperf.autoGpuPriority)
       ? await sysctl.call('launchstate').catch(() => sysctl.state(true).catch(() => null))
       : null;
+    if (launchSt) {
+      const dev0 = await device.info().catch(() => null);
+      updateFluidityEnv({ sysSt: launchSt, dev: dev0 });
+    }
     const targetExe = isLocalGame && (cperf.gameBooster || cperf.ramCleanOnLaunch) ? (upscalersLib.resolveGameExe(e) || '') : '';
     const targetName = targetExe ? path.basename(targetExe, path.extname(targetExe)) : '';
     // Neutralise AVANT l'ouverture de l'exécutable les réglages doublons en jeu (GameUserSettings.ini) et dans le pilote
     if (isLocalGame) {
-      await perfGuard.beforeLaunch(e, { mode: gm, fps: gfps, refresh: ghz, opti: upscalers.gameStatus(e), hdr: ghdr }).catch(() => {});
+      await perfGuard.beforeLaunch(e, { mode: gm, fps: gfps, refresh: ghz, opti: upscalers.gameStatus(e), fluidity: gfluid, hdr: ghdr }).catch(() => {});
       // Magpie auto : écrit le profil config.json (autoScale = 1) et démarre Magpie silencieusement (-t) avant l'ouverture de la fenêtre
       const gmag = (cfgBefore.gameMagpie || {})[id];
       if (gmag && gmag.mode) {
@@ -2548,6 +2673,7 @@ const routes = {
     if (played && played.archive === 'mount') emuMount.unmount(played.romPath);
     Promise.resolve(autoHdr.ended(id)).catch(err => console.error('HDR automatique :', err.message));
     if (fpsScope.game === id) fpsScope.game = null;
+    applyFpsScope().catch(() => {});
     if (autoTdp.reset()) keepPerf('fin Auto-TDP').catch(() => {});
     Promise.resolve(perfGuard.afterGame(id)).catch(() => {});
     // Fermeture éventuelle d'une session de streaming dont le signal de fin n'aurait pas été reçu
@@ -2937,17 +3063,19 @@ const routes = {
       setOrDel('gameFps', built.fps);
       setOrDel('gameRefresh', built.refresh);
       setOrDel('gameAutoTdp', built.autoTdp);
+      if (b.preset == null || b.preset === 'default') setOrDel('gameFluidity', null);
       writeJson(FILES.config, c);
-      if (fpsScope.game === b.id && !fpsScope.front) applyFpsScope().catch(() => {});
+      if (fpsScope.game === b.id) applyFpsScope().catch(() => {});
       const entry = allEntries(false).byId.get(b.id);
       const sync = entry ? perfGuard.syncConfig(entry, {
         mode: built.mode,
         fps: Number.isFinite(built.fps) ? built.fps : null,
         refresh: built.refresh,
         opti: upscalers.gameStatus(entry),
+        fluidity: (c.gameFluidity || {})[b.id] || null,
         hdr: (c.gameHdr || {})[b.id] || null,
       }) : { modified: [], restored: [] };
-      return json(res, 200, { id: b.id, ...built, cleaned: sync.modified, restored: sync.restored });
+      return json(res, 200, { id: b.id, ...built, fluidity: (c.gameFluidity || {})[b.id] ?? null, cleaned: sync.modified, restored: sync.restored });
     }
     if (b.mode != null && !PERF_MODES.includes(b.mode)) return json(res, 400, { error: 'Mode inconnu' });
     // fps : limite d'images du jeu (0 : sans limite, null : la limite générale) ; absent : inchangée
@@ -2964,9 +3092,15 @@ const routes = {
     const hasCpu = Object.hasOwn(b, 'cpu');
     const normCpu = hasCpu ? amdPerfLib.normalizeGameCpu(b.cpu) : null;
     if (hasCpu && b.cpu != null && !normCpu) return json(res, 400, { error: 'Profil CPU/GPU invalide' });
+    const hasFluidity = Object.hasOwn(b, 'fluidity');
+    const normFluidity = hasFluidity ? amdPerfLib.normalizeGameFluidity(b.fluidity) : null;
+    if (hasFluidity && b.fluidity != null && b.fluidity !== false && b.fluidity !== 'off' && !normFluidity) {
+      return json(res, 400, { error: 'Mode Fluidité ×2 invalide' });
+    }
     const c = config();
-    // Un réglage manuel personnalisé retire l'étiquette de profil 1 clic
-    if (c.gamePresets && Object.hasOwn(c.gamePresets, b.id)) {
+    const onlyFluidity = hasFluidity && !Object.hasOwn(b, 'mode') && !hasFps && !hasHz && !hasAutoTdp && !hasRes && !hasCpu;
+    // Un réglage manuel personnalisé retire l'étiquette de profil 1 clic (sauf Fluidité ×2 qui se combine aux profils)
+    if (!onlyFluidity && c.gamePresets && Object.hasOwn(c.gamePresets, b.id)) {
       const gp = { ...c.gamePresets };
       delete gp[b.id];
       c.gamePresets = gp;
@@ -3001,14 +3135,20 @@ const routes = {
       if (b.cpu == null) delete gc[b.id]; else gc[b.id] = normCpu;
       c.gameCpu = gc;
     }
+    if (hasFluidity) {
+      const gf = { ...(c.gameFluidity || {}) };
+      if (!normFluidity) delete gf[b.id]; else gf[b.id] = normFluidity;
+      c.gameFluidity = gf;
+    }
     writeJson(FILES.config, c);
-    if (hasFps && fpsScope.game === b.id && !fpsScope.front) applyFpsScope().catch(() => {});
+    if ((hasFps || hasFluidity) && fpsScope.game === b.id && !fpsScope.front) applyFpsScope().catch(() => {});
     const entry = allEntries(false).byId.get(b.id);
     const sync = entry ? perfGuard.syncConfig(entry, {
       mode: (c.gameModes || {})[b.id] ?? null,
       fps: Number.isFinite((c.gameFps || {})[b.id]) ? c.gameFps[b.id] : null,
       refresh: (c.gameRefresh || {})[b.id] ?? null,
       opti: upscalers.gameStatus(entry),
+      fluidity: (c.gameFluidity || {})[b.id] || null,
       hdr: (c.gameHdr || {})[b.id] || null,
     }) : { modified: [], restored: [] };
     json(res, 200, {
@@ -3019,6 +3159,7 @@ const routes = {
       refresh: (c.gameRefresh || {})[b.id] ?? null,
       res: (c.gameRes || {})[b.id] ?? null,
       cpu: (c.gameCpu || {})[b.id] ?? null,
+      fluidity: (c.gameFluidity || {})[b.id] ?? null,
       cleaned: sync.modified,
       restored: sync.restored,
     });
@@ -3035,12 +3176,18 @@ const routes = {
       refresh: (c.gameRefresh || {})[id] ?? null,
       res: (c.gameRes || {})[id] ?? null,
       cpu: (c.gameCpu || {})[id] ?? null,
+      fluidity: amdPerfLib.normalizeGameFluidity((c.gameFluidity || {})[id]),
     };
     if (q.get('limits') === '1') {
       const [sysSt, gfxSt, dev] = await Promise.all([sysctl.state().catch(() => null), gfx.state().catch(() => null), device.info().catch(() => null)]);
+      updateFluidityEnv({ sysSt, gfxSt, dev });
       const scr = sysSt && sysSt.refresh;
       const resInfo = sysSt && sysSt.resolution;
       const vrr = isVrrDisplay(dev && dev.handheld, scr);
+      const entry = id ? allEntries(false).byId.get(id) : null;
+      const optiSt = entry ? upscalers.gameStatus(entry) : null;
+      const vendor = (gfxSt && gfxSt.available && gfxSt.vendor) || fluidityEnv.vendor;
+      const driverFgSupported = !!(gfxSt && gfxSt.available && ((vendor === 'amd' && gfxSt.afmf) || (vendor === 'nvidia' && gfxSt.smooth)));
       Object.assign(out, {
         screen: scr ? scr.current : null,
         vrr,
@@ -3048,6 +3195,17 @@ const routes = {
         currentRes: resInfo ? resInfo.current : null,
         resolutions: resInfo && Array.isArray(resInfo.available) ? resInfo.available : [],
         rsrSupported: !!(gfxSt && gfxSt.available && gfxSt.vendor === 'amd' && gfxSt.rsr),
+        fluiditySupported: driverFgSupported || !!(optiSt && optiSt.enabled && optiSt.fg),
+        fluidityVendor: vendor,
+        afmf21: !!(gfxSt && gfxSt.available && gfxSt.afmf && gfxSt.afmf.v21),
+        optiFg: !!(optiSt && optiSt.enabled && optiSt.fg),
+        fluidityPlan: amdPerfLib.resolveFluidityPlan(out.fluidity || { target: 'auto' }, {
+          screenHz: scr && scr.current ? scr.current : fluidityEnv.hz,
+          vrr,
+          vendor,
+          isHandheld: !!(dev && dev.handheld),
+          optiFg: !!(optiSt && optiSt.enabled && optiSt.fg),
+        }),
         ryzenadjInstalled: ryzenadj.isReady(),
       });
     }
@@ -3156,7 +3314,7 @@ const routes = {
     if (!level) return json(res, 200, { level });
     // fps : le pilote donne-t-il les images par seconde (AMD seulement, voir gpuctl) ?
     const st = await gfx.state().catch(() => null);
-    json(res, 200, { level, fps: !!(st && st.available && st.vendor === 'amd'), ...(await hudSample()) });
+    json(res, 200, { level, fps: !!(st && st.available && st.vendor === 'amd'), afmf: !!(st && st.afmf && st.afmf.on), ...(await hudSample()) });
   },
   'POST /api/overlay': async (req, res) => {
     const b = await readBody(req);
@@ -3252,8 +3410,10 @@ const routes = {
         fps: Number.isFinite((c.gameFps || {})[g.id]) ? c.gameFps[g.id] : null,
         refresh: (c.gameRefresh || {})[g.id] ?? null,
         opti: st,
+        fluidity: (c.gameFluidity || {})[g.id] || null,
         hdr: (c.gameHdr || {})[g.id] || null,
       });
+      if (fpsScope.game === g.id && !fpsScope.front) applyFpsScope().catch(() => {});
       json(res, 200, { ...st, magpie: upscalers.magpieGameStatus(g, (c.gameMagpie || {})[g.id] || null), cleaned: sync.modified, restored: sync.restored });
     } catch (e) { json(res, 400, { error: e.message }); }
   },
@@ -3740,13 +3900,18 @@ setInterval(() => { if (fpsScope.front) deals.get(); }, 3600e3);
 setTimeout(() => { if (fpsScope.front) accounts.sync().catch(() => {}); }, 20000);
 setInterval(() => { if (fpsScope.front) accounts.sync().catch(() => {}); }, 15 * 60e3);
 // Préchauffage : appareil et réglages système prêts avant que l'accès rapide ne les demande
-setTimeout(() => { device.info().then(() => sysctl.state()).catch(() => {}); }, 1500); // nouveaux PC appairés, nouvelles applis sur l'hôte
+setTimeout(() => {
+  Promise.all([device.info().catch(() => null), sysctl.state().catch(() => null)])
+    .then(([dev, sysSt]) => updateFluidityEnv({ dev, sysSt }))
+    .catch(() => {});
+}, 1500); // nouveaux PC appairés, nouvelles applis sur l'hôte
 // Sécurité pilote graphique : ne jamais laisser la génération d'images globale (AFMF / Smooth Motion)
 // active par défaut sur tous les jeux (sauf activation manuelle explicite dans le widget Game Bar).
 setTimeout(async () => {
   try {
     const st = await gfx.state(true);
     if (!st || !st.available) return;
+    updateFluidityEnv({ gfxSt: st });
     const c = config();
     let dirty = false;
     if (!c.driverFrameGen) {
@@ -3771,8 +3936,21 @@ function gracefulShutdown() {
   try { fpsStats.flush(); } catch { /* ignoré */ }
   try { upscalers.stopManagedMagpie(); } catch { /* ignoré */ }
   try { sysctl.stop(); } catch { /* ignoré */ }
-  try { gfx.stop(); } catch { /* ignoré */ }
-  process.exit(0);
+  const finish = () => {
+    try { gfx.stop(); } catch { /* ignoré */ }
+    process.exit(0);
+  };
+  if (driverFgScope.active) {
+    const saved = driverFgScope.saved || {};
+    const feat = fluidityEnv.vendor === 'nvidia' ? 'smooth' : 'afmf';
+    const restoreVal = feat === 'smooth' ? (saved.smooth ? 1 : 0) : (saved.afmf ? 1 : 0);
+    Promise.race([
+      gfx.set(feat, restoreVal).catch(() => {}),
+      new Promise(r => setTimeout(r, 400)),
+    ]).finally(finish);
+    return;
+  }
+  finish();
 }
 process.on('SIGTERM', gracefulShutdown);
 process.on('SIGINT', gracefulShutdown);

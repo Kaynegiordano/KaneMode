@@ -451,6 +451,13 @@ const CPU_PRESET_SHORT = {
   balanced: () => t('CPU/GPU équilibré'),
   cpu: () => t('Priorité CPU'),
 };
+function fluidityTargetText(fluid, plan = null) {
+  if (!fluid) return t('Désactivée');
+  if (fluid.target === 0) return t('Sans plafond');
+  if (fluid.target === 90) return t('90 i/s');
+  const out = plan && plan.targetFps ? plan.targetFps : 116;
+  return t('{n} i/s VRR', { n: out });
+}
 /** « 61 i/s (min 52) en Performant · 38 i/s (min 29) en Équilibré » : moyennes mesurées sur cette console. */
 const measured = modes => modes.map(m => {
   const low = m.low && m.low < m.avg ? t(' (min {low})', { low: m.low }) : '';
@@ -468,10 +475,13 @@ async function gamePerfDialog(g) {
   const preset = stats.preset || null;
   const mode = modes[g.id] || null;
   const fps = Number.isFinite(limits[g.id]) ? limits[g.id] : null;
+  const fluid = stats.fluidity || null;
   const atdpMap = (atdpInfo && atdpInfo.games) || {};
   const gameAtdp = Object.hasOwn(atdpMap, g.id) ? atdpMap[g.id] : null;
-  const hasCustom = !!(preset || mode || fps != null || stats.res || stats.cpu || gameAtdp != null);
-  const isCustomOnly = hasCustom && !preset;
+  const hasManual = !!(mode || fps != null || stats.res || stats.cpu || gameAtdp != null);
+  const hasCustom = !!(preset || hasManual || fluid);
+  const isCustomOnly = hasManual && !preset;
+  const canFluid = !g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay' && (stats.fluiditySupported || fluid);
   const mark = on => (on ? ' ✓' : '');
   const seen = stats.modes && stats.modes.length ? '<br>' + t('Mesuré sur cette console : {list}.', { list: esc(measured(stats.modes)) }) : '';
 
@@ -485,12 +495,20 @@ async function gamePerfDialog(g) {
       { label: t('Autonomie (40–45 i/s · Auto-TDP)') + mark(preset === 'eco' || preset === 'battery_45'), value: 'p:eco', icon: 'i-battery' },
       { label: t('Équilibré (60 i/s · netteté & fluidité)') + mark(preset === 'balanced' || preset === 'native'), value: 'p:balanced', icon: 'i-view', primary: !hasCustom || preset === 'balanced' },
       { label: t('Performant (FPS max · 900p + RSR)') + mark(preset === 'performance' || preset === 'fps_max' || preset === 'boost_720p'), value: 'p:performance', icon: 'i-bolt' },
+      ...(canFluid ? [{
+        label: (fluid
+          ? t('Fluidité ×2 : {a}', { a: fluidityTargetText(fluid, stats.fluidityPlan) })
+          : t('Fluidité ×2 (génération d’images VRR)…')) + mark(!!fluid),
+        value: 'fluidity',
+        icon: 'i-bolt',
+      }] : []),
       { label: t('Personnalisé (FPS, résolution, OptiScaler / Magpie…)') + mark(isCustomOnly), value: 'advanced', icon: 'i-sliders' },
       ...(hasCustom ? [{ label: t('Par défaut (mode en cours)'), value: 'p:default', icon: 'i-refresh' }] : []),
       { label: t('Fermer'), value: null },
     ],
   });
   if (!choice) return;
+  if (choice === 'fluidity') return gameFluidityDialog(g, 'perf');
   if (choice === 'advanced') return gamePerfAdvancedDialog(g);
   if (choice.startsWith('p:')) {
     const pick = choice.slice(2);
@@ -519,6 +537,7 @@ async function gamePerfAdvancedDialog(g) {
   const fps = Number.isFinite(limits[g.id]) ? limits[g.id] : null;
   const res = stats.res || null;
   const cpu = stats.cpu || null;
+  const fluid = stats.fluidity || null;
   const atdpMap = (atdpInfo && atdpInfo.games) || {};
   const gameAtdp = Object.hasOwn(atdpMap, g.id) ? atdpMap[g.id] : null;
   const atdpLabel = v => (v === null ? (atdpInfo && atdpInfo.enabled ? t('Général ({n} i/s)', { n: atdpInfo.targetFps || 60 }) : t('Suivre le réglage général'))
@@ -550,12 +569,14 @@ async function gamePerfAdvancedDialog(g) {
       ...(!g.streamHost ? [{ label: t('Limite d’images : {a}', { a: fpsLabel(fps) }), value: 'fps', icon: 'i-clock' }] : []),
       ...(!g.streamHost ? [{ label: t('Auto-TDP dynamique : {a}', { a: atdpLabel(gameAtdp) }), value: 'autotdp', icon: 'i-bolt' }] : []),
       ...(!g.streamHost && g.source !== 'kaneplay' ? [{ label: t('Résolution au lancement : {a}', { a: resLabel(res) }), value: 'res', icon: 'i-view' }] : []),
+      ...(!g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Fluidité ×2 (génération d’images) : {a}', { a: fluid ? fluidityTargetText(fluid, stats.fluidityPlan) : t('Désactivée') }), value: 'fluidity', icon: 'i-bolt' }] : []),
       ...(!g.streamHost && g.installed && g.source !== 'rom' && g.source !== 'kaneplay' ? [{ label: t('Mise à l’échelle : {a}', { a: upLabel }), value: 'upscaler', icon: 'i-bolt' }] : []),
       ...(!g.streamHost && g.source !== 'kaneplay' ? [{ label: t('Budget CPU / GPU (APU AMD) : {a}', { a: cpuLabel(cpu) }), value: 'cpu', icon: 'i-cpu' }] : []),
       { label: t('Retour'), value: null },
     ],
   });
   if (!choice) return;
+  if (choice === 'fluidity') return gameFluidityDialog(g, 'advanced');
   if (choice === 'upscaler') return gameUpscalerDialog(g);
   const body = { id: g.id };
   if (choice === 'res') {
@@ -690,9 +711,11 @@ async function paintPerfButton(btn, g, statsPromise = null) {
     const atdp = Object.hasOwn(atdpMap, g.id) ? atdpMap[g.id] : null;
     const optiOn = !!(opti && opti.enabled);
     const magOn = !!(opti && opti.magpie && opti.magpie.enabled);
+    const fluid = stats && stats.fluidity;
     const parts = [];
     if (stats && stats.preset && PERF_NAMES[stats.preset]) {
       parts.push(PERF_NAMES[stats.preset]);
+      if (fluid) parts.push(t('Fluidité ×2'));
       if (optiOn) parts.push('OptiScaler');
       if (magOn) parts.push('Magpie');
     } else {
@@ -700,7 +723,8 @@ async function paintPerfButton(btn, g, statsPromise = null) {
       if (atdp > 0) parts.push(t('Auto-TDP {n} i/s', { n: atdp }));
       if (stats && stats.res && stats.res.size) parts.push(stats.res.size + (stats.res.rsr ? '+RSR' : ''));
       if (stats && stats.cpu && stats.cpu.preset && CPU_PRESET_SHORT[stats.cpu.preset]) parts.push(CPU_PRESET_SHORT[stats.cpu.preset]());
-      if (fps != null) parts.push(fps === 0 ? t('Sans limite') : t('{n} i/s', { n: fps }));
+      if (fluid) parts.push(t('Fluidité ×2 ({a})', { a: fluidityTargetText(fluid, null) }));
+      else if (fps != null) parts.push(fps === 0 ? t('Sans limite') : t('{n} i/s', { n: fps }));
       if (optiOn) parts.push('OptiScaler');
       if (magOn) parts.push('Magpie');
     }
@@ -997,6 +1021,99 @@ function saveStatesSection(g, list) {
   }
   box.append(row);
   return box;
+}
+
+// Fluidité ×2 par jeu (équivalent Windows/ADLX de MAKO Frame Generation) :
+// active AFMF 2.1 (profil iGPU Performance sur ROG Ally X) ou Smooth Motion uniquement pendant le jeu,
+// cale la limite d'images réelles sur la fenêtre FreeSync VRR (ex. 58×2 → 116 i/s ou 45×2 → 90 i/s),
+// évite tout doublon si OptiScaler FG est déjà actif et coupe tout dès le retour aux menus.
+async function gameFluidityDialog(g, returnTo = 'perf') {
+  const stats = await api.get(`/api/game-fps/stats?id=${encodeURIComponent(g.id)}&limits=1`).catch(() => ({}));
+  const cur = stats.fluidity || null;
+  const hz = Number.isFinite(stats.screen) && stats.screen >= 48 ? Math.round(stats.screen) : 120;
+  const vrr = !!stats.vrr;
+  const autoOut = vrr && hz >= 90 ? hz - 4 : hz;
+  const autoBase = Math.max(30, Math.floor(autoOut / 2));
+  const autoTarget = autoBase * 2;
+  const mark = on => (on ? ' ✓' : '');
+  const backFn = () => (returnTo === 'advanced' ? gamePerfAdvancedDialog(g) : gamePerfDialog(g));
+
+  let desc;
+  if (stats.optiFg) {
+    desc = t('OptiScaler + Frame Gen est actif sur {name} : KaneMode utilise directement les vecteurs 3D du jeu (sans activer AFMF en doublon) et cale le plafond VRR.', { name: esc(g.name) });
+  } else if (!stats.fluiditySupported && !cur) {
+    desc = t('Votre pilote graphique actuel n’expose pas encore AFMF (AMD Radeon) ni Smooth Motion (NVIDIA RTX 40/50). Pour les jeux DirectX 12, vous pouvez injecter FSR 3.1 Frame Gen via OptiScaler.');
+  } else if (stats.fluidityVendor === 'nvidia') {
+    desc = t('Double la fluidité uniquement pendant {name} via NVIDIA Smooth Motion + Faible latence, et coupe tout dès le retour dans KaneMode.', { name: esc(g.name) });
+  } else {
+    desc = t('Double la fluidité uniquement pendant {name} via AMD AFMF 2.1 (profil iGPU Performance + anti-bavure) et coupe tout dès le retour aux menus ou au multitâche. Compatible avec les jeux à anti-triche.', { name: esc(g.name) });
+  }
+
+  const canEnable = !!(stats.fluiditySupported || stats.optiFg || cur);
+  const fastMode = cur && cur.fastMotion === 'blend' ? 'blend' : 'repeat';
+  const pick = await dialog({
+    title: t('Fluidité ×2 · {name}', { name: g.name }),
+    text: desc,
+    buttons: [
+      ...(canEnable ? [
+        {
+          label: (vrr
+            ? t('Adaptatif VRR · {out} i/s (base {base} i/s · recommandé)', { out: autoTarget, base: autoBase })
+            : t('Adaptatif · {out} i/s (base {base} i/s · recommandé)', { out: autoTarget, base: autoBase })) + mark(cur && cur.target === 'auto'),
+          value: 't:auto',
+          icon: 'i-bolt',
+          primary: !cur || cur.target === 'auto',
+        },
+        ...(hz >= 85 ? [{
+          label: t('Équilibré · 90 i/s (base 45 i/s · autonomie & fraîcheur)') + mark(cur && cur.target === 90),
+          value: 't:90',
+          icon: 'i-battery',
+        }] : []),
+        {
+          label: t('Maximum sans plafond (FPS libres ×2 + Anti-Lag)') + mark(cur && cur.target === 0),
+          value: 't:0',
+          icon: 'i-bolt',
+        },
+        ...(cur && stats.afmf21 && !stats.optiFg ? [{
+          label: t('Mouvements rapides : {a}', { a: fastMode === 'blend' ? t('Fondu fluide') : t('Anti-bavure net (recommandé)') }),
+          value: 'toggle-fast',
+          icon: 'i-sliders',
+        }] : []),
+        ...(cur ? [{ label: t('Désactiver Fluidité ×2 pour ce jeu'), value: 'off', icon: 'i-trash', danger: true }] : []),
+      ] : [
+        { label: t('Ouvrir OptiScaler (FSR 3.1 Frame Gen)…'), value: 'open-opti', icon: 'i-bolt', primary: true },
+      ]),
+      { label: t('Retour'), value: null },
+    ],
+  });
+  if (!pick) return backFn();
+  if (pick === 'open-opti') return gameUpscalerDialog(g);
+
+  try {
+    let next = null;
+    if (pick === 'off') {
+      next = null;
+    } else if (pick === 'toggle-fast') {
+      next = { ...(cur || { target: 'auto' }), fastMotion: fastMode === 'blend' ? 'repeat' : 'blend' };
+    } else if (pick.startsWith('t:')) {
+      const rawT = pick.slice(2);
+      const target = rawT === 'auto' ? 'auto' : +rawT;
+      next = { target, fastMotion: fastMode, searchMode: (cur && cur.searchMode) || 'auto' };
+    }
+    await api.post('/api/game-mode', { id: g.id, fluidity: next });
+    paintPerfButton($('#page-game [data-key="game-perf"]'), g);
+    if (!next) {
+      toast(t('Fluidité ×2 désactivée pour {name}', { name: g.name }));
+    } else if (pick === 'toggle-fast') {
+      toast(t('Mouvements rapides : {a}', { a: next.fastMotion === 'blend' ? t('Fondu fluide') : t('Anti-bavure net') }));
+      return gameFluidityDialog(g, returnTo);
+    } else {
+      toast(t('Fluidité ×2 ({a}) activée pour {name}', { a: fluidityTargetText(next, { targetFps: autoTarget }), name: g.name }));
+    }
+  } catch (e) {
+    toast(e.message, { error: true });
+  }
+  return backFn();
 }
 
 // Mise à l'échelle 100 % pilotée par KaneMode : OptiScaler (FSR 3.1 / XeSS + FG) ou Magpie auto silencieux

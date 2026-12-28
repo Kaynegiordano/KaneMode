@@ -276,6 +276,9 @@
  "{n} i/s en {mode}": [
   "ui/js/pages/game.js"
  ],
+ "{n} i/s VRR": [
+  "ui/js/pages/game.js"
+ ],
  "{n} i/s{low} en {mode}": [
   "ui/js/pages/game.js"
  ],
@@ -788,6 +791,12 @@
  "Actuelle : {a} · A pour en choisir une autre": [
   "ui/js/pages/settings.js"
  ],
+ "Adaptatif · {out} i/s (base {base} i/s · recommandé)": [
+  "ui/js/pages/game.js"
+ ],
+ "Adaptatif VRR · {out} i/s (base {base} i/s · recommandé)": [
+  "ui/js/pages/game.js"
+ ],
  "Adaptée à l’écran": [
   "ui/js/pages/emulation.js"
  ],
@@ -961,6 +970,12 @@
  ],
  "Annuler les modifications ?": [
   "ui/js/pages/artpicker.js"
+ ],
+ "Anti-bavure net": [
+  "ui/js/pages/game.js"
+ ],
+ "Anti-bavure net (recommandé)": [
+  "ui/js/pages/game.js"
  ],
  "Anti-Lag": [
   "ui/js/monitor.js",
@@ -2372,6 +2387,9 @@
  "Désactivé pour ce jeu": [
   "ui/js/pages/game.js"
  ],
+ "Désactivée": [
+  "ui/js/pages/game.js"
+ ],
  "Désactivée : les jeux voient vos manettes telles quelles": [
   "ui/js/pages/settings.js"
  ],
@@ -2382,6 +2400,9 @@
   "ui/js/pages/game.js"
  ],
  "Désactiver et nettoyer les fichiers": [
+  "ui/js/pages/game.js"
+ ],
+ "Désactiver Fluidité ×2 pour ce jeu": [
   "ui/js/pages/game.js"
  ],
  "Désactiver Magpie pour ce jeu": [
@@ -2484,6 +2505,12 @@
  ],
  "Dossiers de ROMs, émulateurs, consoles prises en charge": [
   "ui/js/pages/settings.js"
+ ],
+ "Double la fluidité uniquement pendant {name} via AMD AFMF 2.1 (profil iGPU Performance + anti-bavure) et coupe tout dès le retour aux menus ou au multitâche. Compatible avec les jeux à anti-triche.": [
+  "ui/js/pages/game.js"
+ ],
+ "Double la fluidité uniquement pendant {name} via NVIDIA Smooth Motion + Faible latence, et coupe tout dès le retour dans KaneMode.": [
+  "ui/js/pages/game.js"
  ],
  "Doux": [
   "ui/js/pages/settings.js"
@@ -2719,6 +2746,9 @@
   "ui/js/qam.js",
   "ui/js/statusbar.js"
  ],
+ "Équilibré · 90 i/s (base 45 i/s · autonomie & fraîcheur)": [
+  "ui/js/pages/game.js"
+ ],
  "Équilibré (40)": [
   "ui/js/pages/settings.js"
  ],
@@ -2900,6 +2930,33 @@
  "Flou": [
   "ui/js/pages/settings.js"
  ],
+ "Fluidité ×2": [
+  "ui/js/pages/game.js"
+ ],
+ "Fluidité ×2 : {a}": [
+  "ui/js/pages/game.js"
+ ],
+ "Fluidité ×2 · {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Fluidité ×2 ({a})": [
+  "ui/js/pages/game.js"
+ ],
+ "Fluidité ×2 ({a}) activée pour {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Fluidité ×2 (génération d’images VRR)…": [
+  "ui/js/pages/game.js"
+ ],
+ "Fluidité ×2 (génération d’images) : {a}": [
+  "ui/js/pages/game.js"
+ ],
+ "Fluidité ×2 désactivée pour {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "Fluidité ×2 par jeu (AFMF 2.1 calibré ROG Ally X) & Streaming VRR 120 Hz": [
+  "ui/js/whatsnew.js"
+ ],
  "Fonction {a} inconnue": [
   "host/lib/gpuctl.js"
  ],
@@ -2924,6 +2981,9 @@
  ],
  "Fond uni, tons clairs, sons ronds et animations discrètes": [
   "ui/js/personalization-settings.js"
+ ],
+ "Fondu fluide": [
+  "ui/js/pages/game.js"
  ],
  "Forçage matériel automatique du Mode Manette Xbox dans le microcontrôleur ASUS (croix directionnelle et Select/Start toujours actifs même si Armoury Crate bascule en Mode Bureau), accès direct aux boutiques Steam / Epic / GOG et grosses lettres repères A–Z dans la Bibliothèque.": [
   "ui/js/whatsnew.js"
@@ -3132,6 +3192,9 @@
  ],
  "Humidité": [
   "ui/js/statusbar.js"
+ ],
+ "i/s AFMF": [
+  "ui/js/monitor.js"
  ],
  "Icône": [
   "ui/js/pages/artpicker.js"
@@ -4128,6 +4191,9 @@
  "Material": [
   "ui/js/pages/settings.js"
  ],
+ "Maximum sans plafond (FPS libres ×2 + Anti-Lag)": [
+  "ui/js/pages/game.js"
+ ],
  "Mémoire": [
   "ui/js/pages/settings.js"
  ],
@@ -4219,6 +4285,12 @@
  "Mise à l’échelle remise en automatique pour {name}": [
   "ui/js/pages/game.js"
  ],
+ "Mise à niveau FidelityFX Frame Generation non prise en charge": [
+  "native/KaneMode.Amd/Amd.cpp"
+ ],
+ "Mise à niveau FidelityFX Super Resolution non prise en charge": [
+  "native/KaneMode.Amd/Amd.cpp"
+ ],
  "Mise en veille dans {secondsLeft} s · appuyez sur un bouton pour l’annuler": [
   "ui/js/power.js"
  ],
@@ -4295,6 +4367,9 @@
  ],
  "Mode faible latence non pris en charge par ce pilote Intel": [
   "native/KaneMode.Gpu/Intel.cpp"
+ ],
+ "Mode Fluidité ×2 invalide": [
+  "host/server.js"
  ],
  "Mode immersif": [
   "ui/js/personalization-settings.js"
@@ -4396,6 +4471,9 @@
  ],
  "Mouvements acceptés : {accepted} · refusés : {rejected}": [
   "ui/js/pages/settings.js"
+ ],
+ "Mouvements rapides : {a}": [
+  "ui/js/pages/game.js"
  ],
  "Moyenne": [
   "ui/js/pages/settings.js"
@@ -4555,6 +4633,9 @@
  "Nouveau": [
   "ui/js/pages/store.js"
  ],
+ "Nouveau mode « Fluidité ×2 » par jeu inspiré de MAKO : active AMD AFMF 2.1 (profil iGPU Performance + anti-bavure + mises à niveau FidelityFX) ou NVIDIA Smooth Motion uniquement lorsque le jeu est au premier plan, cale les vraies images sur la fenêtre FreeSync VRR (45×2 → 90 i/s ou 58×2 → 116 i/s), évite tout doublon avec OptiScaler FG et coupe tout dès le retour aux menus (compatible jeux à anti-triche). Moteur KanePlay optimisé pour le VRR 120 Hz sans scan Wi-Fi ni EcoQoS.": [
+  "ui/js/whatsnew.js"
+ ],
  "nouveau pilote": [
   "ui/js/pages/settings.js"
  ],
@@ -4622,6 +4703,9 @@
   "ui/js/pages/game.js"
  ],
  "OptiScaler · FSR 3.1 / XeSS + Frame Gen": [
+  "ui/js/pages/game.js"
+ ],
+ "OptiScaler + Frame Gen est actif sur {name} : KaneMode utilise directement les vecteurs 3D du jeu (sans activer AFMF en doublon) et cale le plafond VRR.": [
   "ui/js/pages/game.js"
  ],
  "OptiScaler actif ({proxy}, touche Inser en jeu)": [
@@ -4795,6 +4879,9 @@
  ],
  "Ouvrir les réglages du mode Xbox": [
   "ui/js/pages/settings.js"
+ ],
+ "Ouvrir OptiScaler (FSR 3.1 Frame Gen)…": [
+  "ui/js/pages/game.js"
  ],
  "Ouvrir sur {store}{price}": [
   "ui/js/pages/store.js"
@@ -5579,6 +5666,9 @@
  "Réglages actifs": [
   "ui/js/hud.js"
  ],
+ "Réglages AFMF 2.1 non pris en charge par ce pilote AMD": [
+  "native/KaneMode.Amd/Amd.cpp"
+ ],
  "Réglages audio Windows": [
   "ui/js/dolby-settings.js"
  ],
@@ -5956,6 +6046,9 @@
  ],
  "Sans nom": [
   "ui/js/pages/add.js"
+ ],
+ "Sans plafond": [
+  "ui/js/pages/game.js"
  ],
  "Sans reprendre la dernière partie": [
   "ui/js/pages/emulation.js"
@@ -6831,6 +6924,9 @@
  ],
  "Votre bibliothèque": [
   "ui/js/personalization-settings.js"
+ ],
+ "Votre pilote graphique actuel n’expose pas encore AFMF (AMD Radeon) ni Smooth Motion (NVIDIA RTX 40/50). Pour les jeux DirectX 12, vous pouvez injecter FSR 3.1 Frame Gen via OptiScaler.": [
+  "ui/js/pages/game.js"
  ],
  "Vous avez déjà une collection rangée ailleurs (EmulationStation-DE, RetroBat…) ? Ajoutez son dossier : un sous-dossier par console, comme <code>D:\\ROMs\\snes</code>.": [
   "ui/js/pages/emulation.js"

@@ -54,7 +54,7 @@ function computeNextWatts({ fps, gpuUsage, cpuLoad, currentWatts, minWatts = 9, 
   return { watts: cur, changed: false, surplusStreak: 0, phase: 'steady' };
 }
 
-function create({ read, write, isGameFront, currentGameId, sample, limits, applyTdp }) {
+function create({ read, write, isGameFront, currentGameId, sample, limits, applyTdp, capTarget }) {
   const live = { active: false, targetFps: 0, currentWatts: null, lastFps: null, lastGpuUsage: null, surplusStreak: 0, hadAdjustment: false };
   let busy = false;
 
@@ -63,13 +63,20 @@ function create({ read, write, isGameFront, currentGameId, sample, limits, apply
   const gameMap = () => ({ ...((read() || {}).gameAutoTdp || {}) });
 
   function effectiveTargetFrom(cfg, gameId = currentGameId()) {
+    let raw = 0;
     const gm = (cfg && cfg.gameAutoTdp) || {};
     if (gameId && Object.hasOwn(gm, gameId)) {
       const v = gm[gameId];
-      return v === 0 ? 0 : TARGETS.includes(+v) ? +v : 0;
+      raw = v === 0 ? 0 : TARGETS.includes(+v) ? +v : 0;
+    } else {
+      const p = prefsFrom(cfg);
+      raw = p.enabled ? p.targetFps : 0;
     }
-    const p = prefsFrom(cfg);
-    return p.enabled ? p.targetFps : 0;
+    if (raw > 0 && typeof capTarget === 'function') {
+      const cap = capTarget(cfg, gameId);
+      if (Number.isFinite(cap) && cap > 0 && cap < raw) return cap;
+    }
+    return raw;
   }
   function effectiveTarget(gameId = currentGameId()) {
     return effectiveTargetFrom(read() || {}, gameId);

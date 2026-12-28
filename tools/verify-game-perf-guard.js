@@ -94,4 +94,11 @@ test('Anti-doublons pilote : coupe AFMF/Smooth Motion et suspend RSR/NIS pendant
   // Mode simple sans cap FPS ni OptiScaler : la résolution dynamique (DRS) en jeu est préservée
   const basic = perfGuardLib.buildDesiredOverrides({ mode: 'balanced' });
   assert.equal(basic.desired.bUseDynamicResolution, undefined);
+
+  // Fluidité ×2 (AFMF 2.1 sans OptiScaler) : coupe V-Sync, FrameRateLimit et FG interne en jeu pour éviter les conflits
+  const fluid = perfGuardLib.buildDesiredOverrides({ fluidity: { target: 'auto' } });
+  assert.equal(fluid.active, true);
+  assert.equal(fluid.desired.FrameRateLimit, '0.000000');
+  assert.equal(fluid.desired.bUseVSync, 'False');
+  assert.equal(fluid.desired.bEnableDLSSG, 'False');
 });

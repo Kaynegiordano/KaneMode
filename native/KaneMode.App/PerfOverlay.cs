@@ -170,12 +170,17 @@ public sealed class PerfOverlay : IDisposable
         if (GetSystemPowerStatus(out var ps) && ps.BatteryLifePercent <= 100 && (ps.BatteryFlag & 128) == 0) battery = ps.BatteryLifePercent;
 
         // Images/s : seul le pilote AMD les donne (« — » quand aucun jeu 3D n'est devant). Sans source
-        // (NVIDIA, Intel), pas de compteur figé : le GPU et le processeur prennent sa place
+        // (NVIDIA, Intel), pas de compteur figé : le GPU et le processeur prennent sa place.
+        // Quand AFMF est actif en jeu, ADLX remonte les images rendues : on affiche le débit effectif ×2.
         bool hasFps = !(r.TryGetProperty("fps", out var src) && src.ValueKind == JsonValueKind.False);
+        bool afmf = r.TryGetProperty("afmf", out var af) && af.ValueKind == JsonValueKind.True;
+        double? effectiveFps = hasFps && fps is double raw && afmf && raw >= 12 ? raw * 2 : fps;
         if (hasFps == _graphGpu) { _fps.Clear(); _graphGpu = !hasFps; }
-        double? sample = hasFps ? fps : gpuUse;
+        double? sample = hasFps ? effectiveFps : gpuUse;
         if (sample is double f) { _fps.Enqueue((int)Math.Round(f)); while (_fps.Count > HistorySize) _fps.Dequeue(); }
-        string? fpsText = !hasFps ? null : fps is double v ? F0(v) : "—";
+        string? fpsText = !hasFps ? null : fps is double v
+            ? (afmf && v >= 12 ? (_level >= 3 ? $"{F0(v * 2)} ({F0(v)}×2)" : $"{F0(v * 2)} ×2") : F0(v))
+            : "—";
         string? bat = battery is int b ? $"{b} %" : null;
         string? drain = discharging && watts is double w ? $"{F1(w)} W" : null;
 

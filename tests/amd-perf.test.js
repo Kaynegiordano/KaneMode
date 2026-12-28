@@ -243,3 +243,98 @@ test('ryzenadj ne passe pas --power-saving sur un profil performance/gpu et cach
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('Fluidité ×2 (AFMF 2.1 / Smooth Motion / OptiFG) : cibles VRR, exclusion Chill/Anti-Lag et anti-doublon OptiFG', () => {
+  const autoTdp = require('../host/lib/auto-tdp');
+
+  assert.equal(amdPerf.normalizeGameFluidity(null), null);
+  assert.equal(amdPerf.normalizeGameFluidity('off'), null);
+  assert.equal(amdPerf.normalizeGameFluidity({ target: 'bad' }), null);
+  assert.deepEqual(amdPerf.normalizeGameFluidity(true), { target: 'auto', fastMotion: 'repeat', searchMode: 'auto' });
+  assert.deepEqual(amdPerf.normalizeGameFluidity({ target: 90, fastMotion: 'blend', searchMode: 'high' }), {
+    target: 90,
+    fastMotion: 'blend',
+    searchMode: 'high',
+  });
+
+  // 1. ROG Ally X (120 Hz VRR, console portable AMD) : Adaptatif VRR → 58×2 = 116 i/s, mode Performance iGPU (2), Chill 58 (donc Anti-Lag OFF)
+  const allyAuto = amdPerf.resolveFluidityPlan({ target: 'auto' }, {
+    screenHz: 120,
+    vrr: true,
+    vendor: 'amd',
+    isHandheld: true,
+    optiFg: false,
+  });
+  assert.equal(allyAuto.active, true);
+  assert.equal(allyAuto.engine, 'afmf');
+  assert.equal(allyAuto.useDriverFg, true);
+  assert.equal(allyAuto.baseFps, 58);
+  assert.equal(allyAuto.targetFps, 116);
+  assert.equal(allyAuto.driverFpsCap, 58);
+  assert.equal(allyAuto.useAntiLag, false); // Chill et Anti-Lag sont mutuellement exclusifs dans ADLX
+  assert.equal(allyAuto.afmfPerfMode, 2); // AFMF_PERFORMANCE_MODE_PERFORMANCE sur iGPU
+  assert.equal(allyAuto.enableFfxUpgrade, true);
+
+  // 2. ROG Ally X : Équilibré 90 i/s → 45×2 = 90 i/s
+  const ally90 = amdPerf.resolveFluidityPlan({ target: 90, fastMotion: 'blend' }, {
+    screenHz: 120,
+    vrr: true,
+    vendor: 'amd',
+    isHandheld: true,
+  });
+  assert.equal(ally90.baseFps, 45);
+  assert.equal(ally90.targetFps, 90);
+  assert.equal(ally90.driverFpsCap, 45);
+  assert.equal(ally90.afmfFastMotion, 1);
+
+  // 3. Mode sans plafond (target: 0) : Chill coupé (0), Anti-Lag activé !
+  const uncapped = amdPerf.resolveFluidityPlan({ target: 0 }, {
+    screenHz: 120,
+    vrr: true,
+    vendor: 'amd',
+    isHandheld: true,
+  });
+  assert.equal(uncapped.driverFpsCap, 0);
+  assert.equal(uncapped.useAntiLag, true);
+
+  // 4. Anti-doublon OptiScaler FG : AFMF reste coupé (useDriverFg = false) et le plafond vise la sortie doublée (116 i/s)
+  const withOptiFg = amdPerf.resolveFluidityPlan({ target: 'auto' }, {
+    screenHz: 120,
+    vrr: true,
+    vendor: 'amd',
+    isHandheld: true,
+    optiFg: true,
+  });
+  assert.equal(withOptiFg.engine, 'optifg');
+  assert.equal(withOptiFg.useDriverFg, false);
+  assert.equal(withOptiFg.driverFpsCap, 116);
+
+  // 5. NVIDIA Smooth Motion sur PC fixe : Smooth Motion + Faible latence simultanés
+  const nv = amdPerf.resolveFluidityPlan({ target: 'auto' }, {
+    screenHz: 144,
+    vrr: true,
+    vendor: 'nvidia',
+    isHandheld: false,
+  });
+  assert.equal(nv.fgFeature, 'smooth');
+  assert.equal(nv.baseFps, 70);
+  assert.equal(nv.targetFps, 140);
+  assert.equal(nv.useAntiLag, true);
+
+  // 6. Auto-TDP : borne automatiquement sa cible d'images rendues (60 → 45) quand AFMF bride les images rendues à 45
+  let cfg = { autoTdp: { enabled: true, targetFps: 60 }, gameFluidity: { 'steam:1': { target: 90 } } };
+  const ctrl = autoTdp.create({
+    read: () => cfg,
+    write: next => { cfg = next; },
+    isGameFront: () => true,
+    currentGameId: () => 'steam:1',
+    sample: async () => null,
+    limits: async () => null,
+    applyTdp: async () => {},
+    capTarget: (c, id) => {
+      const p = amdPerf.resolveFluidityPlan((c.gameFluidity || {})[id], { screenHz: 120, vrr: true, vendor: 'amd', isHandheld: true });
+      return p.active && p.useDriverFg && p.renderedFpsCap > 0 ? p.renderedFpsCap : 0;
+    },
+  });
+  assert.equal(ctrl.effectiveTarget('steam:1'), 45);
+});

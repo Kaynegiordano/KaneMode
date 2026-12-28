@@ -23,8 +23,13 @@ function paint() {
   const p = monitorPrefs();
   const cells = [];
   const afmf = gfx && gfx.afmf && gfx.afmf.on;
-  // Images par seconde : seul le pilote AMD les donne (ADLX), pas NVIDIA ni Intel
-  if (p.fps && gfx && gfx.available && gfx.vendor === 'amd') cells.push(['fps', gpu && gpu.fps != null ? String(gpu.fps) : '—', afmf ? 'i/s rendues' : 'i/s']);
+  // Images par seconde : seul le pilote AMD les donne (ADLX), pas NVIDIA ni Intel ; avec AFMF actif, affiche le total ×2
+  if (p.fps && gfx && gfx.available && gfx.vendor === 'amd') {
+    const raw = gpu && gpu.fps != null ? gpu.fps : null;
+    const shown = raw != null ? (afmf && raw >= 12 ? String(raw * 2) : String(raw)) : '—';
+    const sub = afmf && raw != null && raw >= 12 ? `${raw}×2 AFMF` : (afmf ? t('i/s AFMF') : 'i/s');
+    cells.push(['fps', shown, sub]);
+  }
   if (p.gpu && gpu && gpu.gpuUsage != null) cells.push(['gpu', `${gpu.gpuUsage} %`, gpu.gpuTemp != null ? `GPU ${gpu.gpuTemp} °C` : 'GPU']);
   if (p.cpu && live && live.mhz) cells.push(['cpu', (live.mhz / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' GHz', live.load != null ? `CPU ${live.load} %` : 'CPU']);
   if (p.power) {
