@@ -302,9 +302,9 @@ public sealed class XInputPads : IDisposable
                 string bat = PollBatteries();
                 if (bat != _batteryJson) { _batteryJson = bat; BatteryChanged?.Invoke(bat); }
             }
-            // Mode souris ou clavier virtuel ouvert : ~83 Hz (curseur/saisie fluides) ; interface : 60 Hz ;
-            // arrière-plan (jeu avec raccourcis / bureau / émulateur) : 20 Hz (50 ms) ; sinon veille 150 ms
-            Thread.Sleep(_mouse || overlayActive ? 12 : ours ? 16 : focus == Focus.Desktop || QuitArmed || shortcutWatch ? 50 : 150);
+            // Interface active : ~120 Hz (8 ms, capte les appuis brefs micro-switch sans latence) ;
+            // mode souris ou clavier virtuel : ~83 Hz (12 ms) ; arrière-plan : 20 Hz (50 ms) ; sinon veille 150 ms
+            Thread.Sleep(ours ? 8 : _mouse || overlayActive ? 12 : focus == Focus.Desktop || QuitArmed || shortcutWatch ? 50 : 150);
         }
         _mouseInput.SetActive(false);
     }

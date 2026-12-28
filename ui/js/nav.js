@@ -22,10 +22,12 @@ export function suspendNavigation() {
   // Un moteur qui ne s'ouvre pas ne doit pas bloquer définitivement l'interface.
   handoffTimer = setTimeout(resumeNavigation, 20000);
 }
-export function resumeNavigation() {
+export function resumeNavigation({ fromBackground = false } = {}) {
   clearTimeout(handoffTimer); handoffTimer = 0;
+  const wasSuspended = bgSuspended || fromBackground;
   bgSuspended = false;
-  inputGate.resume(); swallow = true;
+  inputGate.resume();
+  if (wasSuspended) swallow = true;
 }
 native.on(m => {
   if (m.type === 'native') {
@@ -36,14 +38,14 @@ native.on(m => {
     inputGate.suspend(); swallow = true;
     for (const k in startAt) delete startAt[k];
     clearTimeout(handoffTimer); handoffTimer = 0;
-  } else if (m.type === 'resume') resumeNavigation();
+  } else if (m.type === 'resume') resumeNavigation({ fromBackground: true });
   else if (m.type === 'system-osk') {
     systemOskOpen = !!m.open;
     swallow = true;
     for (const k in startAt) delete startAt[k];
   }
 });
-window.addEventListener('focus', () => { if (bgSuspended && !handoffTimer && !document.hidden) resumeNavigation(); });
+window.addEventListener('focus', () => { if (bgSuspended && !handoffTimer && !document.hidden) resumeNavigation({ fromBackground: true }); });
 document.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') lastTouchAt = performance.now(); }, true);
 document.addEventListener('pointermove', e => { if (e.pointerType === 'touch') lastTouchAt = performance.now(); }, true);
 
@@ -186,9 +188,12 @@ export function focusIn(root, key, opts) {
 
 // Place de l'élément sélectionné dans le contenu de la page (voir move)
 let spot = null;
+// Colonne horizontale mémorisée lors d'une série de déplacements verticaux (évite de dériver vers la gauche/droite)
+let anchorX = null;
 const spotOnScreen = () => spot && { x: spot.x, y: spot.y - (spot.sc ? spot.sc.scrollTop * spot.k : 0) };
-export function setFocus(target, { scroll = true, sound = true } = {}) {
+export function setFocus(target, { scroll = true, sound = true, keepAnchor = false } = {}) {
   if (!target) return;
+  if (!keepAnchor) anchorX = null;
   if (target !== focused) {
     if (focused) focused.classList.remove('focused');
     focused = target;
@@ -263,8 +268,8 @@ export function scrollToPos(sc, axis, want, instant) {
     anim.t = now;
     const d = anim.target - pos;
     if (Math.abs(d) < 1) { clearTimeout(anim.timer); set(anim.target); anims.delete(sc); return; }
-    // Rattrapage exponentiel indépendant de la fréquence de l'écran (60 ou 120 Hz)
-    let move = d * (1 - Math.pow(0.78, dt / 16.7));
+    // Rattrapage exponentiel indépendant de la fréquence de l'écran (60 ou 120 Hz), vif et sans à-coup
+    let move = d * (1 - Math.pow(0.70, dt / 16.7));
     if (Math.abs(move) < 1) move = Math.sign(d);
     const next = Math.max(0, Math.min(anim.max, pos + move));
     set(next);
@@ -356,7 +361,11 @@ export function move(dir, { repeat = false } = {}) {
             candidate = group.children[next];
           }
         } else {
-          candidate = dir === 'right' ? focused.nextElementSibling : focused.previousElementSibling;
+          let sib = dir === 'right' ? focused.nextElementSibling : focused.previousElementSibling;
+          while (sib && (!sib.hasAttribute('data-nav') || sib.hidden || sib.disabled)) {
+            sib = dir === 'right' ? sib.nextElementSibling : sib.previousElementSibling;
+          }
+          candidate = sib;
         }
       } else if (isGrid) {
         const columns = gridColumns(group);
@@ -366,7 +375,7 @@ export function move(dir, { repeat = false } = {}) {
         // Dernière ligne incomplète : garder la colonne la plus proche.
         if (!candidate && dir === 'down' && Math.floor(index / columns) < Math.floor((group.children.length - 1) / columns)) candidate = group.lastElementChild;
       }
-      if (candidate && candidate.hasAttribute('data-nav') && !candidate.hidden) return setFocus(candidate);
+      if (candidate && candidate.hasAttribute('data-nav') && !candidate.hidden) return setFocus(candidate, { keepAnchor: dir === 'up' || dir === 'down' });
     }
   }
   let items = navItems();
@@ -406,6 +415,12 @@ export function move(dir, { repeat = false } = {}) {
   if (vertical && curRow) items = items.filter(e => !curRow.contains(e));
   const r = focused.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  if (vertical) {
+    if (anchorX == null) anchorX = cx;
+  } else {
+    anchorX = null;
+  }
+  const refX = vertical && anchorX != null ? anchorX : cx;
   // Grande grille (Bibliothèque / Émulation) : éviter de mesurer 500 cartes hors écran en entrant depuis le haut/bas
   const gridLimits = new Map();
   const cands = [];
@@ -438,9 +453,10 @@ export function move(dir, { repeat = false } = {}) {
     } else {
       if (dir === 'down' ? ey <= cy + 1 : ey >= cy - 1) continue;
       gap = dir === 'down' ? c.top - r.bottom : r.top - c.bottom;
-      // Un élément dans la même colonne passe avant un élément décalé
+      // Un élément dans la même colonne passe toujours devant un élément décalé, tout en départageant
+      // plusieurs éléments superposés par leur proximité avec la colonne visée (refX).
       const overlap = Math.min(c.right, r.right) - Math.max(c.left, r.left);
-      off = overlap > 0 ? 0 : Math.abs(ex - cx);
+      off = overlap > 0 ? Math.abs(ex - refX) * 0.25 : 140 + Math.abs(ex - refX);
     }
     cands.push({ e, gap: Math.max(gap, 0), off });
   }
@@ -465,8 +481,10 @@ export function move(dir, { repeat = false } = {}) {
     if (!scrolled && dir === 'up' && !repeat && !zone && !state.layers.length && hooks.statusUp) hooks.statusUp();
     return;
   }
-  const min = Math.min(...cands.map(c => c.gap));
-  let next = cands.filter(c => c.gap <= min + 30).sort((a, b) => a.off - b.off || a.gap - b.gap)[0].e;
+  // Score spatial pondéré : évite qu'un petit bouton décalé de 500 px ne vole le focus à la vraie carte
+  // située juste dans l'axe un peu plus bas, tout en respectant l'ordre naturel des rangées.
+  const weight = vertical ? 1.8 : 2.5;
+  let next = cands.slice().sort((a, b) => (a.gap + a.off * weight) - (b.gap + b.off * weight) || a.gap - b.gap || a.off - b.off)[0].e;
   // Retour dans une rangée, un sélecteur ou une zone déjà visitée : on retrouve l'élément actif ou quitté
   if (vertical) {
     const row = next.closest('.row');
@@ -480,7 +498,7 @@ export function move(dir, { repeat = false } = {}) {
     const z = next.closest('[data-zone]');
     if (z && z !== zone) next = lastOf(z, items) || next;
   }
-  setFocus(next);
+  setFocus(next, { keepAnchor: vertical });
 }
 
 function nudgeScroll(from, dir) {
@@ -531,7 +549,9 @@ export function press(k, opts) {
   if (!owner && hooks.button && hooks.button(k, opts) === true) return;
   if (DIRS.includes(k)) return move(k, opts);
   switch (k) {
-    case 'a': return activate(focused);
+    case 'a':
+      if (!focused || !focused.isConnected || !scope().contains(focused)) { focusIn(scope()); return; }
+      return activate(focused);
     case 'b': return back();
     case 'menu':
       if (L && L.name === 'menu') return closeLayer(L);
@@ -692,7 +712,7 @@ const padAction = k => (k === 'select' ? (settings.padSwap ? 'view' : 'menu') : 
 const padButton = k => (k === 'menu' ? (settings.padSwap ? 'start' : 'select') : k === 'view' ? (settings.padSwap ? 'select' : 'start') : k);
 export const padLive = { id: '', buttons: [], axes: [0, 0, 0, 0], connected: 0 };
 let swallow = false;
-addEventListener('focus', resumeNavigation);
+addEventListener('focus', () => { if (bgSuspended && !handoffTimer && !document.hidden) resumeNavigation({ fromBackground: true }); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) swallow = true; });
 const armed = {};
 // Certains pilotes signalent un stick en butée tant qu'il n'a pas bougé :
@@ -720,11 +740,13 @@ export function setNativePads(list) {
   }));
   // Retour du multitâche (l'app native n'envoie une liste non vide que lorsque KaneMode est devant) :
   // si l'évènement de premier plan est arrivé directement sur WebView2 sans réveiller WPF, on reprend.
-  if (next.length && bgSuspended && !handoffTimer && !document.hidden) { bgSuspended = false; inputGate.resume(); }
+  const returning = next.length && bgSuspended && !handoffTimer && !document.hidden;
+  if (returning) { bgSuspended = false; inputGate.resume(); }
   // Dès qu'une vraie manette est présente au lancement, l'interface démarre en mode console (icônes manette, curseur masqué)
   if (next.length && state.input === 'kbd' && !input.last) setInput('pad', next.some(p => isSony(p.id)) ? 'ps' : 'xbox');
-  // Retour au premier plan : un bouton encore enfoncé (celui qui a quitté KanePlay ou le multitâche) ne compte pas
-  if (next.length && !xpads.length) swallow = true;
+  // Retour d'arrière-plan seulement : un bouton encore enfoncé (celui qui a quitté KanePlay ou le multitâche) ne compte pas,
+  // sans jamais avaler le premier appui légitime d'une manette qui vient juste de se connecter dans KaneMode actif.
+  if (returning && !xpads.length) swallow = true;
   xpads = next;
   // Traité tout de suite, sans attendre l'image suivante (voir readPads)
   readPads();
@@ -742,19 +764,26 @@ function logSource(p) {
 
 // État de chaque bouton, par manette (une manette fantôme au bouton bloqué ne gêne pas les autres)
 const heldBy = {};
+// Compteur d'étapes de répétition (pour accélérer doucement dans les longues listes) et anti-rebond du stick
+const repeatSteps = {}, stickState = {};
 // Dernier appui et dernière répétition de chaque action, toutes manettes : la même pression vue par
-// l'app et par WebView2 n'agit qu'une fois
-const lastPress = {}, lastRepeat = {};
-const SAME_PRESS_MS = 90;
+// l'app et par WebView2 n'agit qu'une fois, sans jamais rejeter deux appuis rapides sur la même manette.
+const lastPress = {}, lastPressSource = {}, lastRepeat = {};
+const CROSS_SOURCE_DEDUP_MS = 90;
+const SAME_SOURCE_DEBOUNCE_MS = 24;
+const REPEAT_INITIAL_MS = 300;
+const REPEAT_BASE_MS = 95;
+const REPEAT_FAST_MS = 68;
+const STICK_ON = 0.45, STICK_OFF = 0.30, STICK_SNAPBACK_MS = 65, STICK_SNAPBACK_ON = 0.64;
+const OPPOSITE_DIR = { left: 'right', right: 'left', up: 'down', down: 'up' };
 
 // Lecture des manettes à chaque image. Quand Chromium croit la page masquée (fenêtre recouverte,
 // retour de KanePlay), requestAnimationFrame s'arrête : une minuterie prend alors le relais, et les
 // messages de manette de l'app sont traités dès leur arrivée.
 let lastRead = 0;
 // Allègement (2.4.0) : quand l'app fournit les manettes (XInput et HID, messages `xpad` traités dès
-// leur arrivée), WebView2 n'est plus lu à chaque image (120 fois par seconde sur la ROG Ally) mais
-// 20 fois par seconde, 60 tant qu'une direction est tenue (répétition). Sans manette de l'app
-// (manette PlayStation, navigateur), lecture à chaque image comme avant.
+// leur arrivée), WebView2 est lu à 20 Hz au repos, et à 60 Hz sans bride dès qu'une direction est tenue
+// (répétition parfaitement régulière sans à-coups).
 let rafOn = false, padTimer = 0;
 const nativeFeed = () => xpads.length > 0;
 function poll() {
@@ -767,7 +796,8 @@ function tickPads() {
   padTimer = 0;
   // Interface masquée derrière un jeu : zéro réveil JS (sauf mode souris actif)
   if (isUiPaused() && !mouseMode.on) return;
-  if (performance.now() - lastRead > (nativeFeed() ? 40 : 100) && (!isUiPaused() || xpads.length || mouseMode.on)) readPads();
+  const holding = Object.keys(heldBy).length > 0;
+  if ((holding || performance.now() - lastRead > (nativeFeed() ? 40 : 100)) && (!isUiPaused() || xpads.length || mouseMode.on)) readPads();
   if (!rafOn && !nativeFeed() && canNavigate() && !isUiPaused()) { rafOn = true; requestAnimationFrame(poll); }
   padTimer = setTimeout(tickPads, canNavigate() && Object.keys(heldBy).length ? 16 : 50);
 }
@@ -804,17 +834,27 @@ function readPads() {
     collectPadButtons(p, down);
     const x = axis(p, 0), y = axis(p, 1);
     const [rx, ry] = rightStickAxes(p);
-    // Stick analogique : une seule direction cardinale dominante à la fois (avec hystérésis),
-    // pour qu'incliner le stick vers le bas en biais ne déclenche jamais Gauche/Droite en même temps.
-    if (Math.abs(x) > 0.55 || Math.abs(y) > 0.55) {
-      const prevH = heldBy[p.index + ':left'] || heldBy[p.index + ':right'];
-      const prevV = heldBy[p.index + ':up'] || heldBy[p.index + ':down'];
-      const horiz = prevH && !prevV ? Math.abs(x) >= Math.abs(y) * 0.85
-        : prevV && !prevH ? Math.abs(x) > Math.abs(y) * 1.18
-        : Math.abs(x) > Math.abs(y);
-      if (horiz && Math.abs(x) > 0.55) down.add(x < 0 ? 'left' : 'right');
-      else if (!horiz && Math.abs(y) > 0.55) down.add(y < 0 ? 'up' : 'down');
+    // Stick analogique : seuil vif (0,45) avec hystérésis de relâchement (0,30) et protection anti-rebond
+    // (snap-back) pour que lâcher un coup de stick franc ne déclenche jamais la direction opposée.
+    const st = stickState[p.index] || (stickState[p.index] = { dir: null, releasedDir: null, releasedAt: -1e9 });
+    const ax = Math.abs(x), ay = Math.abs(y);
+    const activeH = st.dir === 'left' || st.dir === 'right';
+    const activeV = st.dir === 'up' || st.dir === 'down';
+    const threshX = activeH ? STICK_OFF : STICK_ON;
+    const threshY = activeV ? STICK_OFF : STICK_ON;
+    let stickDir = null;
+    if (ax > threshX || ay > threshY) {
+      const horiz = activeH ? ax >= ay * 0.82 : activeV ? ax > ay * 1.22 : ax >= ay;
+      if (horiz && ax > threshX) stickDir = x < 0 ? 'left' : 'right';
+      else if (!horiz && ay > threshY) stickDir = y < 0 ? 'up' : 'down';
+      if (stickDir && st.releasedDir && stickDir === OPPOSITE_DIR[st.releasedDir] && now - st.releasedAt < STICK_SNAPBACK_MS) {
+        const mag = (stickDir === 'left' || stickDir === 'right') ? ax : ay;
+        if (mag < STICK_SNAPBACK_ON) stickDir = null;
+      }
     }
+    if (st.dir && !stickDir) { st.releasedDir = st.dir; st.releasedAt = now; }
+    st.dir = stickDir;
+    if (stickDir) down.add(stickDir);
     if (down.size) lastRealPadAt = now;
     if (down.size || !source) {
       source = p;
@@ -826,6 +866,7 @@ function readPads() {
     // action de Start au relâchement (4.32 : la souris s'activait en quittant un jeu)
     const chord = startAt[p.index + ':start'];
     if (chord && [...down].some(k => k !== 'start')) chord.chord = true;
+    const srcTag = p.native ? 'native:' + p.index : 'web:' + p.index;
     for (const k of down) {
       const id = p.index + ':' + k;
       seen.add(id);
@@ -833,25 +874,31 @@ function readPads() {
       // La souris est un contrôle supplémentaire : la navigation à la manette reste disponible.
       if (swallow) { heldBy[id] = Infinity; continue; }
       if (!heldBy[id]) {
-        heldBy[id] = now + 380; // délai avant répétition
+        heldBy[id] = now + REPEAT_INITIAL_MS; // délai avant répétition
+        repeatSteps[id] = 0;
         // Start agit au relâchement : maintenu 1 s, il active le mode souris (app native)
         if (k === 'start') { startAt[id] = { t: now, mode: mouseMode.on, chord: down.size > 1 }; continue; }
-        if (now - (lastPress[k] || -1e9) < SAME_PRESS_MS) continue;
+        const minGap = lastPressSource[k] === srcTag ? SAME_SOURCE_DEBOUNCE_MS : CROSS_SOURCE_DEDUP_MS;
+        if (now - (lastPress[k] || -1e9) < minGap) continue;
         lastPress[k] = now;
+        lastPressSource[k] = srcTag;
         if (p.native && !document.hasFocus()) native.send('refocus');
         logSource(p);
         setInput('pad', isSony(p.id) ? 'ps' : 'xbox');
         press(padAction(k));
       } else if (DIRS.includes(k) && now >= heldBy[id]) {
-        heldBy[id] = now + 90;
-        if (now - (lastRepeat[k] || -1e9) < 60) continue;
+        const step = (repeatSteps[id] || 0) + 1;
+        repeatSteps[id] = step;
+        const interval = step >= 8 ? REPEAT_FAST_MS : REPEAT_BASE_MS;
+        heldBy[id] = now + interval;
+        if (now - (lastRepeat[k] || -1e9) < 52) continue;
         lastRepeat[k] = now;
         press(k, { repeat: true });
       }
     }
   }
   swallow = false;
-  for (const id in heldBy) if (!seen.has(id)) delete heldBy[id];
+  for (const id in heldBy) if (!seen.has(id)) { delete heldBy[id]; delete repeatSteps[id]; }
   if (mouseMode.on) relayMouse(web, now);
   // Start relâché : appui court = son action (accès rapide ou menu) ; appui long = mode souris
   for (const id in startAt) {
@@ -863,7 +910,7 @@ function readPads() {
     }
     const held = now - startAt[id].t, chorded = startAt[id].chord;
     delete startAt[id];
-    if (chorded || held >= START_HOLD_MS || now - (lastPress.start || -1e9) < SAME_PRESS_MS) continue;
+    if (chorded || held >= START_HOLD_MS || now - (lastPress.start || -1e9) < CROSS_SOURCE_DEDUP_MS) continue;
     lastPress.start = now;
     press(padAction('start'));
   }
@@ -904,7 +951,7 @@ function relayMouse(web, now) {
 native.on(m => {
   if (m.type !== 'pads-reset') return;
   xpads = [];
-  for (const o of [heldBy, lastPress, lastRepeat, armed, startAt]) for (const k in o) delete o[k];
+  for (const o of [heldBy, repeatSteps, stickState, lastPress, lastPressSource, lastRepeat, armed, startAt]) for (const k in o) delete o[k];
   swallow = true;
   logged.clear();
 });

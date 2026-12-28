@@ -188,4 +188,9 @@ test('Game Bar & frÃ©quence 120 Hz : aucune reprise de focus sur la Game Bar, sÃ
   assert.match(scView, /PlayStation/);
   assert.match(scView, /Nintendo/);
   assert.match(read('ui', 'js', 'pages', 'settings.js'), /\['shortcuts', 'i-info', t\('Raccourcis manettes'\)/);
+  const nav = read('ui', 'js', 'nav.js');
+  assert.match(nav, /SAME_SOURCE_DEBOUNCE_MS/);
+  assert.match(nav, /STICK_SNAPBACK_MS/);
+  assert.match(nav, /const holding = Object\.keys\(heldBy\)\.length > 0;/);
+  assert.match(read('native', 'KaneMode.App', 'XInputPads.cs'), /Thread\.Sleep\(ours \? 8 :/);
 });
