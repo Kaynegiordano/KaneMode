@@ -147,6 +147,33 @@ public static class Native
     public static bool IsCloaked(IntPtr hwnd) =>
         DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GUITHREADINFO
+    {
+        public int cbSize, flags;
+        public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret;
+        public RECT rcCaret;
+    }
+    [DllImport("user32.dll")]
+    private static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
+
+    /// <summary>
+    /// Fenêtre au premier plan, avec repli sur GetGUIThreadInfo(0) lorsque Windows renvoie NULL
+    /// (cas fréquent sur Windows 11 quand la Xbox Game Bar ou une superposition UWP a le focus).
+    /// </summary>
+    public static IntPtr GetForegroundOrGuiWindow()
+    {
+        IntPtr f = GetForegroundWindow();
+        if (f != IntPtr.Zero) return f;
+        var gti = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        if (GetGUIThreadInfo(0, ref gti))
+        {
+            if (gti.hwndActive != IntPtr.Zero) return gti.hwndActive;
+            if (gti.hwndFocus != IntPtr.Zero) return gti.hwndFocus;
+        }
+        return IntPtr.Zero;
+    }
+
     private static readonly HashSet<string> TaskViewClasses = new(StringComparer.OrdinalIgnoreCase)
     {
         "XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "TaskListThumbnailWnd", "TaskSwitcherWnd", "TaskSwitcherOverlayWnd",
@@ -165,6 +192,12 @@ public static class Native
         "TextInputHost", "CredentialUIBroker", "LockApp", "ArmouryCrateSE", "ArmouryCrate.UserSessionHelper",
     };
 
+    private static bool IsGameBarProcess(string proc) =>
+        !string.IsNullOrEmpty(proc) && (
+            proc.Contains("GameBar", StringComparison.OrdinalIgnoreCase)
+            || proc.Contains("GamingOverlay", StringComparison.OrdinalIgnoreCase)
+            || proc.Equals("KaneMode.Widget", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Vrai si `hwnd` est la fenêtre active du Multitâche / Vue des tâches de Windows.</summary>
     public static bool IsTaskView(IntPtr hwnd)
     {
@@ -176,6 +209,20 @@ public static class Native
         if (w < 200 || h < 120) return false;
         string cls = WindowClass(hwnd), rootCls = root == hwnd ? cls : WindowClass(root);
         return TaskViewClasses.Contains(cls) || TaskViewClasses.Contains(rootCls);
+    }
+
+    /// <summary>
+    /// Vrai uniquement si `hwnd` est la fenêtre du Multitâche (Vue des tâches) qui vient de se refermer
+    /// (masquée / cloaked) en restant accrochée au premier plan.
+    /// </summary>
+    public static bool IsClosedTaskView(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return false;
+        IntPtr root = RootWindow(hwnd);
+        if (root == IntPtr.Zero) root = hwnd;
+        string cls = WindowClass(hwnd), rootCls = root == hwnd ? cls : WindowClass(root);
+        if (!TaskViewClasses.Contains(cls) && !TaskViewClasses.Contains(rootCls)) return false;
+        return !IsWindowVisible(root) || IsCloaked(root);
     }
 
     /// <summary>
@@ -191,22 +238,22 @@ public static class Native
         if (root == IntPtr.Zero) root = hwnd;
         string cls = WindowClass(hwnd), rootCls = root == hwnd ? cls : WindowClass(root);
         if (stagingGrace && (cls == "ForegroundStaging" || rootCls == "ForegroundStaging")) return true;
+        string proc = ProcessName(WindowProcessId(root));
+        string childProc = hwnd != root ? ProcessName(WindowProcessId(hwnd)) : "";
+        // Sur Windows 11, la Game Bar / ses widgets UWP peuvent signaler DWMWA_CLOAKED ou 0×0 en transition
+        // tout en détenant activement le premier plan : ne jamais les rétrograder en focus orphelin.
+        if ((IsGameBarProcess(proc) || IsGameBarProcess(childProc)) && IsWindowVisible(root)) return true;
         if (!IsWindowVisible(root) || IsCloaked(root)) return false;
         var (w, h) = WindowSize(root);
         if (w <= 0 || h <= 0) return false;
         if (SystemOverlayClasses.Contains(cls) || SystemOverlayClasses.Contains(rootCls)) return true;
-        string proc = ProcessName(WindowProcessId(root));
-        if (SystemOverlayProcesses.Contains(proc)) return true;
-        if (hwnd != root)
-        {
-            string childProc = ProcessName(WindowProcessId(hwnd));
-            if (SystemOverlayProcesses.Contains(childProc)) return true;
-        }
+        if (SystemOverlayProcesses.Contains(proc) || SystemOverlayProcesses.Contains(childProc)) return true;
         // Fenêtre hôte UWP (ApplicationFrameHost) hébergeant la Game Bar ou l'un de ses widgets
         if (rootCls == "ApplicationFrameWindow")
         {
             string title = WindowTitle(root);
             if (title.Contains("Game Bar", StringComparison.OrdinalIgnoreCase)
+                || title.Contains("Xbox", StringComparison.OrdinalIgnoreCase)
                 || title.Contains("KaneMode", StringComparison.OrdinalIgnoreCase))
                 return true;
         }
@@ -236,7 +283,7 @@ public static class Native
             var (w, ht) = WindowSize(h);
             if (w <= 1 || ht <= 1) return true;
             if (targetValid && h == targetRoot) { above = true; return false; }
-            if (w >= 200 && ht >= 120 && (SystemOverlayClasses.Contains(WindowClass(h)) || SystemOverlayProcesses.Contains(ProcessName(pid))))
+            if (w >= 200 && ht >= 120 && (SystemOverlayClasses.Contains(WindowClass(h)) || SystemOverlayProcesses.Contains(ProcessName(pid)) || IsGameBarProcess(ProcessName(pid))))
             {
                 above = true;
                 return false;

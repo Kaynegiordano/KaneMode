@@ -798,6 +798,7 @@ hooks.button = k => {
 let timers = [];
 function start() {
   stop();
+  if (WIDGET) toApp('widget-visibility', { visible: true }).catch(() => {});
   loadSys(); loadGfx().then(loadLive); loadGame(); loadInfo();
   // Réglages relus seulement quand aucun panneau n'est ouvert (l'utilisateur règle)
   const idle = fn => () => { if (!sheet) fn(); };
@@ -805,8 +806,15 @@ function start() {
     setInterval(idle(() => loadGfx()), 20000), setInterval(idle(loadInfo), 60000)];
 }
 function stop() { timers.forEach(clearInterval); timers = []; }
-// Game Bar fermée : plus de mesures ni de requêtes
-document.addEventListener('visibilitychange', () => (document.hidden ? stop() : start()));
+// Game Bar fermée : plus de mesures ni de requêtes, et KaneMode est prévenu immédiatement
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stop();
+    if (WIDGET) toApp('widget-visibility', { visible: false }).catch(() => {});
+  } else {
+    start();
+  }
+});
 
 // B ou rond (Échap au clavier), sans panneau ouvert : la Game Bar se ferme et le jeu reprend
 hooks.back = () => {

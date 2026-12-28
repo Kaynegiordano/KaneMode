@@ -4,7 +4,7 @@ import { t } from './i18n.js';
 import { esc } from './core.js';
 import { dialog } from './widgets.js';
 
-export async function showWhatsNew(version = '5.1.13') {
+export async function showWhatsNew(version = '5.1.14') {
   const items = [
     [t('Correction Game Bar, accès direct au 120 Hz & Raccourcis manettes'), t('La Game Bar et ses widgets (dont le widget KaneMode) ne sont plus refermés involontairement par une reprise de focus de KaneMode, la fréquence de l’écran (60 / 120 Hz+) est toujours accessible dans l’accès rapide et dans Paramètres → Son et image, les changements de fréquence et de résolution conservent le 120 Hz sans retomber à 60 Hz, les cibles Auto-TDP / Fluidité ×2 montent jusqu’à 120 i/s, et un nouvel onglet Paramètres → Raccourcis manettes (aussi accessible depuis l’accès rapide) affiche tous les raccourcis adaptés à votre manette (ROG Ally / Ally X, Xbox, PlayStation, Nintendo).')],
     [t('Fluidité ×2 par jeu (AFMF 2.1 calibré ROG Ally X) & Streaming VRR 120 Hz'), t('Nouveau mode « Fluidité ×2 » par jeu inspiré de MAKO : active AMD AFMF 2.1 (profil iGPU Performance + anti-bavure + mises à niveau FidelityFX) ou NVIDIA Smooth Motion uniquement lorsque le jeu est au premier plan, cale les vraies images sur la fenêtre FreeSync VRR (45×2 → 90 i/s ou 58×2 → 116 i/s), évite tout doublon avec OptiScaler FG et coupe tout dès le retour aux menus (compatible jeux à anti-triche). Moteur KanePlay optimisé pour le VRR 120 Hz sans scan Wi-Fi ni EcoQoS.')],

@@ -31,7 +31,7 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   assert.match(read('native', 'KaneMode.App', 'HidGamepads.cs'), /DeviceTree\.IsVirtual\(instance\)/);
   const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
   assert.match(mw, /g\.Id\.StartsWith\("rom:", StringComparison\.Ordinal\)\)\) return VirtualXbox\.Use\.RealPads;/);
-  assert.match(mw, /if \(IsSystemOverlayActive\(Native\.GetForegroundWindow\(\)\)\) return VirtualXbox\.Use\.Overlay;/);
+  assert.match(mw, /if \(fg == IntPtr\.Zero \|\| IsSystemOverlayActive\(fg\)\) return VirtualXbox\.Use\.Overlay;/);
   assert.match(mw, /_xbox\.Dispose\(\); _pads\.Dispose\(\);/);
 });
 
@@ -165,9 +165,15 @@ test('Game Bar & fréquence 120 Hz : aucune reprise de focus sur la Game Bar, s�
   const nat = read('native', 'KaneMode.App', 'Native.cs');
   assert.match(nat, /"KaneMode\.Widget"/, 'le widget KaneMode doit être reconnu comme superposition système');
   assert.match(nat, /public static bool IsWindowBehind\(IntPtr me, IntPtr target\)/);
+  assert.match(nat, /public static bool IsClosedTaskView\(IntPtr hwnd\)/);
+  assert.match(nat, /public static IntPtr GetForegroundOrGuiWindow\(\)/);
   assert.match(nat, /SystemOverlayProcesses\.Contains\(ProcessName\(pid\)\)/);
   const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
   assert.match(mw, /if \(top == me\) return Native\.IsAppWindow\(f\) && Native\.IsWindowBehind\(me, f\) \? XInputPads\.Focus\.Orphan : XInputPads\.Focus\.Other;/);
+  assert.match(mw, /if \(f == IntPtr\.Zero\) return XInputPads\.Focus\.Other;/);
+  assert.match(mw, /Native\.IsClosedTaskView\(f\)/);
+  assert.match(mw, /bool needFocus = _wasDeactivated \|\| _webSuspended \|\| _uiBgPaused;/);
+  assert.match(mw, /"widget-visibility"/);
   assert.match(mw, /if \(f == Hwnd \|\| IsSystemOverlayActive\(f\)\) return;/);
   assert.match(mw, /IsSystemOverlayActive\(fg\)\) return false;/);
   const qam = read('ui', 'js', 'qam.js');

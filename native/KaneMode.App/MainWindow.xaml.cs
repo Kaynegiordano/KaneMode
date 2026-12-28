@@ -47,6 +47,8 @@ public partial class MainWindow : Window
     private int _fgSeq;
     private readonly ForegroundHandoff _externalOpen = new();
     private long _systemOverlayUntil;
+    private long _widgetVisibleUntil;
+    private volatile bool _wasDeactivated;
     private (string Id, HashSet<IntPtr> Before, HashSet<IntPtr> BeforeAll, bool DirectPads, string PadMode, PadProfile? PadProfile)? _preparedLaunch;
     private void BeginExternalOpen(string? id, bool directPads = false, string padMode = "auto", PadProfile? padProfile = null)
     {
@@ -147,6 +149,7 @@ public partial class MainWindow : Window
         // Protégé contre les oscillations de focus en Xbox FSE pendant l'intro de démarrage (#boot).
         Deactivated += (_, _) =>
         {
+            _wasDeactivated = true;
             _externalOpen.Observe(false);
             UpdateIdleProtection();
             _perf.ProbeAfterReturn();
@@ -443,7 +446,8 @@ public partial class MainWindow : Window
     private bool IsSystemOverlayActive(IntPtr f)
     {
         long now = Environment.TickCount64;
-        if (now < _systemOverlayUntil) return true;
+        if (now < _systemOverlayUntil || now < _widgetVisibleUntil) return true;
+        if (f == IntPtr.Zero) f = Native.GetForegroundOrGuiWindow();
         int seq = Volatile.Read(ref _fgSeq);
         // Cache invalidé immédiatement au moindre changement de premier plan (EVENT_SYSTEM_FOREGROUND) ou après 200 ms :
         // élimine les ~150 EnumWindows + DwmGetWindowAttribute par seconde en plein jeu.
@@ -473,7 +477,8 @@ public partial class MainWindow : Window
         if (_pads.MouseMode || _osk.IsOpen) return VirtualXbox.Use.Idle;
         // Superposition système (Multitâche / Vue des tâches, Game Bar) : libérer HidHide pour que la
         // manette intégrée parle directement à Windows, tout en recopiant les manettes non-Xbox.
-        if (IsSystemOverlayActive(Native.GetForegroundWindow())) return VirtualXbox.Use.Overlay;
+        IntPtr fg = Native.GetForegroundOrGuiWindow();
+        if (fg == IntPtr.Zero || IsSystemOverlayActive(fg)) return VirtualXbox.Use.Overlay;
         return PadFocus() is XInputPads.Focus.Ours or XInputPads.Focus.Orphan ? VirtualXbox.Use.Idle : VirtualXbox.Use.Live;
     }
 
@@ -485,8 +490,8 @@ public partial class MainWindow : Window
         {
             // Journal : qui a la main pour la manette (diagnostic du mode Xbox sur la console)
             _lastPadFocus = focus;
-            IntPtr f = Native.GetForegroundWindow();
-            Log.Write($"Manette : {focus} (premier plan « {Native.WindowTitle(f)} », {Native.ProcessName(Native.WindowProcessId(f))}, {Native.WindowClass(f)})");
+            IntPtr f = Native.GetForegroundOrGuiWindow();
+            Log.Write($"Manette : {focus} (premier plan 0x{f.ToInt64():X} « {Native.WindowTitle(f)} », {Native.ProcessName(Native.WindowProcessId(f))}, {Native.WindowClass(f)}, cloaked={Native.IsCloaked(f)})");
             // Retour du multitâche ou d'une superposition Windows directement sur WebView2 (processus séparé) :
             // WPF ne déclenche pas toujours Window.Activated sur MainWindow, ce qui laissait l'interface suspendue.
             if (focus == XInputPads.Focus.Ours)
@@ -498,9 +503,11 @@ public partial class MainWindow : Window
                 _buttons.ScheduleEnsureGamepadMode(120, fullInit: false, reason: "superposition système / multitâche", throttleMs: 250);
                 _buttons.ScheduleEnsureGamepadMode(650, fullInit: false, reason: null, throttleMs: 0);
             }
-            // Multitâche ou Game Bar refermé (B / Échap) : si Windows laisse sa fenêtre masquée (cloaked)
+            // Multitâche refermé (B / Échap) : UNIQUEMENT si Windows laisse la fenêtre du Multitâche masquée (cloaked)
             // au premier plan alors que KaneMode est tout devant, reprendre proprement le focus Win32.
-            else if (focus == XInputPads.Focus.Orphan && prev is XInputPads.Focus.Other or XInputPads.Focus.Desktop or XInputPads.Focus.Hidden)
+            // Ne jamais reprendre le focus automatiquement sur NULL ou sur un autre processus (Game Bar !).
+            else if (focus == XInputPads.Focus.Orphan && prev is XInputPads.Focus.Other or XInputPads.Focus.Desktop or XInputPads.Focus.Hidden
+                && Native.IsClosedTaskView(f))
                 Dispatcher.BeginInvoke(ReclaimAfterOverlayClosedAsync);
         }
         return focus;
@@ -510,10 +517,14 @@ public partial class MainWindow : Window
     private void EnsureUiResumed()
     {
         if (!_ready || _closing || _externalOpen.Active || _game is { Cover: true }) return;
+        // Ne pas appeler Web.Focus() si KaneMode n'a jamais été désactivé (ex. Game Bar en surimpression qui n'a pas
+        // retiré le premier plan Win32 : forcer Web.Focus() refermerait aussitôt la Game Bar).
+        bool needFocus = _wasDeactivated || _webSuspended || _uiBgPaused;
+        _wasDeactivated = false;
         ResumeWebView();
         IntPtr f = Native.GetForegroundWindow();
-        if (f == Hwnd) Web.Focus();
-        _buttons.ScheduleEnsureGamepadMode(450, fullInit: false, reason: null, throttleMs: 2500);
+        if (needFocus && f == Hwnd) Web.Focus();
+        if (needFocus) _buttons.ScheduleEnsureGamepadMode(450, fullInit: false, reason: null, throttleMs: 2500);
         Post(new { type = "resume" });
         PushPadSnapshotIfOurs();
     }
@@ -521,9 +532,9 @@ public partial class MainWindow : Window
     private async void ReclaimAfterOverlayClosedAsync()
     {
         await Task.Delay(180);
-        if (!_ready || _closing || _externalOpen.Active || Environment.TickCount64 < _systemOverlayUntil) return;
-        IntPtr fg = Native.GetForegroundWindow();
-        if (IsSystemOverlayActive(fg) || ComputePadFocus() != XInputPads.Focus.Orphan) return;
+        if (!_ready || _closing || _externalOpen.Active || Environment.TickCount64 < _systemOverlayUntil || Environment.TickCount64 < _widgetVisibleUntil) return;
+        IntPtr fg = Native.GetForegroundOrGuiWindow();
+        if (!Native.IsClosedTaskView(fg) || IsSystemOverlayActive(fg) || ComputePadFocus() != XInputPads.Focus.Orphan) return;
         ReclaimForeground();
         EnsureUiResumed();
     }
@@ -532,12 +543,15 @@ public partial class MainWindow : Window
     {
         IntPtr me = _hwnd;
         if (!_ready || me == IntPtr.Zero) return XInputPads.Focus.Hidden;
-        IntPtr f = Native.GetForegroundWindow();
+        IntPtr f = Native.GetForegroundOrGuiWindow();
         long now = Environment.TickCount64;
         // Multitâche (Gaming Task View / Vue des tâches), Alt+Tab, Game Bar ou ouverture en cours (ForegroundStaging) :
         // vérifier avant même `f == me` si une superposition système visible recouvre déjà KaneMode (résultat mis en cache).
         if (IsSystemOverlayActive(f))
             return XInputPads.Focus.Other;
+        // Sur Windows 11, GetForegroundWindow() renvoie NULL (IntPtr.Zero) quand une superposition protégée
+        // (Xbox Game Bar, bande ZBID_GENUINE_WINDOWS) détient la main : ne jamais la traiter comme orpheline.
+        if (f == IntPtr.Zero) return XInputPads.Focus.Other;
         if (f == me || (f != IntPtr.Zero && Native.RootWindow(f) == me)) return XInputPads.Focus.Ours;
         // Autre fenêtre de KaneMode (curseur du mode souris) : c'est toujours nous
         if (f != IntPtr.Zero && Native.WindowProcessId(f) == (uint)Environment.ProcessId) return XInputPads.Focus.Ours;
@@ -621,6 +635,8 @@ public partial class MainWindow : Window
     /// <summary>Retour sur KaneMode (après un jeu par exemple) : focus et rafraîchissement.</summary>
     private void OnActivated()
     {
+        _wasDeactivated = false;
+        _widgetVisibleUntil = 0;
         _externalOpen.Observe(true);
         if (!_ready) return;
         ResumeWebView();
@@ -929,13 +945,14 @@ public partial class MainWindow : Window
 
     private void TriggerSystemAction(string action)
     {
-        IntPtr front = Native.GetForegroundWindow();
+        IntPtr front = Native.GetForegroundOrGuiWindow();
         bool ours = front == Hwnd || (front != IntPtr.Zero && Native.RootWindow(front) == Hwnd);
-        bool closingOverlay = Native.IsSystemOverlay(front);
+        bool closingOverlay = front == IntPtr.Zero || Native.IsSystemOverlay(front) || Environment.TickCount64 < _widgetVisibleUntil;
         switch (action)
         {
             case "gamebar":
                 StopInsisting();
+                if (closingOverlay) _widgetVisibleUntil = 0;
                 _systemOverlayUntil = closingOverlay ? 0 : Environment.TickCount64 + 2200;
                 _xbox.Wake();
                 if (!closingOverlay && _buttons.IsAllyDevice && _xbox.BuiltinOn)
@@ -1113,7 +1130,7 @@ public partial class MainWindow : Window
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e) => HandleMessage(e.WebMessageAsJson, fromWidget: false);
 
     // Ce que le widget Game Bar peut demander à l'app (le reste est réservé à l'interface de KaneMode)
-    private static readonly HashSet<string> WidgetMessages = new() { "power", "show", "game-stop", "widget-state", "lossless", "gamebar-close", "mouse-mode", "builtin-pad", "osk", "stream-game", "stream-game-state", "stream-stop" };
+    private static readonly HashSet<string> WidgetMessages = new() { "power", "show", "game-stop", "widget-state", "widget-visibility", "lossless", "gamebar-close", "mouse-mode", "builtin-pad", "osk", "stream-game", "stream-game-state", "stream-stop" };
 
     /// <summary>
     /// Message de l'interface (WebView2) ou du widget Game Bar. Renvoie la réponse JSON pour le
@@ -1127,8 +1144,8 @@ public partial class MainWindow : Window
             var root = doc.RootElement;
             string type = root.GetProperty("type").GetString() ?? "";
             if (fromWidget && !WidgetMessages.Contains(type)) { Log.Write($"Widget : message refusé ({type})"); return null; }
-            // L'état du widget est demandé toutes les 3 s, celui d'un jeu streamé toutes les 2 s : pas au journal
-            if (fromWidget && type != "widget-state" && type != "stream-game-state") Log.Write($"Widget : {type}");
+            // L'état du widget est demandé toutes les 5 s, celui d'un jeu streamé toutes les 2 s : pas au journal
+            if (fromWidget && type != "widget-state" && type != "widget-visibility" && type != "stream-game-state") Log.Write($"Widget : {type}");
             switch (type)
             {
                 case "stream-game":
@@ -1136,7 +1153,13 @@ public partial class MainWindow : Window
                 case "stream-stop":
                 case "stream-launch-failed":
                     return StreamGameMessage(type, Text(root, "id") ?? "");
+                case "widget-visibility":
+                    _widgetVisibleUntil = Flag(root, "visible") ? Environment.TickCount64 + 12000 : 0;
+                    _xbox.Wake();
+                    return "{\"ok\":true}";
                 case "widget-state":
+                    // Le widget Game Bar est activement affiché : maintient la protection Game Bar tant qu'il tourne
+                    if (fromWidget) _widgetVisibleUntil = Environment.TickCount64 + 8000;
                     // Jeu en cours, pour la section « Jeu » du widget
                     var g = _game;
                     return JsonSerializer.Serialize(new { game = g != null && g.Seen ? new { id = g.Id, name = g.Name ?? Native.WindowTitle(g.Window), dir = g.Dir, steamAppId = g.SteamAppId } : null, mouse = _pads.MouseMode, builtin = _xbox.BuiltinOn });
