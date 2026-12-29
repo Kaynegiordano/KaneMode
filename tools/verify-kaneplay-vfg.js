@@ -81,17 +81,71 @@ test('KanePlay Veyra VFG UI, 1-click installer, mutual exclusion with Lossless S
   assert.match(catalog, /StreamingPreferences\.frameInterpolation\s*=\s*false/);
 
   const fr = read('app', 'languages', 'qml_fr.ts');
-  assert.match(fr, /Génération d’images VFG \(Veyra\)/);
-  assert.match(fr, /Échelle d’analyse VFG/);
+  assert.match(fr, /Génération d’images intégrée/);
+  assert.match(fr, /Moteur de génération d’images/);
+  assert.match(fr, /Échelle d’analyse de mouvement/);
   assert.match(fr, /Installer VFG/);
+  assert.match(fr, /Intel XeSS-FG 2×/);
 
   const deps = read('setup-deps.ps1');
   assert.match(deps, /Microsoft\.AI\.DirectML/);
   assert.match(deps, /DirectML\.dll/);
+  assert.match(deps, /XeSS_SDK_3\.0\.2|XeSS_SDK_\$XessVersion/);
+  assert.match(deps, /libxess_fg\.dll/);
+  assert.match(deps, /libxell\.dll/);
   assert.match(deps, /Get-FileHash -Algorithm SHA256/);
   assert.doesNotMatch(deps, /amd_fidelityfx/);
 
   const installer = read('app', 'res', 'install-vfg-weights.ps1');
   assert.match(installer, /pypi\.nvidia\.com\/nvidia-vfx/);
   assert.match(installer, /270CF4FFF9329908F9770D306CB51B910EE04323AF5520CD02A98A2E22ABA795/);
+});
+
+test('KanePlay Intel XeSS-FG 2x + XeLL engine, optical flow DXIL shaders, and UI selector', () => {
+  const xessCpp = read('app', 'streaming', 'video', 'ffmpeg-renderers', 'd3d11xessfg.cpp');
+  assert.match(xessCpp, /struct ModuleGuard/);
+  assert.match(xessCpp, /D3D11_RESOURCE_MISC_SHARED_NTHANDLE/);
+  assert.match(xessCpp, /D3D_SHADER_MODEL_6_4/);
+  assert.match(xessCpp, /sleepParams\.bLowLatencyMode\s*=\s*1/);
+  assert.match(xessCpp, /xefgSwapChainD3D12InitFromSwapChainDesc/);
+  assert.match(xessCpp, /proxySwapChain\.Reset\(\)/);
+  assert.match(xessCpp, /xefgSwapChainDestroyFn/);
+  assert.match(xessCpp, /xellDestroyContextFn/);
+  assert.ok(xessCpp.indexOf('proxySwapChain.Reset()') < xessCpp.indexOf('xefgSwapChainDestroyFn(xefgCtx)'),
+    'proxySwapChain must be released before xefgSwapChainDestroy');
+  assert.ok(xessCpp.indexOf('xefgSwapChainDestroyFn(xefgCtx)') < xessCpp.indexOf('xellDestroyContextFn(xellCtx)'),
+    'XeSS-FG context must be destroyed before XeLL context');
+
+  const xessDxils = [
+    ['XessFlowLuma.dxil', 'xess_flow_luma.dxil'],
+    ['XessFlowSearch.dxil', 'xess_flow_search.dxil'],
+    ['XessFlowSmooth.dxil', 'xess_flow_smooth.dxil'],
+    ['XessFlowValidate.dxil', 'xess_flow_validate.dxil'],
+  ];
+  const qrc = read('app', 'resources.qrc');
+  for (const [fileName, alias] of xessDxils) {
+    const p = path.join(KP, 'app', 'shaders', 'xess', fileName);
+    assert.ok(fs.existsSync(p) && fs.statSync(p).size > 1024, `${fileName} must exist and be non-empty`);
+    assert.ok(qrc.includes(alias), `${alias} must be registered in resources.qrc`);
+  }
+  assert.ok(fs.existsSync(path.join(KP, 'app', 'res', 'licenses', 'Intel-XeSS-SDK-License.txt')));
+  assert.ok(qrc.includes('Intel-XeSS-SDK-License.txt'));
+
+  const d3d11va = read('app', 'streaming', 'video', 'ffmpeg-renderers', 'd3d11va.cpp');
+  assert.match(d3d11va, /renderXessFgFrame/);
+  assert.match(d3d11va, /"XeSS-FG 2x, %dp"/);
+  assert.match(d3d11va, /m_XessFg->resize/);
+
+  const prefs = read('app', 'settings', 'streamingpreferences.cpp');
+  assert.match(prefs, /SER_FRAMEINTERPOLATIONENGINE/);
+  assert.match(prefs, /frameInterpolationEngine\s*=/);
+
+  const session = read('app', 'streaming', 'session.cpp');
+  assert.match(session, /params\.frameInterpolationEngine\s*=\s*StreamingPreferences::get\(\)->frameInterpolationEngine/);
+
+  const catalog = read('app', 'gui', 'SettingsCatalog.qml');
+  assert.match(catalog, /key:\s*"frameInterpolationEngine"/);
+  assert.match(catalog, /SystemProperties\.xessFgAvailable/);
+  assert.match(catalog, /StreamingPreferences\.FIE_XESS/);
+  assert.match(catalog, /StreamingPreferences\.FIE_VFG/);
 });
