@@ -646,7 +646,14 @@ function fluidityPlanFor(c, gameId, gfxSt = null) {
     vendor: fluidityEnv.vendor,
     isHandheld: fluidityEnv.isHandheld,
     optiFg: !!(optiSt && optiSt.enabled && optiSt.fg),
+    optiFgEngine: (optiSt && optiSt.enabled && optiSt.fg) ? optiSt.fgOutput : null,
   });
+}
+function isOptiXessEligible(entry, optiSt) {
+  return Boolean(
+    entry && entry.installed !== false && !entry.streamHost && entry.source !== 'rom' && entry.source !== 'kaneplay'
+    && optiSt && optiSt.supported && optiSt.optiReady && !optiSt.antiCheat
+  );
 }
 // Limite propre au jeu en cours (Fluidité ×2 VRR prioritaire, sinon Performance du jeu, sinon 0 en
 // streaming pour éviter qu'un Radeon Chill global à 60 i/s ne bride un flux KanePlay 120 i/s, sinon générale)
@@ -3044,13 +3051,42 @@ const routes = {
       const scr = sysSt && sysSt.refresh;
       const resInfo = sysSt && sysSt.resolution;
       const vrr = isVrrDisplay(dev && dev.handheld, scr);
-      const built = amdPerfLib.buildGamePreset(b.preset, {
+      const entry = allEntries(false).byId.get(b.id);
+      const optiBefore = entry ? upscalers.gameStatus(entry) : null;
+      const optiEligible = isOptiXessEligible(entry, optiBefore);
+      const vendor = (gfxSt && gfxSt.available && gfxSt.vendor) || fluidityEnv.vendor;
+      let built = amdPerfLib.buildGamePreset(b.preset, {
         resolutions: resInfo && Array.isArray(resInfo.available) ? resInfo.available : [],
         currentRes: resInfo ? resInfo.current : null,
         rsrSupported: !!(gfxSt && gfxSt.available && gfxSt.vendor === 'amd' && gfxSt.rsr),
         limits: framePacing.alignedLimits(scr && scr.available, scr && scr.current, { vrr }),
+        optiXess: optiEligible,
       });
       if (!built) return json(res, 400, { error: 'Profil inconnu' });
+      let optiAfter = optiBefore;
+      if (built.useOptiXess && entry) {
+        if (!optiBefore.enabled || optiBefore.managedByPreset) {
+          try {
+            optiAfter = await upscalers.enableForGame(entry, {
+              preset: 'performance',
+              engine: vendor === 'nvidia' ? 'auto' : 'xess',
+              fg: !!(optiBefore && optiBefore.fg),
+              managedByPreset: true,
+            });
+          } catch {
+            // Repli sûr sur 900p + RSR si le dossier du jeu n'accepte pas de DLL proxy
+            built = amdPerfLib.buildGamePreset(b.preset, {
+              resolutions: resInfo && Array.isArray(resInfo.available) ? resInfo.available : [],
+              currentRes: resInfo ? resInfo.current : null,
+              rsrSupported: !!(gfxSt && gfxSt.available && gfxSt.vendor === 'amd' && gfxSt.rsr),
+              limits: framePacing.alignedLimits(scr && scr.available, scr && scr.current, { vrr }),
+              optiXess: false,
+            });
+          }
+        }
+      } else if (entry && optiBefore && optiBefore.enabled && optiBefore.managedByPreset) {
+        optiAfter = upscalers.disableForGame(entry);
+      }
       const c = config();
       const setOrDel = (key, val) => {
         const obj = { ...(c[key] || {}) };
@@ -3067,16 +3103,22 @@ const routes = {
       if (b.preset == null || b.preset === 'default') setOrDel('gameFluidity', null);
       writeJson(FILES.config, c);
       if (fpsScope.game === b.id) applyFpsScope().catch(() => {});
-      const entry = allEntries(false).byId.get(b.id);
       const sync = entry ? perfGuard.syncConfig(entry, {
         mode: built.mode,
         fps: Number.isFinite(built.fps) ? built.fps : null,
         refresh: built.refresh,
-        opti: upscalers.gameStatus(entry),
+        opti: optiAfter || upscalers.gameStatus(entry),
         fluidity: (c.gameFluidity || {})[b.id] || null,
         hdr: (c.gameHdr || {})[b.id] || null,
       }) : { modified: [], restored: [] };
-      return json(res, 200, { id: b.id, ...built, fluidity: (c.gameFluidity || {})[b.id] ?? null, cleaned: sync.modified, restored: sync.restored });
+      return json(res, 200, {
+        id: b.id,
+        ...built,
+        opti: optiAfter,
+        fluidity: (c.gameFluidity || {})[b.id] ?? null,
+        cleaned: sync.modified,
+        restored: sync.restored,
+      });
     }
     if (b.mode != null && !PERF_MODES.includes(b.mode)) return json(res, 400, { error: 'Mode inconnu' });
     // fps : limite d'images du jeu (0 : sans limite, null : la limite générale) ; absent : inchangée
@@ -3208,16 +3250,26 @@ const routes = {
         currentRes: resInfo ? resInfo.current : null,
         resolutions: resInfo && Array.isArray(resInfo.available) ? resInfo.available : [],
         rsrSupported: !!(gfxSt && gfxSt.available && gfxSt.vendor === 'amd' && gfxSt.rsr),
-        fluiditySupported: driverFgSupported || !!(optiSt && optiSt.enabled && optiSt.fg),
+        driverFgSupported,
+        fluiditySupported: driverFgSupported || !!(optiSt && optiSt.enabled && optiSt.fg) || isOptiXessEligible(entry, optiSt),
         fluidityVendor: vendor,
         afmf21: !!(gfxSt && gfxSt.available && gfxSt.afmf && gfxSt.afmf.v21),
+        optiEnabled: !!(optiSt && optiSt.enabled),
+        optiEngine: (optiSt && optiSt.enabled) ? optiSt.engine : null,
         optiFg: !!(optiSt && optiSt.enabled && optiSt.fg),
+        optiFgOutput: (optiSt && optiSt.enabled && optiSt.fg) ? optiSt.fgOutput : null,
+        optiReady: !!(optiSt && optiSt.optiReady),
+        optiXessReady: !!(optiSt && optiSt.xessReady),
+        optiXefgReady: !!(optiSt && optiSt.xefgReady),
+        optiAntiCheat: !!(optiSt && optiSt.antiCheat),
+        optiXessEligible: isOptiXessEligible(entry, optiSt),
         fluidityPlan: amdPerfLib.resolveFluidityPlan(out.fluidity || { target: 'auto' }, {
           screenHz: effectiveHz,
           vrr,
           vendor,
           isHandheld: !!(dev && dev.handheld),
           optiFg: !!(optiSt && optiSt.enabled && optiSt.fg),
+          optiFgEngine: (optiSt && optiSt.enabled && optiSt.fg) ? optiSt.fgOutput : null,
         }),
         ryzenadjInstalled: ryzenadj.isReady(),
       });
@@ -3416,7 +3468,12 @@ const routes = {
       }
       const st = b.action === 'disable'
         ? upscalers.disableForGame(g)
-        : await upscalers.enableForGame(g, { preset: String(b.preset || 'performance'), fg: b.fg === true, force: !!b.force });
+        : await upscalers.enableForGame(g, {
+          preset: String(b.preset || 'performance'),
+          engine: typeof b.engine === 'string' ? b.engine : null,
+          fg: b.fg === true,
+          force: !!b.force,
+        });
       const c = config();
       const sync = perfGuard.syncConfig(g, {
         mode: (c.gameModes || {})[g.id] ?? null,

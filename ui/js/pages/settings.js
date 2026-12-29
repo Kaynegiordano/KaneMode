@@ -697,15 +697,19 @@ const BUILDERS = {
         }));
       }
       if (isAmd && !g.rsr) {
-        s.append(el('div', 'notice', t('RSR n’est pas exposé par le pilote graphique actuel sur cet écran. <b>Anti-Lag</b>, <b>OptiScaler (FSR 3.1 par jeu)</b> et <b>Magpie</b> ci-dessous fonctionnent indépendamment de RSR, sans génération d’images globale forcée.')));
+        s.append(el('div', 'notice', t('RSR n’est pas exposé par le pilote graphique actuel sur cet écran. <b>Anti-Lag</b>, <b>OptiScaler (Intel XeSS / XeFG + FSR 4 Lite par jeu)</b> et <b>Magpie</b> ci-dessous fonctionnent indépendamment de RSR, sans génération d’images globale forcée.')));
       }
     }
     const opt = st.optiscaler || {};
     actionRow(s, 'i-bolt',
-      opt.installed ? t('OptiScaler installé ({v})', { v: esc(opt.version || 'local') }) : t('Installer OptiScaler (FSR 3.1 & Frame Gen par jeu)'),
       opt.installed
-        ? t('Activable jeu par jeu depuis la fiche du jeu → Performance du jeu (AMD & NVIDIA) · A pour mettre à jour')
-        : t('Gratuit et open-source (GitHub officiel) : injecte FSR 3.1 / XeSS + Frame Gen dans vos jeux PC'),
+        ? (opt.xefgReady
+          ? t('OptiScaler installé ({v}) · Intel XeSS & XeFG prêts', { v: esc(opt.version || 'local') })
+          : t('OptiScaler installé ({v}) · mise à jour XeFG recommandée', { v: esc(opt.version || 'local') }))
+        : t('Installer OptiScaler (Intel XeSS / XeFG & FSR 4 Lite par jeu)'),
+      opt.installed
+        ? t('Intel XeSS + XeFG/XeLL activé automatiquement en mode Performant (sans anti-triche) ou réglable jeu par jeu · A pour mettre à jour')
+        : t('Gratuit et open-source (GitHub officiel) : injecte Intel XeSS / XeFG + XeLL et AMD FSR 4 Lite dans vos jeux PC'),
       async () => {
         busy(t('Téléchargement d’OptiScaler depuis GitHub…'));
         try { await api.post('/api/upscalers/install', { tool: 'optiscaler' }); toast(t('OptiScaler installé · activez-le depuis la fiche de chaque jeu')); }

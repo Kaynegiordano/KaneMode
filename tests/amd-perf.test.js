@@ -122,6 +122,13 @@ test('buildGamePreset génère les profils 1 clic adaptés à l’écran (1080p 
   assert.equal(perf.mode, 'performance');
   assert.deepEqual(perf.res, { size: '1600x900', rsr: true });
   assert.equal(perf.fps, 0);
+  assert.equal(perf.useOptiXess, false);
+
+  // Mode Performant avec OptiScaler Intel XeSS éligible : conserve le 1080p natif pour un HUD net
+  const perfXess = amdPerf.buildGamePreset('performance', { ...ally, optiXess: true });
+  assert.equal(perfXess.mode, 'performance');
+  assert.equal(perfXess.res, null);
+  assert.equal(perfXess.useOptiXess, true);
 });
 
 test('power-profiles débloque automatiquement 30 W dès que le chargeur est suffisant (ROG Ally X)', async () => {
@@ -308,6 +315,18 @@ test('Fluidité ×2 (AFMF 2.1 / Smooth Motion / OptiFG) : cibles VRR, exclusion 
   assert.equal(withOptiFg.engine, 'optifg');
   assert.equal(withOptiFg.useDriverFg, false);
   assert.equal(withOptiFg.driverFpsCap, 116);
+
+  const withXefg = amdPerf.resolveFluidityPlan({ target: 'auto' }, {
+    screenHz: 120,
+    vrr: true,
+    vendor: 'amd',
+    isHandheld: true,
+    optiFg: true,
+    optiFgEngine: 'xefg',
+  });
+  assert.equal(withXefg.engine, 'xefg');
+  assert.equal(withXefg.useDriverFg, false);
+  assert.equal(withXefg.driverFpsCap, 116);
 
   // 5. NVIDIA Smooth Motion sur PC fixe : Smooth Motion + Faible latence simultanés
   const nv = amdPerf.resolveFluidityPlan({ target: 'auto' }, {

@@ -18,7 +18,7 @@ test('pickReleaseAsset sélectionne le bon paquet Windows pour Magpie et OptiSca
   assert.equal(upscalers.pickReleaseAsset('optiscaler', [{ name: 'Optiscaler_0.9.5-final.20261116.7z' }]).name, 'Optiscaler_0.9.5-final.20261116.7z');
 });
 
-test('OptiScaler par jeu : activation sûre sans écraser dxgi.dll existante et désactivation propre', async () => {
+test('OptiScaler par jeu : Intel XeSS + XeFG/XeLL par défaut sur AMD, copies compagnons v0.9.5, dxgi préservée et nettoyage complet', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'km-opti-'));
   try {
     const dataDir = path.join(tmp, 'data');
@@ -26,6 +26,12 @@ test('OptiScaler par jeu : activation sûre sans écraser dxgi.dll existante et 
     fs.mkdirSync(optiDir, { recursive: true });
     fs.writeFileSync(path.join(optiDir, 'OptiScaler.dll'), 'OPTI_BIN');
     fs.writeFileSync(path.join(optiDir, 'amd_fidelityfx_dx12.dll'), 'FFX_BIN');
+    fs.writeFileSync(path.join(optiDir, 'libxess.dll'), 'XESS_BIN');
+    fs.writeFileSync(path.join(optiDir, 'libxess_fg.dll'), 'XEFG_BIN');
+    fs.writeFileSync(path.join(optiDir, 'libxell.dll'), 'XELL_BIN');
+    fs.writeFileSync(path.join(optiDir, 'fakenvapi.dll'), 'FNA_BIN');
+    fs.writeFileSync(path.join(optiDir, 'fakenvapi.ini'), '[fakenvapi]\r\n');
+    fs.writeFileSync(path.join(optiDir, 'dlssg_to_fsr3_amd_is_better.dll'), 'NUKEM_BIN');
 
     // Jeu Unreal avec Binaries\Win64 et une dxgi.dll déjà présente (ex: ReShade)
     const gameRoot = path.join(tmp, 'MyGame');
@@ -40,36 +46,61 @@ test('OptiScaler par jeu : activation sûre sans écraser dxgi.dll existante et 
     const st0 = mgr.gameStatus(game);
     assert.equal(st0.supported, true);
     assert.equal(st0.enabled, false);
+    assert.equal(st0.xessReady, true);
+    assert.equal(st0.xefgReady, true);
     assert.equal(st0.dir, binDir);
 
     const st1 = await mgr.enableForGame(game, { preset: 'ultra', fg: true });
     assert.equal(st1.enabled, true);
+    assert.equal(st1.engine, 'xess');
+    assert.equal(st1.fg, true);
+    assert.equal(st1.fgOutput, 'xefg');
     assert.equal(st1.proxy, 'winmm.dll'); // dxgi.dll préservée !
     assert.equal(fs.readFileSync(path.join(binDir, 'dxgi.dll'), 'utf8'), 'EXISTING_DXGI');
     assert.equal(fs.readFileSync(path.join(binDir, 'winmm.dll'), 'utf8'), 'OPTI_BIN');
+    for (const f of ['libxess.dll', 'libxess_fg.dll', 'libxell.dll', 'fakenvapi.dll', 'fakenvapi.ini', 'dlssg_to_fsr3_amd_is_better.dll']) {
+      assert.equal(fs.existsSync(path.join(binDir, f)), true, `${f} doit être copié`);
+    }
     const ini = fs.readFileSync(path.join(binDir, 'OptiScaler.ini'), 'utf8');
-    assert.match(ini, /Dx12Upscaler=fsr31/);
-    assert.match(ini, /FGType=optifg/);
+    assert.match(ini, /Dx12Upscaler=xess/);
+    assert.match(ini, /Dx11Upscaler=xess_12/);
+    assert.match(ini, /VulkanUpscaler=xess/);
+    assert.match(ini, /\[FrameGen\][\s\S]*Enabled=true[\s\S]*FGInput=upscaler[\s\S]*FGOutput=xefg/);
+    assert.match(ini, /\[XeFG\][\s\S]*InterpolationCount=1[\s\S]*UIComposition=true[\s\S]*ForceBorderless=true/);
+    assert.match(ini, /\[OptiFG\][\s\S]*HUDFix=true/);
     assert.match(ini, /QualityRatioUltraQuality=1\.3/);
     assert.match(ini, /QualityRatioQuality=1\.5/);
     assert.match(ini, /QualityRatioBalanced=1\.7/);
     assert.match(ini, /QualityRatioPerformance=2\.0/);
     assert.match(ini, /QualityRatioUltraPerformance=3\.0/);
 
+    // Bascule sur AMD FSR 4 Lite (secours APU) + FSR-FG
+    const stFsr = await mgr.enableForGame(game, { preset: 'performance', engine: 'fsr4', fg: true });
+    assert.equal(stFsr.engine, 'fsr4');
+    assert.equal(stFsr.fgOutput, 'fsrfg');
+    const iniFsr = fs.readFileSync(path.join(binDir, 'OptiScaler.ini'), 'utf8');
+    assert.match(iniFsr, /Dx12Upscaler=fsr31/);
+    assert.match(iniFsr, /FGOutput=fsrfg/);
+    assert.match(iniFsr, /\[FSR\][\s\S]*Fsr4Update=true[\s\S]*Fsr4ForceEnableInt8=auto/);
+
     const st2 = mgr.disableForGame(game);
     assert.equal(st2.enabled, false);
     assert.equal(fs.existsSync(path.join(binDir, 'winmm.dll')), false);
     assert.equal(fs.existsSync(path.join(binDir, 'OptiScaler.ini')), false);
+    assert.equal(fs.existsSync(path.join(binDir, 'libxell.dll')), false);
+    assert.equal(fs.existsSync(path.join(binDir, 'fakenvapi.dll')), false);
+    assert.equal(fs.existsSync(path.join(binDir, 'fakenvapi.ini')), false);
     assert.equal(fs.readFileSync(path.join(binDir, 'dxgi.dll'), 'utf8'), 'EXISTING_DXGI');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 
-test('OptiScaler : Frame Gen désactivé par défaut et blocage automatique sur anti-triche noyau', async () => {
+test('OptiScaler : Frame Gen désactivé par défaut, repli si ancienne copie sans XeFG, et blocage anti-triche noyau', async () => {
   const defaultIni = upscalers.buildOptiScalerIni({ preset: 'performance', vendor: 'amd' });
-  assert.match(defaultIni, /FGType=nofg/);
-  assert.match(defaultIni, /Enabled=false/);
+  assert.match(defaultIni, /Dx12Upscaler=xess/);
+  assert.match(defaultIni, /\[FrameGen\][\s\S]*Enabled=false[\s\S]*FGInput=nofg[\s\S]*FGOutput=nofg/);
+  assert.match(defaultIni, /\[OptiFG\][\s\S]*HUDFix=false/);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'km-opti-ac-'));
   try {
@@ -77,6 +108,7 @@ test('OptiScaler : Frame Gen désactivé par défaut et blocage automatique sur 
     const optiDir = path.join(dataDir, 'tools', 'optiscaler');
     fs.mkdirSync(optiDir, { recursive: true });
     fs.writeFileSync(path.join(optiDir, 'OptiScaler.dll'), 'OPTI_BIN');
+    fs.writeFileSync(path.join(optiDir, 'amd_fidelityfx_dx12.dll'), 'FFX_BIN');
 
     const gameRoot = path.join(tmp, 'ProtectedGame');
     fs.mkdirSync(path.join(gameRoot, 'EasyAntiCheat'), { recursive: true });
@@ -85,11 +117,13 @@ test('OptiScaler : Frame Gen désactivé par défaut et blocage automatique sur 
     const mgr = upscalers.create({ dataDir, getVendor: async () => 'amd' });
     const game = { id: 'g-ac', name: 'ProtectedGame', installDir: gameRoot };
     assert.equal(mgr.gameStatus(game).antiCheat, true);
+    assert.equal(mgr.gameStatus(game).xefgReady, false);
     await assert.rejects(() => mgr.enableForGame(game, { preset: 'balanced' }), err => err.code === 'ANTICHEAT');
-    // Forçage explicite autorisé si demandé
-    const forced = await mgr.enableForGame(game, { preset: 'balanced', fg: false, force: true });
+    // Forçage explicite sur vieille copie sans libxess : repli propre sur fsr4 / fsrfg
+    const forced = await mgr.enableForGame(game, { preset: 'balanced', fg: true, force: true });
     assert.equal(forced.enabled, true);
-    assert.equal(forced.fg, false);
+    assert.equal(forced.engine, 'fsr4');
+    assert.equal(forced.fgOutput, 'fsrfg');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

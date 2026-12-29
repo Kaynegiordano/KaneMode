@@ -441,6 +441,12 @@ const PERF_NAMES = {
   fps_max: t('Performant'), boost_720p: t('Performant'), battery_45: t('Autonomie'), native: t('Équilibré'),
 };
 const MAGPIE_MODE_LABELS = { fsr: 'FSR 1', nis: 'NIS', lanczos: 'Lanczos', anime4k: 'Anime4K' };
+function optiBadge(opti) {
+  if (!opti || !opti.enabled) return '';
+  const base = opti.engine === 'fsr4' ? 'FSR 4' : opti.engine === 'auto' ? 'DLSS / Auto' : 'XeSS';
+  if (!opti.fg) return base;
+  return opti.fgOutput === 'fsrfg' ? `${base} + FSR-FG` : `${base} + XeFG`;
+}
 const CPU_PRESET_NAMES = {
   gpu: () => t('Priorité GPU (Boost OFF · EPP 75)'),
   balanced: () => t('Équilibré (Boost ON · EPP 40)'),
@@ -494,7 +500,13 @@ async function gamePerfDialog(g) {
     buttons: [
       { label: t('Autonomie (40–45 i/s · Auto-TDP)') + mark(preset === 'eco' || preset === 'battery_45'), value: 'p:eco', icon: 'i-battery' },
       { label: t('Équilibré (60 i/s · netteté & fluidité)') + mark(preset === 'balanced' || preset === 'native'), value: 'p:balanced', icon: 'i-view', primary: !hasCustom || preset === 'balanced' },
-      { label: t('Performant (FPS max · 900p + RSR)') + mark(preset === 'performance' || preset === 'fps_max' || preset === 'boost_720p'), value: 'p:performance', icon: 'i-bolt' },
+      {
+        label: (stats.optiXessEligible
+          ? t('Performant (FPS max · Intel XeSS)')
+          : t('Performant (FPS max · 900p + RSR)')) + mark(preset === 'performance' || preset === 'fps_max' || preset === 'boost_720p'),
+        value: 'p:performance',
+        icon: 'i-bolt',
+      },
       ...(canFluid ? [{
         label: (fluid
           ? t('Fluidité ×2 : {a}', { a: fluidityTargetText(fluid, stats.fluidityPlan) })
@@ -517,6 +529,8 @@ async function gamePerfDialog(g) {
       paintPerfButton($('#page-game [data-key="game-perf"]'), g);
       if (pick === 'default') {
         toast(t('Réglages par défaut remis pour {name}', { name: g.name }));
+      } else if (r && r.useOptiXess && r.opti && r.opti.enabled) {
+        toast(t('Mode « {p} » activé pour {name} ({engine} · résolution native)', { p: PERF_NAMES[pick] || pick, name: g.name, engine: optiBadge(r.opti) }));
       } else {
         const resNote = r && r.res && r.res.size ? ` (${r.res.size}${r.res.rsr ? ' + RSR' : ''})` : '';
         toast(t('Mode « {p} » activé pour {name}{res}', { p: PERF_NAMES[pick] || pick, name: g.name, res: resNote }));
@@ -547,7 +561,7 @@ async function gamePerfAdvancedDialog(g) {
   const resLabel = r => (!r ? t('Inchangée') : r.size + (r.rsr ? ' + RSR' : ''));
   const upLabel = (() => {
     const parts = [];
-    if (upSt && upSt.enabled) parts.push('OptiScaler' + (upSt.fg ? ' + FG' : ''));
+    if (upSt && upSt.enabled) parts.push(optiBadge(upSt) || 'OptiScaler');
     if (upSt && upSt.magpie && upSt.magpie.enabled) parts.push(`Magpie ${MAGPIE_MODE_LABELS[upSt.magpie.mode] || 'FSR 1'}`);
     return parts.length ? parts.join(' + ') : t('Automatique');
   })();
@@ -715,10 +729,11 @@ async function paintPerfButton(btn, g, statsPromise = null) {
     const magOn = !!(opti && opti.magpie && opti.magpie.enabled);
     const fluid = stats && stats.fluidity;
     const parts = [];
+    const badge = optiOn ? optiBadge(opti) : '';
     if (stats && stats.preset && PERF_NAMES[stats.preset]) {
       parts.push(PERF_NAMES[stats.preset]);
       if (fluid) parts.push(t('Fluidité ×2'));
-      if (optiOn) parts.push('OptiScaler');
+      if (badge) parts.push(badge);
       if (magOn) parts.push('Magpie');
     } else {
       if (mode && PERF_NAMES[mode]) parts.push(PERF_NAMES[mode]);
@@ -727,7 +742,7 @@ async function paintPerfButton(btn, g, statsPromise = null) {
       if (stats && stats.cpu && stats.cpu.preset && CPU_PRESET_SHORT[stats.cpu.preset]) parts.push(CPU_PRESET_SHORT[stats.cpu.preset]());
       if (fluid) parts.push(t('Fluidité ×2 ({a})', { a: fluidityTargetText(fluid, null) }));
       else if (fps != null) parts.push(fps === 0 ? t('Sans limite') : t('{n} i/s', { n: fps }));
-      if (optiOn) parts.push('OptiScaler');
+      if (badge) parts.push(badge);
       if (magOn) parts.push('Magpie');
     }
     const val = btn.querySelector('.btn-perf-txt b');
@@ -1042,23 +1057,33 @@ async function gameFluidityDialog(g, returnTo = 'perf') {
   const mark = on => (on ? ' ✓' : '');
   const backFn = () => (returnTo === 'advanced' ? gamePerfAdvancedDialog(g) : gamePerfDialog(g));
 
+  const canXefg = !!(stats.optiXessEligible && !stats.optiFg);
   let desc;
   if (stats.optiFg) {
-    desc = t('OptiScaler + Frame Gen est actif sur {name} : KaneMode utilise directement les vecteurs 3D du jeu (sans activer AFMF en doublon) et cale le plafond VRR.', { name: esc(g.name) });
+    const fgName = stats.optiFgOutput === 'fsrfg' ? 'AMD FSR-FG' : 'Intel XeFG + XeLL';
+    desc = t('{fg} est actif sur {name} via OptiScaler : KaneMode utilise les vecteurs 3D du jeu avec HUD propre (sans AFMF en doublon) et cale le plafond VRR.', { fg: fgName, name: esc(g.name) });
+  } else if (canXefg && !stats.driverFgSupported) {
+    desc = t('Votre pilote n’expose pas AFMF / Smooth Motion, mais Intel XeFG + XeLL est prêt sur {name} via OptiScaler (vecteurs 3D + HUD propre).', { name: esc(g.name) });
   } else if (!stats.fluiditySupported && !cur) {
-    desc = t('Votre pilote graphique actuel n’expose pas encore AFMF (AMD Radeon) ni Smooth Motion (NVIDIA RTX 40/50). Pour les jeux DirectX 12, vous pouvez injecter FSR 3.1 Frame Gen via OptiScaler.');
+    desc = t('Votre pilote graphique actuel n’expose pas encore AFMF (AMD Radeon) ni Smooth Motion (NVIDIA RTX 40/50). Pour les jeux DirectX 12, vous pouvez injecter Intel XeFG + XeLL via OptiScaler.');
   } else if (stats.fluidityVendor === 'nvidia') {
     desc = t('Double la fluidité uniquement pendant {name} via NVIDIA Smooth Motion + Faible latence, et coupe tout dès le retour dans KaneMode.', { name: esc(g.name) });
   } else {
     desc = t('Double la fluidité uniquement pendant {name} via AMD AFMF 2.1 (profil iGPU Performance + anti-bavure) et coupe tout dès le retour aux menus ou au multitâche. Compatible avec les jeux à anti-triche.', { name: esc(g.name) });
   }
 
-  const canEnable = !!(stats.fluiditySupported || stats.optiFg || cur);
+  const canEnable = !!(stats.driverFgSupported || stats.optiFg || cur);
   const fastMode = cur && cur.fastMotion === 'blend' ? 'blend' : 'repeat';
   const pick = await dialog({
     title: t('Fluidité ×2 · {name}', { name: g.name }),
     text: desc,
     buttons: [
+      ...(canXefg ? [{
+        label: t('Activer Intel XeFG + XeLL (OptiScaler · vecteurs 3D + HUD propre)'),
+        value: 'enable-xefg',
+        icon: 'i-bolt',
+        primary: !canEnable,
+      }] : []),
       ...(canEnable ? [
         {
           label: (vrr
@@ -1083,15 +1108,32 @@ async function gameFluidityDialog(g, returnTo = 'perf') {
           value: 'toggle-fast',
           icon: 'i-sliders',
         }] : []),
+        ...(stats.optiFg ? [{
+          label: t('Réglages OptiScaler (XeSS / XeFG / FSR 4)…'),
+          value: 'open-opti',
+          icon: 'i-sliders',
+        }] : []),
         ...(cur ? [{ label: t('Désactiver Fluidité ×2 pour ce jeu'), value: 'off', icon: 'i-trash', danger: true }] : []),
-      ] : [
-        { label: t('Ouvrir OptiScaler (FSR 3.1 Frame Gen)…'), value: 'open-opti', icon: 'i-bolt', primary: true },
-      ]),
+      ] : (!canXefg ? [
+        { label: t('Ouvrir OptiScaler (Intel XeSS + XeFG)…'), value: 'open-opti', icon: 'i-bolt', primary: true },
+      ] : [])),
       { label: t('Retour'), value: null },
     ],
   });
   if (!pick) return backFn();
   if (pick === 'open-opti') return gameUpscalerDialog(g);
+  if (pick === 'enable-xefg') {
+    try {
+      const optiRes = await api.post('/api/upscalers/game', { id: g.id, action: 'enable', engine: 'xess', preset: 'performance', fg: true });
+      const nextFluid = cur || { target: 'auto', fastMotion: 'repeat', searchMode: 'auto' };
+      await api.post('/api/game-mode', { id: g.id, fluidity: nextFluid });
+      paintPerfButton($('#page-game [data-key="game-perf"]'), g);
+      toast(t('{engine} activé avec Fluidité ×2 pour {name}', { engine: optiBadge(optiRes) || 'XeSS + XeFG', name: g.name }));
+    } catch (e) {
+      toast(e.message, { error: true });
+    }
+    return gameFluidityDialog(g, returnTo);
+  }
 
   try {
     let next = null;
@@ -1130,7 +1172,7 @@ async function gameUpscalerDialog(g) {
   const mag = st.magpie || {};
   const mark = on => (on ? ' ✓' : '');
   const activeDesc = [];
-  if (st.enabled) activeDesc.push(t('OptiScaler actif ({proxy}, touche Inser en jeu)', { proxy: esc(st.proxy) }));
+  if (st.enabled) activeDesc.push(t('OptiScaler actif ({engine} · {proxy}, touche Inser en jeu)', { engine: esc(optiBadge(st) || 'XeSS'), proxy: esc(st.proxy) }));
   if (mag.enabled) activeDesc.push(t('Magpie auto actif ({mode} · démarre en silence au lancement)', { mode: esc(MAGPIE_MODE_LABELS[mag.mode] || 'FSR 1') }));
 
   const engine = await dialog({
@@ -1139,7 +1181,7 @@ async function gameUpscalerDialog(g) {
       ? activeDesc.join('<br>')
       : t('Tout est configuré et activé automatiquement par KaneMode (aucun logiciel externe à ouvrir).'),
     buttons: [
-      { label: t('OptiScaler · FSR 3.1 / XeSS + Frame Gen') + mark(st.enabled), value: 'opti', icon: 'i-bolt', primary: !mag.enabled },
+      { label: t('OptiScaler · Intel XeSS / XeFG & FSR 4 Lite') + mark(st.enabled), value: 'opti', icon: 'i-bolt', primary: !mag.enabled },
       { label: t('Magpie auto · Upscaling plein écran silencieux') + mark(mag.enabled), value: 'magpie', icon: 'i-view' },
       ...(st.enabled || mag.enabled ? [{ label: t('Tout désactiver (Automatique)'), value: 'off-all', icon: 'i-trash', danger: true }] : []),
       { label: t('Fermer'), value: null },
@@ -1194,7 +1236,7 @@ async function gameUpscalerDialog(g) {
     if (!st.optiReady) {
       const goInstall = await confirmDialog(
         t('Installer OptiScaler ?'),
-        t('OptiScaler est gratuit et open-source (GitHub officiel). Il permet d’injecter FSR 3.1 et la génération d’images jeu par jeu sur AMD et NVIDIA.'),
+        t('OptiScaler est gratuit et open-source (GitHub officiel). Il permet d’injecter Intel XeSS / XeFG + XeLL et AMD FSR 4 Lite jeu par jeu sur AMD et NVIDIA.'),
         t('Installer'),
       );
       if (!goInstall) return;
@@ -1203,22 +1245,34 @@ async function gameUpscalerDialog(g) {
       toast(t('OptiScaler installé'));
       return gameUpscalerDialog(g);
     }
-    const cur = st.enabled ? `${st.preset}:${st.fg ? 'fg' : 'nofg'}` : 'off';
+    const curEngine = st.enabled ? (st.engine || 'xess') : '';
+    const cur = st.enabled ? `${curEngine}:${st.preset}:${st.fg ? 'fg' : 'nofg'}` : 'off';
+    const xefgHint = !st.xefgReady
+      ? '<br>' + t('Votre copie d’OptiScaler date d’avant v0.9.5 : mettez-la à jour ci-dessous pour activer Intel XeFG + XeLL.')
+      : '';
     const pick = await dialog({
       title: t('OptiScaler · {name}', { name: g.name }),
-      text: st.enabled
-        ? t('Actif dans ce jeu via {proxy} · touche Inser en jeu pour ouvrir le menu OptiScaler.', { proxy: esc(st.proxy) })
-        : t('Choisissez un profil pour maximiser les IPS avec moins de vraies images (AMD ROG Ally X & NVIDIA). Réversible en un clic.'),
+      text: (st.enabled
+        ? t('Actif dans ce jeu ({engine} · {proxy}) · touche Inser en jeu pour ouvrir le menu OptiScaler.', { engine: esc(optiBadge(st) || 'XeSS'), proxy: esc(st.proxy) })
+        : t('Choisissez un moteur : Intel XeSS + XeFG & XeLL offre une image plus propre et stable que FSR sur AMD (ROG Ally X) et NVIDIA. Réversible en un clic.')) + xefgHint,
       buttons: [
-        { label: t('Performance + Frame Gen (recommandé portable · 50 %)') + mark(cur === 'performance:fg'), value: 'performance:fg', primary: true },
-        { label: t('Ultra Performance + Frame Gen (max IPS · 33 %)') + mark(cur === 'ultra:fg'), value: 'ultra:fg' },
-        { label: t('Équilibré + Frame Gen (59 %)') + mark(cur === 'balanced:fg'), value: 'balanced:fg' },
-        { label: t('Qualité sans Frame Gen (67 %)') + mark(cur === 'quality:nofg'), value: 'quality:nofg' },
+        ...(!st.xefgReady ? [{ label: t('Mettre à jour OptiScaler (Intel XeSS / XeFG + XeLL)'), value: 'update-opti', icon: 'i-download2' }] : []),
+        { label: t('Intel XeSS + XeFG & XeLL (recommandé · 50 % + ×2)') + mark(cur === 'xess:performance:fg'), value: 'xess:performance:fg', primary: true },
+        { label: t('Intel XeSS seul · Qualité (upscaling net · 67 %)') + mark(cur === 'xess:quality:nofg'), value: 'xess:quality:nofg' },
+        { label: t('Intel XeSS Ultra Perf + XeFG (max IPS · 33 % + ×2)') + mark(cur === 'xess:ultra:fg'), value: 'xess:ultra:fg' },
+        { label: t('AMD FSR 4 Lite (APU) + FSR-FG (secours · 50 % + ×2)') + mark(cur === 'fsr4:performance:fg'), value: 'fsr4:performance:fg' },
+        { label: t('AMD FSR 4 Lite seul (secours sans Frame Gen · 67 %)') + mark(cur === 'fsr4:quality:nofg'), value: 'fsr4:quality:nofg' },
         ...(st.enabled ? [{ label: t('Désactiver et nettoyer les fichiers'), value: 'off', icon: 'i-trash', danger: true }] : []),
         { label: t('Retour'), value: null },
       ],
     });
     if (!pick) return gameUpscalerDialog(g);
+    if (pick === 'update-opti') {
+      toast(t('Mise à jour d’OptiScaler…'));
+      await api.post('/api/upscalers/install', { tool: 'optiscaler' });
+      toast(t('OptiScaler mis à jour (Intel XeSS + XeFG prêts)'));
+      return gameUpscalerDialog(g);
+    }
     if (pick === 'off') {
       await api.post('/api/upscalers/game', { id: g.id, action: 'disable' });
       paintPerfButton($('#page-game [data-key="game-perf"]'), g);
@@ -1233,12 +1287,20 @@ async function gameUpscalerDialog(g) {
         );
         if (!proceed) return;
       }
-      const [preset, fgMode] = pick.split(':');
-      const r = await api.post('/api/upscalers/game', { id: g.id, action: 'enable', preset, fg: fgMode === 'fg', force: !!(g.autoDirectPads || st.antiCheat) });
+      const [optiEngine, preset, fgMode] = pick.split(':');
+      const r = await api.post('/api/upscalers/game', {
+        id: g.id,
+        action: 'enable',
+        engine: optiEngine,
+        preset,
+        fg: fgMode === 'fg',
+        force: !!(g.autoDirectPads || st.antiCheat),
+      });
       paintPerfButton($('#page-game [data-key="game-perf"]'), g);
+      const label = optiBadge(r) || 'OptiScaler';
       toast(r && Array.isArray(r.cleaned) && r.cleaned.length
-        ? t('OptiScaler activé ({proxy}) · doublons en jeu désactivés', { proxy: r.proxy || 'DLL' })
-        : t('OptiScaler activé ({proxy}) · menu : Inser', { proxy: r.proxy || 'DLL' }));
+        ? t('{engine} activé ({proxy}) · doublons en jeu désactivés', { engine: label, proxy: r.proxy || 'DLL' })
+        : t('{engine} activé ({proxy}) · menu : Inser', { engine: label, proxy: r.proxy || 'DLL' }));
     }
   } catch (e) { toast(e.message, { error: true }); }
 }

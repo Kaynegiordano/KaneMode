@@ -1,6 +1,6 @@
 // Mise à l'échelle et génération d'images (AMD + NVIDIA) :
-//   - OptiScaler (optiscaler/OptiScaler) : injection FSR 3.1 / XeSS / Frame Gen par jeu, réversible
-//   - Magpie (Blinue/Magpie)             : remplaçant open-source de Lossless Scaling (fenêtre plein écran)
+//   - OptiScaler (optiscaler/OptiScaler v0.9.5+) : injection Intel XeSS / XeFG + XeLL & AMD FSR 4 Lite par jeu, réversible
+//   - Magpie (Blinue/Magpie)                     : remplaçant open-source de Lossless Scaling (fenêtre plein écran)
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -14,7 +14,8 @@ const REPOS = {
 };
 const MANIFEST_NAME = '.kanemode-optiscaler.json';
 const PROXY_CANDIDATES = ['dxgi.dll', 'winmm.dll', 'version.dll', 'dbghelp.dll'];
-const COMPANION_DLLS = /^((amd_fidelityfx|libxess|nvngx_dlss|ffx_fsr|sl\.)[^/\\]*\.dll)$/i;
+const COMPANION_DLLS = /^((amd_fidelityfx|libxess|libxell|fakenvapi|dlssg_to_fsr3|nvngx_dlss|ffx_fsr|sl\.)[^/\\]*\.dll|fakenvapi\.ini)$/i;
+const OPTISCALER_ENGINES = ['xess', 'fsr4', 'auto'];
 const QUALITY_RATIOS = {
   ultraQuality: '1.3',
   quality: '1.5',
@@ -209,27 +210,88 @@ function resolveGameDir(game) {
   return [game.installDir, game.dir, game.folder].find(d => typeof d === 'string' && fs.existsSync(d)) || null;
 }
 
+/** Normalise le moteur OptiScaler demandé ('xess' par défaut sur AMD/Intel, 'auto' sur NVIDIA). */
+function normalizeOptiEngine(engine, vendor = 'amd') {
+  const raw = typeof engine === 'string' ? engine.trim().toLowerCase() : '';
+  if (raw === 'xess' || raw === 'xefg') return 'xess';
+  if (raw === 'fsr4' || raw === 'fsr31' || raw === 'fsr') return 'fsr4';
+  if (raw === 'auto' || raw === 'dlss') return 'auto';
+  return vendor === 'nvidia' ? 'auto' : 'xess';
+}
+
 /**
- * Génère un OptiScaler.ini calibré pour AMD (ROG Ally X) et NVIDIA.
- * Préserve des ratios distincts pour chaque palier de qualité et n'active OptiFG que si demandé.
+ * Génère un OptiScaler.ini au schéma OptiScaler v0.9.5+ calibré pour AMD (ROG Ally X) et NVIDIA.
+ * Sur AMD : privilégie Intel XeSS (DX12/Vulkan natif, DX11on12) + Intel XeFG 2× & XeLL par défaut,
+ * avec secours AMD FSR 4.1.2 Lite INT8 (APU Ryzen) + FSR-FG.
  */
-function buildOptiScalerIni({ preset = 'performance', fg = false, vendor = 'amd' } = {}) {
-  const upscaler = vendor === 'nvidia' ? 'auto' : 'fsr31';
+function buildOptiScalerIni({ preset = 'performance', fg = false, vendor = 'amd', engine = null, fgOutput = null } = {}) {
+  const resolvedEngine = normalizeOptiEngine(engine, vendor);
   const fgOn = fg === true;
-  return [
-    `; Généré par KaneMode — OptiScaler (AMD & NVIDIA · profil ${preset})`,
+  const resolvedFgOutput = !fgOn
+    ? 'nofg'
+    : (fgOutput === 'fsrfg' || fgOutput === 'xefg'
+      ? fgOutput
+      : (resolvedEngine === 'fsr4' ? 'fsrfg' : 'xefg'));
+
+  let dx12Up = 'xess', dx11Up = 'xess_12', vkUp = 'xess';
+  if (resolvedEngine === 'fsr4') {
+    dx12Up = 'fsr31';
+    dx11Up = 'fsr31';
+    vkUp = 'fsr31';
+  } else if (resolvedEngine === 'auto') {
+    dx12Up = 'auto';
+    dx11Up = 'auto';
+    vkUp = 'auto';
+  }
+
+  const lines = [
+    `; Généré par KaneMode — OptiScaler v0.9.5+ (${resolvedEngine.toUpperCase()} · profil ${preset})`,
     '[Upscalers]',
-    `Dx12Upscaler=${upscaler}`,
-    'Dx11Upscaler=fsr31',
-    'VulkanUpscaler=fsr31',
+    `Dx12Upscaler=${dx12Up}`,
+    `Dx11Upscaler=${dx11Up}`,
+    `VulkanUpscaler=${vkUp}`,
     '',
     '[FrameGen]',
-    `FGType=${fgOn ? 'optifg' : 'nofg'}`,
-    '',
-    '[OptiFG]',
     `Enabled=${fgOn ? 'true' : 'false'}`,
-    'AllowAsync=true',
-    'HUDFix=true',
+    `FGInput=${fgOn ? 'upscaler' : 'nofg'}`,
+    `FGOutput=${resolvedFgOutput}`,
+    '',
+  ];
+
+  if (resolvedFgOutput === 'xefg') {
+    lines.push(
+      '[XeFG]',
+      'InterpolationCount=1',
+      'UIComposition=true',
+      'ForceBorderless=true',
+      '',
+    );
+  } else if (resolvedFgOutput === 'fsrfg') {
+    lines.push(
+      '[FSRFG]',
+      'AllowAsync=true',
+      '',
+    );
+  }
+
+  lines.push(
+    '[OptiFG]',
+    `HUDFix=${fgOn ? 'true' : 'false'}`,
+    '',
+  );
+
+  if (resolvedEngine === 'fsr4') {
+    lines.push(
+      '[FSR]',
+      'Fsr4Update=true',
+      'Fsr4ForceEnableInt8=auto',
+      '',
+    );
+  }
+
+  lines.push(
+    '[NvApi]',
+    'OverrideNvapiDll=auto',
     '',
     '[QualityOverrides]',
     'QualityRatioOverrideEnabled=true',
@@ -247,7 +309,8 @@ function buildOptiScalerIni({ preset = 'performance', fg = false, vendor = 'amd'
     'OverlayMenu=true',
     'ShortcutKey=0x2D',
     '',
-  ].join('\r\n');
+  );
+  return lines.join('\r\n');
 }
 
 /** Sélectionne l'archive officielle sur GitHub Releases. */
@@ -435,6 +498,16 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
     cachedOptiDll = findFileRecursive(dirOf('optiscaler'), name => /^optiscaler\.dll$/i.test(name) || /^nvngx\.dll$/i.test(name), 3);
     return cachedOptiDll;
   }
+  function optiCapabilities() {
+    const srcDll = findOptiDll();
+    if (!srcDll) return { installed: false, xessReady: false, xefgReady: false, fsrReady: false };
+    const srcDir = path.dirname(srcDll);
+    const has = name => fs.existsSync(path.join(srcDir, name));
+    const xessReady = has('libxess.dll');
+    const xefgReady = has('libxess_fg.dll') && has('libxell.dll') && has('fakenvapi.dll');
+    const fsrReady = has('amd_fidelityfx_dx12.dll') || has('amd_fidelityfx_upscaler_dx12.dll');
+    return { installed: true, xessReady, xefgReady, fsrReady };
+  }
   function findMagpieExe() {
     if (cachedMagpieExe !== undefined) return cachedMagpieExe;
     const local = findFileRecursive(dirOf('magpie'), name => /^magpie\.exe$/i.test(name), 2);
@@ -458,11 +531,15 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
     const magExe = findMagpieExe();
     const magpieRunning = magExe ? await isProcessRunning('Magpie.exe') : false;
     const optiMeta = readMeta('optiscaler');
+    const optiCap = optiCapabilities();
     const magMeta = readMeta('magpie');
     const v = {
       vendor,
       optiscaler: {
-        installed: !!findOptiDll(),
+        installed: optiCap.installed,
+        xessReady: optiCap.xessReady,
+        xefgReady: optiCap.xefgReady,
+        fsrReady: optiCap.fsrReady,
         version: optiMeta?.version || null,
         installing: installing.has('optiscaler'),
         repo: REPOS.optiscaler,
@@ -542,26 +619,46 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
 
   function gameStatus(game) {
     const dir = resolveGameDir(game);
-    const optiReady = !!findOptiDll();
-    if (!dir) return { supported: false, optiReady, enabled: false, antiCheat: false, dir: null };
+    const cap = optiCapabilities();
+    const optiReady = cap.installed;
+    if (!dir) {
+      return {
+        supported: false,
+        optiReady,
+        xessReady: cap.xessReady,
+        xefgReady: cap.xefgReady,
+        enabled: false,
+        antiCheat: false,
+        dir: null,
+      };
+    }
     const antiCheat = checkAntiCheat(game, dir);
     const mfPath = path.join(dir, MANIFEST_NAME);
     let mf = null;
     try { mf = JSON.parse(fs.readFileSync(mfPath, 'utf8')); } catch { /* non activé */ }
+    const enabled = !!(mf && mf.proxy && fs.existsSync(path.join(dir, mf.proxy)));
+    const fg = enabled && mf.fg === true;
+    const engine = enabled ? normalizeOptiEngine(mf.engine, mf.vendor || 'amd') : null;
+    const fgOutput = fg ? (mf.fgOutput || (engine === 'fsr4' ? 'fsrfg' : 'xefg')) : 'nofg';
     return {
       supported: true,
       optiReady,
-      enabled: !!(mf && mf.proxy && fs.existsSync(path.join(dir, mf.proxy))),
+      xessReady: cap.xessReady,
+      xefgReady: cap.xefgReady,
+      enabled,
       antiCheat,
       preset: mf?.preset || 'performance',
-      fg: mf ? mf.fg === true : false,
+      engine,
+      fg,
+      fgOutput,
+      managedByPreset: !!(enabled && mf.managedByPreset),
       proxy: mf?.proxy || null,
       version: mf?.version || null,
       dir,
     };
   }
 
-  async function enableForGame(game, { preset = 'performance', fg = false, force = false } = {}) {
+  async function enableForGame(game, { preset = 'performance', fg = false, engine = null, force = false, managedByPreset = false } = {}) {
     const dir = resolveGameDir(game);
     if (!dir) throw new Error('Dossier du jeu introuvable (jeu non installé ou jeu streamé).');
     if (checkAntiCheat(game, dir) && !force) {
@@ -579,11 +676,16 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
     if (!proxy) throw new Error('Toutes les DLL proxy habituelles existent déjà dans ce jeu.');
 
     const vendor = await getVendor().catch(() => 'amd');
+    const cap = optiCapabilities();
+    let resolvedEngine = normalizeOptiEngine(engine, vendor);
+    // Si une vieille copie d'OptiScaler ne contient pas libxess.dll, replie proprement sur FSR4/3.1
+    if (resolvedEngine === 'xess' && !cap.xessReady && cap.fsrReady) resolvedEngine = 'fsr4';
+
     const created = [];
     fs.copyFileSync(srcDll, path.join(dir, proxy));
     created.push(proxy);
 
-    // Copie des DLL compagnons (FidelityFX / XeSS) sans jamais écraser celles du jeu
+    // Copie des DLL et fichiers compagnons (XeSS, XeFG, XeLL, fakenvapi, FidelityFX) sans jamais écraser ceux du jeu
     const srcDir = path.dirname(srcDll);
     for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
       if (!entry.isFile() || !COMPANION_DLLS.test(entry.name)) continue;
@@ -603,14 +705,22 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
       hadIni = true;
     }
     const fgOn = fg === true;
-    fs.writeFileSync(iniPath, buildOptiScalerIni({ preset, fg: fgOn, vendor }), 'utf8');
+    let fgOutput = 'nofg';
+    if (fgOn) {
+      if (resolvedEngine === 'fsr4') fgOutput = 'fsrfg';
+      else fgOutput = cap.xefgReady ? 'xefg' : (cap.fsrReady ? 'fsrfg' : 'xefg');
+    }
+    fs.writeFileSync(iniPath, buildOptiScalerIni({ preset, fg: fgOn, vendor, engine: resolvedEngine, fgOutput }), 'utf8');
     if (!hadIni) created.push('OptiScaler.ini');
 
     const meta = readMeta('optiscaler');
     fs.writeFileSync(path.join(dir, MANIFEST_NAME), JSON.stringify({
       version: meta?.version || 'local',
       preset,
+      engine: resolvedEngine,
       fg: fgOn,
+      fgOutput,
+      managedByPreset: managedByPreset === true,
       vendor,
       proxy,
       created,
@@ -813,6 +923,8 @@ module.exports = {
   resolveGameExe,
   resolveGameDir,
   hasKernelAntiCheat,
+  OPTISCALER_ENGINES,
+  normalizeOptiEngine,
   buildOptiScalerIni,
   MAGPIE_MODES,
   MAGPIE_MODE_IDS,

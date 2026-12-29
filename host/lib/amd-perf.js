@@ -74,7 +74,7 @@ function pickTargetRes(resolutions, currentRes, targetH) {
 }
 
 /** Construit l'ensemble des réglages d'un profil 1 clic adapté à l'écran et au GPU de la console. */
-function buildGamePreset(presetId, { resolutions = [], currentRes = null, rsrSupported = false, limits = [] } = {}) {
+function buildGamePreset(presetId, { resolutions = [], currentRes = null, rsrSupported = false, limits = [], optiXess = false } = {}) {
   if (presetId === 'default' || presetId == null) {
     return { preset: null, mode: null, res: null, cpu: null, fps: null, refresh: null, autoTdp: null };
   }
@@ -107,7 +107,8 @@ function buildGamePreset(presetId, { resolutions = [], currentRes = null, rsrSup
     };
   }
   if (presetId === 'performance' || presetId === 'fps_max') {
-    const size = pickTargetRes(resolutions, currentRes, 900) || pickTargetRes(resolutions, currentRes, 720);
+    const useOptiXess = presetId === 'performance' && optiXess === true;
+    const size = useOptiXess ? null : (pickTargetRes(resolutions, currentRes, 900) || pickTargetRes(resolutions, currentRes, 720));
     return {
       preset: presetId,
       mode: 'performance',
@@ -116,6 +117,7 @@ function buildGamePreset(presetId, { resolutions = [], currentRes = null, rsrSup
       fps: 0,
       refresh: null,
       autoTdp: 0,
+      useOptiXess,
     };
   }
   if (presetId === 'boost_720p') {
@@ -224,6 +226,7 @@ function resolveFluidityPlan(raw, {
   vendor = 'amd',
   isHandheld = true,
   optiFg = false,
+  optiFgEngine = null,
 } = {}) {
   const f = normalizeGameFluidity(raw);
   if (!f) return { active: false };
@@ -243,12 +246,13 @@ function resolveFluidityPlan(raw, {
   }
 
   if (optiFg) {
+    const fgEngine = (optiFgEngine === 'xefg' || optiFgEngine === 'fsrfg') ? optiFgEngine : 'optifg';
     return {
       active: true,
       target: f.target,
       fastMotion: f.fastMotion,
       searchMode: f.searchMode,
-      engine: 'optifg',
+      engine: fgEngine,
       useDriverFg: false,
       fgFeature: null,
       baseFps,

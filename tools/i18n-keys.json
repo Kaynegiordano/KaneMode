@@ -179,6 +179,18 @@
  "{desc} · télécharger sur le site officiel de {a}": [
   "ui/js/pages/settings.js"
  ],
+ "{engine} activé ({proxy}) · doublons en jeu désactivés": [
+  "ui/js/pages/game.js"
+ ],
+ "{engine} activé ({proxy}) · menu : Inser": [
+  "ui/js/pages/game.js"
+ ],
+ "{engine} activé avec Fluidité ×2 pour {name}": [
+  "ui/js/pages/game.js"
+ ],
+ "{fg} est actif sur {name} via OptiScaler : KaneMode utilise les vecteurs 3D du jeu avec HUD propre (sans AFMF en doublon) et cale le plafond VRR.": [
+  "ui/js/pages/game.js"
+ ],
  "{fpsLimit} i/s en jeu": [
   "ui/js/widget.js"
  ],
@@ -720,7 +732,7 @@
  "Actif": [
   "ui/js/widget.js"
  ],
- "Actif dans ce jeu via {proxy} · touche Inser en jeu pour ouvrir le menu OptiScaler.": [
+ "Actif dans ce jeu ({engine} · {proxy}) · touche Inser en jeu pour ouvrir le menu OptiScaler.": [
   "ui/js/pages/game.js"
  ],
  "Action": [
@@ -740,9 +752,6 @@
  ],
  "Action requise : {title} · mode souris activé pour valider": [
   "ui/js/pages/game.js"
- ],
- "Activable jeu par jeu depuis la fiche du jeu → Performance du jeu (AMD & NVIDIA) · A pour mettre à jour": [
-  "ui/js/pages/settings.js"
  ],
  "Activation automatique du mode Xbox": [
   "ui/js/pages/settings.js"
@@ -786,6 +795,9 @@
  ],
  "Activer / couper le mode souris": [
   "ui/js/pad-shortcuts-view.js"
+ ],
+ "Activer Intel XeFG + XeLL (OptiScaler · vecteurs 3D + HUD propre)": [
+  "ui/js/pages/game.js"
  ],
  "Activer les sons": [
   "ui/js/personalization-settings.js"
@@ -949,6 +961,12 @@
   "native/KaneMode.Amd/Amd.cpp"
  ],
  "AMD FSR 1 (recommandé · net et polyvalent)": [
+  "ui/js/pages/game.js"
+ ],
+ "AMD FSR 4 Lite (APU) + FSR-FG (secours · 50 % + ×2)": [
+  "ui/js/pages/game.js"
+ ],
+ "AMD FSR 4 Lite seul (secours sans Frame Gen · 67 %)": [
   "ui/js/pages/game.js"
  ],
  "Analyse de la bibliothèque…": [
@@ -1885,7 +1903,7 @@
  "Choisissez un mode : Autonomie, Équilibré, Performant ou Personnalisé": [
   "ui/js/qam.js"
  ],
- "Choisissez un profil pour maximiser les IPS avec moins de vraies images (AMD ROG Ally X & NVIDIA). Réversible en un clic.": [
+ "Choisissez un moteur : Intel XeSS + XeFG & XeLL offre une image plus propre et stable que FSR sur AMD (ROG Ally X) et NVIDIA. Réversible en un clic.": [
   "ui/js/pages/game.js"
  ],
  "Choisissez une archive .zip, .7z ou .rar": [
@@ -2874,9 +2892,6 @@
  "Équilibré (Boost ON · EPP 40)": [
   "ui/js/pages/game.js"
  ],
- "Équilibré + Frame Gen (59 %)": [
-  "ui/js/pages/game.js"
- ],
  "Erreur : {a}": [
   "ui/js/pages/settings.js"
  ],
@@ -3238,7 +3253,7 @@
  "Gratuit et open-source (GitHub Blinue/Magpie) : FSR 1, NIS, Lanczos, Anime4K sans jamais ouvrir de logiciel externe": [
   "ui/js/pages/settings.js"
  ],
- "Gratuit et open-source (GitHub officiel) : injecte FSR 3.1 / XeSS + Frame Gen dans vos jeux PC": [
+ "Gratuit et open-source (GitHub officiel) : injecte Intel XeSS / XeFG + XeLL et AMD FSR 4 Lite dans vos jeux PC": [
   "ui/js/pages/settings.js"
  ],
  "Gratuits": [
@@ -3606,7 +3621,7 @@
  "Installer OptiScaler ?": [
   "ui/js/pages/game.js"
  ],
- "Installer OptiScaler (FSR 3.1 & Frame Gen par jeu)": [
+ "Installer OptiScaler (Intel XeSS / XeFG & FSR 4 Lite par jeu)": [
   "ui/js/pages/settings.js"
  ],
  "Installer RyzenAdj ?": [
@@ -3626,6 +3641,18 @@
  ],
  "Intel": [
   "ui/js/widget.js"
+ ],
+ "Intel XeSS + XeFG & XeLL (recommandé · 50 % + ×2)": [
+  "ui/js/pages/game.js"
+ ],
+ "Intel XeSS + XeFG/XeLL activé automatiquement en mode Performant (sans anti-triche) ou réglable jeu par jeu · A pour mettre à jour": [
+  "ui/js/pages/settings.js"
+ ],
+ "Intel XeSS seul · Qualité (upscaling net · 67 %)": [
+  "ui/js/pages/game.js"
+ ],
+ "Intel XeSS Ultra Perf + XeFG (max IPS · 33 % + ×2)": [
+  "ui/js/pages/game.js"
  ],
  "Interface": [
   "ui/js/pages/settings.js"
@@ -4406,6 +4433,9 @@
  "Mettre à jour le service Joueur 1…": [
   "ui/js/pages/settings.js"
  ],
+ "Mettre à jour OptiScaler (Intel XeSS / XeFG + XeLL)": [
+  "ui/js/pages/game.js"
+ ],
  "Mettre en veille": [
   "ui/js/main.js"
  ],
@@ -4424,6 +4454,9 @@
  "Mise à jour {v} disponible": [
   "ui/js/main.js",
   "ui/js/statusbar.js"
+ ],
+ "Mise à jour d’OptiScaler…": [
+  "ui/js/pages/game.js"
  ],
  "Mise à jour disponible": [
   "ui/index.html"
@@ -4494,6 +4527,9 @@
  "Mode": [
   "ui/js/monitor.js",
   "ui/js/statusbar.js"
+ ],
+ "Mode « {p} » activé pour {name} ({engine} · résolution native)": [
+  "ui/js/pages/game.js"
  ],
  "Mode « {p} » activé pour {name}{res}": [
   "ui/js/pages/game.js"
@@ -4896,22 +4932,13 @@
  "OptiScaler · {name}": [
   "ui/js/pages/game.js"
  ],
- "OptiScaler · FSR 3.1 / XeSS + Frame Gen": [
+ "OptiScaler · Intel XeSS / XeFG & FSR 4 Lite": [
   "ui/js/pages/game.js"
  ],
- "OptiScaler + Frame Gen est actif sur {name} : KaneMode utilise directement les vecteurs 3D du jeu (sans activer AFMF en doublon) et cale le plafond VRR.": [
+ "OptiScaler actif ({engine} · {proxy}, touche Inser en jeu)": [
   "ui/js/pages/game.js"
  ],
- "OptiScaler actif ({proxy}, touche Inser en jeu)": [
-  "ui/js/pages/game.js"
- ],
- "OptiScaler activé ({proxy}) · doublons en jeu désactivés": [
-  "ui/js/pages/game.js"
- ],
- "OptiScaler activé ({proxy}) · menu : Inser": [
-  "ui/js/pages/game.js"
- ],
- "OptiScaler est gratuit et open-source (GitHub officiel). Il permet d’injecter FSR 3.1 et la génération d’images jeu par jeu sur AMD et NVIDIA.": [
+ "OptiScaler est gratuit et open-source (GitHub officiel). Il permet d’injecter Intel XeSS / XeFG + XeLL et AMD FSR 4 Lite jeu par jeu sur AMD et NVIDIA.": [
   "ui/js/pages/game.js"
  ],
  "OptiScaler installé": [
@@ -4920,8 +4947,14 @@
  "OptiScaler installé · activez-le depuis la fiche de chaque jeu": [
   "ui/js/pages/settings.js"
  ],
- "OptiScaler installé ({v})": [
+ "OptiScaler installé ({v}) · Intel XeSS & XeFG prêts": [
   "ui/js/pages/settings.js"
+ ],
+ "OptiScaler installé ({v}) · mise à jour XeFG recommandée": [
+  "ui/js/pages/settings.js"
+ ],
+ "OptiScaler mis à jour (Intel XeSS + XeFG prêts)": [
+  "ui/js/pages/game.js"
  ],
  "OptiScaler n’est pas encore installé. Installez-le dans Paramètres → Son et image.": [
   "host/lib/upscalers.js"
@@ -5095,7 +5128,7 @@
  "Ouvrir les réglages du mode Xbox": [
   "ui/js/pages/settings.js"
  ],
- "Ouvrir OptiScaler (FSR 3.1 Frame Gen)…": [
+ "Ouvrir OptiScaler (Intel XeSS + XeFG)…": [
   "ui/js/pages/game.js"
  ],
  "Ouvrir sur {store}{price}": [
@@ -5261,9 +5294,6 @@
  "Performance · {name}": [
   "ui/js/pages/game.js"
  ],
- "Performance + Frame Gen (recommandé portable · 50 %)": [
-  "ui/js/pages/game.js"
- ],
  "Performance du jeu": [
   "ui/js/pages/game.js"
  ],
@@ -5279,6 +5309,9 @@
   "ui/js/statusbar.js"
  ],
  "Performant (FPS max · 900p + RSR)": [
+  "ui/js/pages/game.js"
+ ],
+ "Performant (FPS max · Intel XeSS)": [
   "ui/js/pages/game.js"
  ],
  "Perso": [
@@ -5668,9 +5701,6 @@
  "Qualité de l’image": [
   "ui/js/pages/emulation.js"
  ],
- "Qualité sans Frame Gen (67 %)": [
-  "ui/js/pages/game.js"
- ],
  "Quand l’animation de démarrage est désactivée": [
   "ui/js/pages/settings.js"
  ],
@@ -5938,6 +5968,9 @@
  ],
  "Réglages manuels actifs ci-dessous": [
   "ui/js/qam.js"
+ ],
+ "Réglages OptiScaler (XeSS / XeFG / FSR 4)…": [
+  "ui/js/pages/game.js"
  ],
  "Réglages par défaut remis pour {name}": [
   "ui/js/pages/game.js"
@@ -6261,7 +6294,7 @@
  "Route inconnue": [
   "host/server.js"
  ],
- "RSR n’est pas exposé par le pilote graphique actuel sur cet écran. <b>Anti-Lag</b>, <b>OptiScaler (FSR 3.1 par jeu)</b> et <b>Magpie</b> ci-dessous fonctionnent indépendamment de RSR, sans génération d’images globale forcée.": [
+ "RSR n’est pas exposé par le pilote graphique actuel sur cet écran. <b>Anti-Lag</b>, <b>OptiScaler (Intel XeSS / XeFG + FSR 4 Lite par jeu)</b> et <b>Magpie</b> ci-dessous fonctionnent indépendamment de RSR, sans génération d’images globale forcée.": [
   "ui/js/pages/settings.js"
  ],
  "RyzenAdj débloque le contrôle des watts (et Auto-TDP), la limite thermique et le verrouillage de fréquence iGPU sur tous les APU AMD.<br><br><b>Important</b> : RyzenAdj utilise un pilote bas niveau (WinRing0) pouvant entrer en conflit avec certains anti-triches noyau (Vanguard, ACE). Sur ROG Ally et Legion Go, le contrôle WMI constructeur reste toujours utilisé en priorité pour le TDP.": [
@@ -6915,9 +6948,6 @@
  "Ubisoft": [
   "ui/js/core.js"
  ],
- "Ultra Performance + Frame Gen (max IPS · 33 %)": [
-  "ui/js/pages/game.js"
- ],
  "Un .exe, un raccourci ou un script, n’importe où sur vos disques : jeux DRM-free, émulateurs, outils…": [
   "ui/js/pages/add.js"
  ],
@@ -7208,7 +7238,13 @@
  "Votre bibliothèque": [
   "ui/js/personalization-settings.js"
  ],
- "Votre pilote graphique actuel n’expose pas encore AFMF (AMD Radeon) ni Smooth Motion (NVIDIA RTX 40/50). Pour les jeux DirectX 12, vous pouvez injecter FSR 3.1 Frame Gen via OptiScaler.": [
+ "Votre copie d’OptiScaler date d’avant v0.9.5 : mettez-la à jour ci-dessous pour activer Intel XeFG + XeLL.": [
+  "ui/js/pages/game.js"
+ ],
+ "Votre pilote graphique actuel n’expose pas encore AFMF (AMD Radeon) ni Smooth Motion (NVIDIA RTX 40/50). Pour les jeux DirectX 12, vous pouvez injecter Intel XeFG + XeLL via OptiScaler.": [
+  "ui/js/pages/game.js"
+ ],
+ "Votre pilote n’expose pas AFMF / Smooth Motion, mais Intel XeFG + XeLL est prêt sur {name} via OptiScaler (vecteurs 3D + HUD propre).": [
   "ui/js/pages/game.js"
  ],
  "Vous avez déjà une collection rangée ailleurs (EmulationStation-DE, RetroBat…) ? Ajoutez son dossier : un sous-dossier par console, comme <code>D:\\ROMs\\snes</code>.": [
