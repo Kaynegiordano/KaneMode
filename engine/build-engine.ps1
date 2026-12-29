@@ -33,7 +33,8 @@ if (-not (Test-Path (Join-Path $src 'moonlight-qt.pro'))) {
 if ($LASTEXITCODE -ne 0) { throw 'Récupération du sous-module impossible' }
 
 # ---------------------------------------------------------------- 2. Bibliothèques précompilées
-if (-not (Get-ChildItem (Join-Path $src 'libs\windows') -ErrorAction SilentlyContinue)) {
+if (-not (Get-ChildItem (Join-Path $src 'libs\windows') -ErrorAction SilentlyContinue) -or
+    -not (Test-Path (Join-Path $src 'libs\windows\lib\x64\amd_fidelityfx_framegeneration_dx12.dll'))) {
     Step 'Bibliothèques précompilées (setup-deps.ps1)'
     & (Join-Path $src 'setup-deps.ps1')
 }
