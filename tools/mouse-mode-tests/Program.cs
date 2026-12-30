@@ -15,7 +15,13 @@ internal static class Native
 }
 internal static class Log { public static void Write(string text) { } }
 // Manette Xbox virtuelle (VirtualXbox.cs demande ViGEm) : seul son emplacement XInput est lu ici
-internal sealed class VirtualXbox { public static volatile int UserIndex = -1; }
+internal sealed class VirtualXbox
+{
+    public static volatile int UserIndex = -1;
+    public static volatile bool BuiltinYielded = false;
+    internal static bool IsVirtualXInputSlot(int index) => index == UserIndex;
+    internal static bool IsBuiltinXInputSlot(int index) => false;
+}
 internal static class Paths { public static string Data => Path.GetTempPath(); }
 // Raw Input demande WPF (fenêtre cachée) : le banc d'essai n'en a pas besoin
 internal sealed class RawInputSink : IDisposable { public RawInputSink(Action<string, byte[]> report) { } public void Enable(bool on) { } public void Dispose() { } }

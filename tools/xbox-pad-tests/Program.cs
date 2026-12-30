@@ -102,11 +102,24 @@ Check(VirtualXbox.NeedsVirtualController(new[]
 }, builtinOff: true, hasRemap: false, externalXInput: true),
     "ROG Ally X + manette XInput externe détectée par XInput : manette virtuelle activée pour garantir le Joueur 1");
 
-// HidHide : listes de chaînes
+// HidHide : listes de chaînes et nettoyage de sécurité des manettes masquées
 Check(HidHideControl.JoinMulti(new[] { "A", "B" }) == "A\0B\0\0" && HidHideControl.JoinMulti(Array.Empty<string>()) == "\0", "HidHide : listes terminées par deux zéros");
 Check(HidHideControl.SplitMulti("A\0B\0\0").SequenceEqual(new[] { "A", "B" }), "HidHide : lecture d'une liste");
 Check(HidHideControl.FullImageName(@"C:\Windows\notepad.exe") is string img && img.StartsWith(@"\Device\") && img.EndsWith(@"\Windows\notepad.exe"), "HidHide : chemin d'un programme au format du pilote");
 Check(DeviceTree.InstanceFromInterface(@"\\?\hid#vid_054c&pid_0ce6&mi_03#7&2a1b&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}") == @"HID\VID_054C&PID_0CE6&MI_03\7&2A1B&0&0000", "Chemin d'interface → périphérique");
+Check(HidHideControl.IsManagedGamepadInstance(@"HID\VID_045E&PID_0B13&IG_00\1") && HidHideControl.IsManagedGamepadInstance(@"HID\VID_054C&PID_0CE6\1") && !HidHideControl.IsManagedGamepadInstance(@"HID\VID_046D&PID_C52B\1"), "HidHide : nettoyage d'urgence des manettes sans toucher aux claviers/souris tiers");
+
+// Raw Input en arrière-plan : acceptation des rapports courts Bluetooth (DualSense 0x01 = 10 octets dans collection 78 octets, XInput multi-rapports)
+var scratch = new byte[16];
+var emptyRanges = new Dictionary<(byte, ushort), HidGamepads.ValueRange>();
+Check(HidGamepads.PrepareRawReport(PadKind.DualSense, 78, emptyRanges, new byte[] { 0x01, 128, 128, 128, 128, 0x08, 0, 0, 0, 0 }, ref scratch, out var dsShort, out int dsShortLen) && dsShortLen == 10 && dsShort[0] == 0x01,
+    "Raw Input : rapport court DualSense Bluetooth 0x01 (10/78 octets) conservé en jeu");
+var xRangesId0 = new Dictionary<(byte, ushort), HidGamepads.ValueRange> { [(0, 0x30)] = new(0, 65535, 16, 0) };
+Check(HidGamepads.PrepareRawReport(PadKind.XInput, 16, xRangesId0, new byte[15], ref scratch, out var xPad0, out int xPad0Len) && xPad0Len == 16 && xPad0[0] == 0,
+    "Raw Input : rapport XInput sans ID (15→16 octets) préfixé de 0");
+var xRangesId1 = new Dictionary<(byte, ushort), HidGamepads.ValueRange> { [(1, 0x30)] = new(0, 65535, 16, 0) };
+Check(HidGamepads.PrepareRawReport(PadKind.XInput, 24, xRangesId1, new byte[] { 0x01, 0x10, 0x20, 0x30 }, ref scratch, out var xPad1, out int xPad1Len) && xPad1Len == 24 && xPad1[0] == 0x01 && xPad1[2] == 0x20,
+    "Raw Input : rapport XInput Bluetooth LE multi-collections complété à la taille HidP");
 
 if (args.Contains("live"))
 {

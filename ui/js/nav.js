@@ -723,6 +723,10 @@ const axis = (p, i) => {
   return armed[key] ? v : 0;
 };
 const isSony = id => /054c|playstation|dualsense|dualshock|wireless controller/i.test(id);
+// Manettes déjà lues nativement par C# (XInput + HID &IG_00 + DualShockReports Sony/Nintendo) :
+// lorsque `xpads` est actif, ignorer leur doublon WebView2 élimine les doubles appuis (> 90 ms de retard Chromium)
+// et les mauvais index de boutons Bluetooth LE (mapping === '' dans Chromium).
+const isNativeCoveredWebPad = p => !!(p && /045e|0b05|054c|057e|xinput|xbox|playstation|dualsense|dualshock|wireless controller|pro controller|joy-con/i.test(String(p.id || '')));
 
 // Manettes XInput lues par l'app native (native/KaneMode.App/XInputPads.cs) : l'API Gamepad de
 // WebView2 ne les voyait plus toujours au retour d'une autre application (KanePlay). Les deux sources
@@ -822,7 +826,8 @@ function readPads() {
     if (mouseMode.on) relayMouse(navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected !== false) : [], performance.now());
     return; // Chromium peut toujours exposer une DualShock lorsque KanePlay a le premier plan.
   }
-  const web = navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected !== false) : [];
+  const rawWeb = navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected !== false) : [];
+  const web = native.available && xpads.length > 0 ? rawWeb.filter(p => !isNativeCoveredWebPad(p)) : rawWeb;
   const pads = [...xpads, ...web];
   const now = performance.now();
   let source = null;
@@ -857,8 +862,8 @@ function readPads() {
     if (st.dir && !stickDir) { st.releasedDir = st.dir; st.releasedAt = now; }
     st.dir = stickDir;
     if (stickDir) down.add(stickDir);
-    if (down.size) lastRealPadAt = now;
-    if (down.size || (!source && (p.native || xpads.length === 0))) {
+    if (down.size) { lastRealPadAt = now; padLive._activeIndex = p.index; }
+    if (down.size || (padLive._activeIndex === p.index && !source) || (!source && padLive._activeIndex == null && (p.native || xpads.length === 0))) {
       source = p;
       padLive.id = p.id;
       padLive.buttons = isStandardPad(p) ? p.buttons.map(b => b.pressed) : STD_KEYS.map(k => down.has(k));
@@ -900,8 +905,15 @@ function readPads() {
     }
   }
   swallow = false;
+  if (!source && pads[0]) {
+    const p = pads[0];
+    padLive._activeIndex = p.index;
+    padLive.id = p.id;
+    padLive.buttons = isStandardPad(p) ? p.buttons.map(b => b.pressed) : [];
+    padLive.axes = [axis(p, 0), axis(p, 1), ...rightStickAxes(p)];
+  }
   for (const id in heldBy) if (!seen.has(id)) { delete heldBy[id]; delete repeatSteps[id]; }
-  if (mouseMode.on) relayMouse(web, now);
+  if (mouseMode.on) relayMouse(rawWeb, now);
   // Start relâché : appui court = son action (accès rapide ou menu) ; appui long = mode souris
   for (const id in startAt) {
     if (seen.has(id)) {

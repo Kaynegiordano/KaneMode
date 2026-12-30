@@ -40,29 +40,36 @@ function Repair-DisabledPads {
     $all = @(Get-PnpDevice -Class 'XnaComposite', 'XboxComposite', 'HIDClass' -PresentOnly |
         Where-Object { $_.ConfigManagerErrorCode -eq 22 -and (Test-PhysicalXInputPad $_) } |
         Sort-Object { if ($_.InstanceId -match '^HID\\') { 1 } else { 0 } })
+    $repaired = 0
     foreach ($d in $all) {
         for ($i = 0; $i -lt 4; $i++) {
             Enable-PnpDevice -InstanceId $d.InstanceId -Confirm:$false
-            if ((Get-PnpDevice -InstanceId $d.InstanceId).Status -eq 'OK') { break }
+            if ((Get-PnpDevice -InstanceId $d.InstanceId).Status -eq 'OK') { $repaired++; break }
             Start-Sleep -Milliseconds 400
         }
     }
+    return $repaired
 }
 
 # Mode réparation seule (-RepairOnly) : rallume toute manette restée coupée sans couper celles qui marchent
 if ($args -contains '-RepairOnly') {
-    Repair-DisabledPads
+    [void](Repair-DisabledPads)
     exit 0
 }
 
-# Empêche deux exécutions simultanées de se chevaucher pendant la coupure de 4 s
+# Empêche deux exécutions simultanées de se chevaucher pendant la coupure de 2 s
 $mutex = New-Object System.Threading.Mutex($false, 'Global\KaneMode-OrdreManettes')
 $locked = $false
 try {
     try { $locked = $mutex.WaitOne(15000) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
     if (-not $locked) { exit 0 }
 
-    Repair-DisabledPads
+    $healthyBefore = @(Get-PnpDevice -Class 'XnaComposite', 'XboxComposite', 'HIDClass' -PresentOnly |
+        Where-Object { $_.Status -eq 'OK' -and (Test-PhysicalXInputPad $_) -and -not (Test-BluetoothPad $_) })
+    $repairedCount = Repair-DisabledPads
+    # Si seules des manettes en erreur 22 existaient (aucune manette filaire saine ne tenait XInput 0),
+    # leur réactivation suffit : inutile de les recouper aussitôt pendant 2 s !
+    if ($repairedCount -gt 0 -and $healthyBefore.Count -eq 0) { exit 0 }
 
     # Ne couper que les manettes XInput filaires / intégrées (USB, ROG Ally) : désactiver une manette
     # Bluetooth LE par PnP casse son flux GATT et oblige l'utilisateur à l'éteindre puis la rallumer.
@@ -87,7 +94,7 @@ try {
 
     try {
         foreach ($p in $pads) { Disable-PnpDevice -InstanceId $p.InstanceId -Confirm:$false }
-        Start-Sleep -Seconds 3
+        Start-Sleep -Seconds 2
     }
     finally {
         foreach ($p in $pads) {

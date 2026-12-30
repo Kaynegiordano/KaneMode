@@ -315,8 +315,8 @@ public sealed class XInputPads : IDisposable
         {
             // Un emplacement vide est lent à interroger : revu toutes les 2 s seulement
             if (!_connected[i] && t < _nextScan[i]) continue;
-            // Manette Xbox virtuelle de KaneMode : elle recopie une vraie manette, déjà lue
-            if (i == VirtualXbox.UserIndex) { _connected[i] = false; _nextScan[i] = t + 2000; continue; }
+            // Manette Xbox virtuelle de KaneMode (y compris pendant le branchement/débranchement asynchrone de ViGEmBus) : ignorée
+            if (VirtualXbox.IsVirtualXInputSlot(i)) { _connected[i] = false; _announced[i] = false; _nextScan[i] = t + 1000; continue; }
             int result = XInputGetState(i, out _state[i]);
             _xinputResult[i] = result;
             bool ok = result == 0;
@@ -371,13 +371,27 @@ public sealed class XInputPads : IDisposable
 
     private string Json()
     {
+        bool hideIdleBuiltin = VirtualXbox.BuiltinYielded;
+        bool hasNonBuiltin = false;
+        if (hideIdleBuiltin)
+        {
+            for (int i = 0; i < 4; i++)
+                if (_connected[i] && !VirtualXbox.IsBuiltinXInputSlot(i)) { hasNonBuiltin = true; break; }
+            if (!hasNonBuiltin)
+                for (int k = 0; k < HidGamepads.Max; k++)
+                    if (_connected[HID0 + k] && !_hid.IsSlotBuiltin(k)) { hasNonBuiltin = true; break; }
+        }
+        bool suppressIdleBuiltin = hideIdleBuiltin && hasNonBuiltin;
+
         int xinputCount = 0;
         bool anyXInputActive = false;
         for (int i = 0; i < 4; i++)
         {
             if (!_connected[i]) continue;
+            bool active = HasActiveInput(_state[i].Pad);
+            if (suppressIdleBuiltin && VirtualXbox.IsBuiltinXInputSlot(i) && !active) continue;
             xinputCount++;
-            if (HasActiveInput(_state[i].Pad)) anyXInputActive = true;
+            if (active) anyXInputActive = true;
         }
         // En mode Xbox FSE, XInput peut rester connecté mais muet (tout à zéro) pendant que HID / Raw Input reçoit
         // les vrais boutons : on reporte alors cet état actif sur l'emplacement XInput sans annoncer deux manettes.
@@ -386,7 +400,7 @@ public sealed class XInputPads : IDisposable
         {
             for (int k = 0; k < HidGamepads.Max; k++)
             {
-                if (_connected[HID0 + k] && _hid.XInputSlot(k) && HasActiveInput(_state[HID0 + k].Pad))
+                if (_connected[HID0 + k] && _hid.XInputSlot(k) && !(suppressIdleBuiltin && _hid.IsSlotBuiltin(k)) && HasActiveInput(_state[HID0 + k].Pad))
                 {
                     hidXInputFallback = _state[HID0 + k].Pad;
                     break;
@@ -399,6 +413,7 @@ public sealed class XInputPads : IDisposable
         for (int i = 0; i < 4; i++)
         {
             if (!_connected[i]) continue;
+            if (suppressIdleBuiltin && VirtualXbox.IsBuiltinXInputSlot(i) && !HasActiveInput(_state[i].Pad)) continue;
             var p = (!usedFallback && hidXInputFallback.HasValue) ? hidXInputFallback.Value : _state[i].Pad;
             if (hidXInputFallback.HasValue) usedFallback = true;
             AppendPadJson(sb, i, "xbox", p);
@@ -408,6 +423,7 @@ public sealed class XInputPads : IDisposable
         {
             int slot = HID0 + k;
             if (!_connected[slot]) continue;
+            if (suppressIdleBuiltin && _hid.IsSlotBuiltin(k) && !HasActiveInput(_state[slot].Pad)) continue;
             bool isXInputHid = _hid.XInputSlot(k);
             if (isXInputHid)
             {

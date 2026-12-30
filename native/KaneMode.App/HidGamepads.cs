@@ -56,10 +56,10 @@ public sealed class HidGamepads : IDisposable
     /// Synchronise l'état des interfaces HID XInput externes (Bluetooth LE, adaptateur sans fil Xbox) avec
     /// xinput1_4.dll : quand une manette Xbox sans fil s'éteint faute de batterie, son nœud HID BLE ou son
     /// dongle USB peut rester ouvert dans ReadFile alors que XInput sait déjà qu'elle est déconnectée.
-    /// Ne coupe jamais une manette qui continue de recevoir des rapports HID/Raw Input récents (ex. XInput
-    /// muet en arrière-plan en mode Xbox FSE).
+    /// Tant que HidHide masque les manettes (`hidHideActive`), xinput1_4.dll peut ne plus voir la manette
+    /// physique via GameInputSvc : on ne la coupe alors que si son nœud PnP disparaît réellement.
     /// </summary>
-    internal bool SyncExternalXInput(bool anyExternalXInputActive)
+    internal bool SyncExternalXInput(bool anyExternalXInputActive, bool hidHideActive = false)
     {
         bool changed = false;
         long now = Environment.TickCount64;
@@ -69,25 +69,38 @@ public sealed class HidGamepads : IDisposable
             foreach (var (path, d) in _devices)
             {
                 if (d.Kind != PadKind.XInput || IsBuiltin(d.Vendor, d.Product)) continue;
-                if (!anyExternalXInputActive)
+                bool pnpAlive = d.Instance == null || DeviceTree.IsActiveAndConnected(d.Instance);
+                if (!pnpAlive)
                 {
-                    bool pnpAlive = d.Instance == null || DeviceTree.IsActiveAndConnected(d.Instance);
-                    bool recentHidReport = _lastReportAt[d.Slot] > 0 && now - _lastReportAt[d.Slot] <= 3000;
-                    if (Connected[d.Slot] && (!pnpAlive || !recentHidReport))
+                    if (Connected[d.Slot])
                     {
                         Connected[d.Slot] = false;
                         States[d.Slot] = default;
                         changed = true;
-                        Log.Write($"Manette HID {d.Slot} : manette XInput externe éteinte ou déconnectée, libération");
+                        Log.Write($"Manette HID {d.Slot} : manette XInput externe déconnectée (PnP), libération");
                     }
-                    if (!pnpAlive && _open.TryGetValue(path, out var o))
+                    if (_open.TryGetValue(path, out var o))
                     {
                         toCancel ??= new();
                         toCancel.Add(o.Handle);
                         changed = true;
                     }
+                    continue;
                 }
-                else if (!Connected[d.Slot] && (d.Instance == null || DeviceTree.IsActiveAndConnected(d.Instance)))
+                if (!hidHideActive && !anyExternalXInputActive)
+                {
+                    // Adaptateur sans fil 2,4 GHz dont le récepteur USB reste branché après extinction de la manette :
+                    // HidHide est coupé et XInput confirme qu'aucune manette externe n'est allumée.
+                    bool longSilence = _lastReportAt[d.Slot] == 0 || now - _lastReportAt[d.Slot] > 8000;
+                    if (Connected[d.Slot] && longSilence)
+                    {
+                        Connected[d.Slot] = false;
+                        States[d.Slot] = default;
+                        changed = true;
+                        Log.Write($"Manette HID {d.Slot} : manette XInput sans fil éteinte, mise en veille");
+                    }
+                }
+                else if (!Connected[d.Slot])
                 {
                     States[d.Slot] = default;
                     Connected[d.Slot] = true;
@@ -171,28 +184,70 @@ public sealed class HidGamepads : IDisposable
     // Tampons réutilisés (sous verrou) : Raw Input apporte des centaines de rapports par seconde
     private readonly ushort[] _rawUsages = new ushort[32];
     private byte[] _rawPadded = new byte[16];
+    private long _lastRawWakeAt = -10000;
+
+    /// <summary>
+    /// Normalise un rapport brut issu de Raw Input pour le décodage (DualShock/Switch acceptent les rapports courts
+    /// ex. DualSense BT 0x01 de 10 octets dans une collection de 78 octets ; XInput HID complète l'ID de rapport ou la taille).
+    /// </summary>
+    internal static bool PrepareRawReport(PadKind kind, int expectedLen, Dictionary<(byte, ushort), ValueRange> ranges, byte[] data, ref byte[] scratch, out byte[] report, out int reportLen)
+    {
+        report = data;
+        reportLen = data.Length;
+        if (data.Length < 2 || expectedLen < 2) return false;
+        if (kind != PadKind.XInput) return true;
+        if (data.Length == expectedLen) return true;
+        bool hasNonZeroId = false, matchesId = false;
+        byte first = data[0];
+        foreach (var (rid, _) in ranges.Keys)
+        {
+            if (rid != 0) hasNonZeroId = true;
+            if (rid == first) matchesId = true;
+        }
+        if (data.Length + 1 == expectedLen && !hasNonZeroId)
+        {
+            if (scratch.Length != expectedLen) scratch = new byte[expectedLen];
+            else Array.Clear(scratch, 0, expectedLen);
+            Buffer.BlockCopy(data, 0, scratch, 1, data.Length);
+            report = scratch;
+            reportLen = expectedLen;
+            return true;
+        }
+        if (data.Length < expectedLen && matchesId)
+        {
+            if (scratch.Length != expectedLen) scratch = new byte[expectedLen];
+            else Array.Clear(scratch, 0, expectedLen);
+            Buffer.BlockCopy(data, 0, scratch, 0, data.Length);
+            report = scratch;
+            reportLen = expectedLen;
+            return true;
+        }
+        return false;
+    }
 
     /// <summary>Rapport reçu par Raw Input pour une manette déjà ouverte (chemin du périphérique, rapport brut).</summary>
     internal void Feed(string path, byte[] data)
     {
+        bool wakeScan = false;
         lock (_lock)
         {
-            if (!_open.ContainsKey(path) || !_devices.TryGetValue(path, out var d)) return;
-            // Sans identifiant de rapport, Raw Input ne le fournit pas : on le rétablit (0) comme ReadFile
-            byte[] report;
-            if (data.Length == d.Length) report = data;
-            else if (data.Length + 1 == d.Length)
+            if (!_open.ContainsKey(path) || !_devices.TryGetValue(path, out var d))
             {
-                if (_rawPadded.Length != d.Length) _rawPadded = new byte[d.Length];
-                _rawPadded[0] = 0;
-                Buffer.BlockCopy(data, 0, _rawPadded, 1, data.Length);
-                report = _rawPadded;
+                long t = Environment.TickCount64;
+                if (!_ignored.Contains(path) && t - _lastRawWakeAt >= 1500)
+                {
+                    _lastRawWakeAt = t;
+                    wakeScan = true;
+                }
+                if (wakeScan) _wake.Set();
+                return;
             }
-            else return;
+            if (!PrepareRawReport(d.Kind, d.Length, d.Ranges, data, ref _rawPadded, out byte[] report, out int reportLen))
+                return;
             XState s = States[d.Slot];
             if (d.Kind != PadKind.XInput)
             {
-                if (!DualShockReports.TryRead(d.Kind, d.Bluetooth, report.AsSpan(0, report.Length), out s)) return;
+                if (!DualShockReports.TryRead(d.Kind, d.Bluetooth, report.AsSpan(0, reportLen), out s)) return;
             }
             else
             {
@@ -208,7 +263,7 @@ public sealed class HidGamepads : IDisposable
             States[d.Slot] = s; Connected[d.Slot] = true;
             _rawReports[d.Slot]++;
             _lastReportAt[d.Slot] = Environment.TickCount64;
-            int copyLen = Math.Min(report.Length, 24);
+            int copyLen = Math.Min(reportLen, 24);
             Buffer.BlockCopy(report, 0, _last[d.Slot], 0, copyLen);
             _lastLen[d.Slot] = copyLen;
         }
@@ -407,9 +462,10 @@ public sealed class HidGamepads : IDisposable
             _kind[slot] = kind;
             Volatile.Write(ref _builtinSlot[slot], isBuiltin);
             _lastReportAt[slot] = 0;
-            // La manette intégrée de la console est soudée et n'émet aucun rapport HID au repos :
-            // on la marque présente dès son ouverture pour ne jamais l'oublier au démarrage ou après OrdreManettes.
-            if (isBuiltin) { States[slot] = default; Connected[slot] = true; }
+            // Le nœud PnP vient d'être vérifié actif et connecté (IsActiveAndConnected) : marquer tout de suite
+            // la manette présente (intégrée comme externe) évite d'exiger un appui avant de la compter ou de la relayer.
+            States[slot] = default;
+            Connected[slot] = true;
         }
         var ranges = ValueRanges(pre, caps);
         lock (_lock) _devices[path] = new Dev(slot, pre, ranges, kind, bluetooth, caps.InputReportByteLength, instance, attrs.VendorID, attrs.ProductID, caps.OutputReportByteLength);

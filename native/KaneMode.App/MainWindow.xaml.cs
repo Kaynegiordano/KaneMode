@@ -117,6 +117,7 @@ public partial class MainWindow : Window
         {
             IsXboxExperience = () => Native.FullScreenExperienceActive,
             IsAllyDevice = () => _buttons.IsAllyDevice,
+            IsGameSessionActive = () => _game != null || _externalOpen.Active,
         };
         _xbox.OnPadsCycled = why =>
         {
@@ -233,13 +234,15 @@ public partial class MainWindow : Window
         });
         _prepStart ??= Task.Run(() =>
         {
+            // Restaure HidHide en priorité (< 1 ms) avant tout scan SetupAPI pour ne jamais laisser une mise à jour
+            // MSIX ou un arrêt brutal masquer les manettes au nouveau chemin KaneMode.exe.
+            try { _xbox?.PrepareHidHide(); }
+            catch (Exception ex) { Log.Write("Restauration HidHide au démarrage : " + ex); }
             try
             {
                 if (_buttons.DetectHardware()) _pads.SetBackgroundRaw(true);
             }
             catch (Exception ex) { Log.Write("Détection matérielle ROG Ally : " + ex); }
-            try { _xbox?.PrepareHidHide(); }
-            catch (Exception ex) { Log.Write("Restauration HidHide au démarrage : " + ex); }
         });
         if (_envStart == null && Web.CoreWebView2 == null)
         {
@@ -272,8 +275,9 @@ public partial class MainWindow : Window
             if (!_servicesStarted)
             {
                 // Une seule fois, même si l'écran d'erreur fait réessayer (hôte qui plantait).
-                // _xbox.PrepareHidHide() et _buttons.DetectHardware() tournent en tâche de fond sans bloquer le fil UI.
+                // Garantit que HidHide est restauré avant le premier scan de _pads.Start().
                 _servicesStarted = true;
+                try { _xbox.PrepareHidHide(); } catch { }
                 _xbox.Start();
                 _buttons.Start();
                 _pads.Start();
@@ -480,7 +484,7 @@ public partial class MainWindow : Window
         // manette intégrée parle directement à Windows, tout en recopiant les manettes non-Xbox.
         IntPtr fg = Native.GetForegroundOrGuiWindow();
         if (fg == IntPtr.Zero || IsSystemOverlayActive(fg)) return VirtualXbox.Use.Overlay;
-        return PadFocus() is XInputPads.Focus.Ours or XInputPads.Focus.Orphan ? VirtualXbox.Use.Idle : VirtualXbox.Use.Live;
+        return PadFocus() is XInputPads.Focus.Ours or XInputPads.Focus.Orphan or XInputPads.Focus.Desktop ? VirtualXbox.Use.Idle : VirtualXbox.Use.Live;
     }
 
     private XInputPads.Focus PadFocus()

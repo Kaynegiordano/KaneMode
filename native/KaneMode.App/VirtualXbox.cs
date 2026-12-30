@@ -39,6 +39,27 @@ public sealed class VirtualXbox : IDisposable
     /// <summary>Emplacement XInput de la manette virtuelle (-1 : aucune) : KaneMode ne la lit pas.</summary>
     public static volatile int UserIndex = -1;
 
+    /// <summary>Vrai si la manette intégrée de la console a cédé la main à une manette externe (ou est désactivée).</summary>
+    public static volatile bool BuiltinYielded;
+
+    private static volatile bool _hasPhysicalWired360;
+
+    /// <summary>
+    /// Vrai si cet emplacement XInput correspond à une manette Xbox 360 virtuelle ViGEmBus (y compris pendant
+    /// la fenêtre de 200–800 ms de branchement ou de débranchement asynchrone de xusb22.sys).
+    /// </summary>
+    internal static bool IsVirtualXInputSlot(int index)
+    {
+        if (index < 0 || index >= 4) return false;
+        if (index == UserIndex) return true;
+        if (_hasPhysicalWired360) return false;
+        return XInputIds(index) is { } ids && IsVirtualXbox360Ids(ids);
+    }
+
+    /// <summary>Vrai si cet emplacement XInput correspond à la manette intégrée ROG Ally / Ally X / Xbox Ally.</summary>
+    internal static bool IsBuiltinXInputSlot(int index) =>
+        index is >= 0 and < 4 && XInputIds(index) is { } ids && HidGamepads.IsBuiltin(ids.Vendor, ids.Product);
+
     private readonly HidGamepads _hid;
     private readonly Func<Use> _use;
     private readonly Action<int, int>? _sendMouseDelta;
@@ -115,13 +136,18 @@ public sealed class VirtualXbox : IDisposable
         _nextPlan = 0;
     }
 
-    private int _hidHideRestored;
+    private bool _hidHidePrepared;
 
-    /// <summary>Restaure HidHide hors du fil d'interface (idempotent et thread-safe).</summary>
+    /// <summary>Restaure HidHide hors du fil d'interface (idempotent et bloquant tant que la restauration n'est pas achevée).</summary>
     public void PrepareHidHide()
     {
-        if (Interlocked.Exchange(ref _hidHideRestored, 1) != 0) return;
-        lock (_lock) _hidHide.Restore();
+        if (Volatile.Read(ref _hidHidePrepared)) return;
+        lock (_lock)
+        {
+            if (_hidHidePrepared) return;
+            _hidHide.Restore();
+            Volatile.Write(ref _hidHidePrepared, true);
+        }
     }
 
     /// <summary>
@@ -150,6 +176,9 @@ public sealed class VirtualXbox : IDisposable
 
     /// <summary>Vrai si cette machine possède une manette intégrée ROG Ally / Ally X / Xbox Ally.</summary>
     internal Func<bool> IsAllyDevice { get; set; } = () => false;
+
+    /// <summary>Vrai lorsqu'une partie PC est en cours de lancement ou ouverte (maintient HidHide actif si la Game Bar s'ouvre par-dessus le jeu).</summary>
+    internal Func<bool> IsGameSessionActive { get; set; } = () => false;
 
     /// <summary>Appelé après une coupure/réactivation PnP (OrdreManettes) pour réaffirmer le Mode Manette du MCU et réveiller XInput/HID.</summary>
     internal Action<string>? OnPadsCycled { get; set; }
@@ -185,10 +214,9 @@ public sealed class VirtualXbox : IDisposable
     private void RepairBuiltin()
     {
         Thread.Sleep(1500);
-        bool disabled = DeviceTree.HasDisabledXInputPad();
-        if (!disabled && BuiltinPresent()) return;
-        if (!OrderInstalled() || !OrderScriptCurrent()) return;
-        Log.Write("Manette intégrée absente ou désactivée dans Windows : remise en marche demandée");
+        if (!DeviceTree.HasDisabledXInputPad()) return;
+        if (!OrderInstalled() || !OrderScriptHasV4()) return;
+        Log.Write("Manette intégrée désactivée (erreur 22) dans Windows : réparation PnP demandée");
         _hidHide.Apply(Array.Empty<string>());
         if (Schtasks("/run /tn \"" + OrderTask + "\"") == 0)
         {
@@ -243,15 +271,11 @@ public sealed class VirtualXbox : IDisposable
     private void StartupCheckDisabledPads()
     {
         Thread.Sleep(2500);
-        // Chemin rapide : si une manette répond déjà, inutile d'énumérer tout le gestionnaire de périphériques
-        bool anySeen = BuiltinPresent() || PhysicalXInput() || _hid.HasAnyOpenDevice;
-        if (anySeen) return;
-        bool anyDisabled = DeviceTree.HasDisabledXInputPad();
-        if (!anyDisabled && !IsAllyDevice()) return;
+        // Ne lancer une réparation PnP au démarrage que si une manette est réellement restée désactivée (erreur 22) :
+        // ne jamais couper/rallumer une manette intégrée saine pendant l'ouverture de session.
+        if (!DeviceTree.HasDisabledXInputPad()) return;
         if (!OrderInstalled() || !OrderScriptCurrent()) return;
-        Log.Write(anyDisabled
-            ? "Manette désactivée (erreur 22) détectée au démarrage : réparation PnP"
-            : "Manette intégrée introuvable au démarrage sur console ROG Ally : réparation PnP");
+        Log.Write("Manette désactivée (erreur 22) détectée au démarrage : réparation PnP");
         _hidHide.Apply(Array.Empty<string>());
         if (Schtasks("/run /tn \"" + OrderTask + "\"") == 0)
         {
@@ -270,7 +294,7 @@ public sealed class VirtualXbox : IDisposable
     // ---------------------------------------------------------------- Plan (toutes les secondes)
     private long _nextPlan, _reorderGraceUntil, _lastExternalInputAt = -100000, _lastStrandedRestoreAt = -100000;
     private bool _directRestored, _prevExternalPresent;
-    private volatile bool _builtinHidden, _allHidden, _passthrough, _externalPresent, _autoYieldBuiltin, _builtinReclaimed, _hasNonXboxHid, _hasPhysicalWired360;
+    private volatile bool _builtinHidden, _allHidden, _passthrough, _externalPresent, _autoYieldBuiltin, _builtinReclaimed, _hasNonXboxHid, _reordering;
     private volatile string _sourceName = "";
     private HashSet<int> _skipXInput = new(); // manette de la console ignorée (interrupteur ou manette externe prioritaire)
     private HashSet<int> _skipHid = new();
@@ -341,9 +365,8 @@ public sealed class VirtualXbox : IDisposable
 
         for (int i = 0; i < 4; i++)
         {
-            if (i == skip || XInputGetState(i, out var s) != 0) { _actXInit[i] = false; continue; }
+            if (IsVirtualXInputSlot(i) || XInputGetState(i, out var s) != 0) { _actXInit[i] = false; continue; }
             var ids = XInputIds(i);
-            if (_pad != null && !_hasPhysicalWired360 && ids is { } vIds && IsVirtualXbox360Ids(vIds)) { _actXInit[i] = false; continue; }
             bool isBuiltin = ids is { } bIds && HidGamepads.IsBuiltin(bIds.Vendor, bIds.Product);
             var p = new Pad { Buttons = s.Buttons, LT = s.LT, RT = s.RT, LX = s.LX, LY = s.LY, RX = s.RX, RY = s.RY };
             if (isBuiltin)
@@ -426,18 +449,17 @@ public sealed class VirtualXbox : IDisposable
         int physicalCount = 0;
         for (int i = 0; i < 4; i++)
         {
-            if (i == UserIndex) continue;
+            if (IsVirtualXInputSlot(i)) continue;
             if (XInputGetState(i, out _) != 0) continue;
             var ids = XInputIds(i);
-            if (_pad != null && !hasPhysicalWired360 && ids is { } vIds && IsVirtualXbox360Ids(vIds)) continue;
             physicalCount++;
             if (ids is { } bIds && HidGamepads.IsBuiltin(bIds.Vendor, bIds.Product)) builtinXInput = true;
-            else externalXInput = true;
+            else if (ids is { Vendor: > 0 }) externalXInput = true;
         }
 
-        // Si aucune manette XInput externe n'est connectée dans xinput1_4.dll (hors fenêtre OrdreManettes),
-        // toute interface HID XInput externe restée ouverte (ex. Xbox Bluetooth LE éteinte faute de batterie) est relâchée.
-        bool syncChanged = t >= _reorderGraceUntil && _hid.SyncExternalXInput(externalXInput);
+        // Si aucune manette XInput externe n'est connectée dans xinput1_4.dll (hors fenêtre OrdreManettes et hors masquage HidHide),
+        // toute interface HID XInput externe réellement débranchée ou éteinte est relâchée.
+        bool syncChanged = !_reordering && t >= _reorderGraceUntil && _hid.SyncExternalXInput(externalXInput, _allHidden);
         var devices = syncChanged ? _hid.Devices() : devicesBeforeSync;
         var allOpen = syncChanged ? _hid.AllOpenDevices() : allOpenBefore;
 
@@ -465,72 +487,40 @@ public sealed class VirtualXbox : IDisposable
                 : "Retour immédiat à la manette intégrée");
 
         bool builtinOff = ShouldYieldBuiltin(_builtinOn, builtinPresent, externalPresent, _builtinReclaimed);
+        BuiltinYielded = builtinOff;
         bool realPads = use is Use.RealPads or Use.DirectPads;
-        // Pendant les 3 s où OrdreManettes coupe la manette intégrée, devices tombe à 0 : garder la manette virtuelle branchée en joueur 1
-        bool keepDuringReorder = _pad != null && t < _reorderGraceUntil;
+        // Pendant les 2 s où OrdreManettes coupe la manette intégrée, devices tombe à 0 : garder la manette virtuelle branchée en joueur 1
+        bool keepDuringReorder = _pad != null && (_reordering || t < _reorderGraceUntil);
         bool hasRemap = _gameProfile?.HasRemap == true;
         bool needsVirtual = NeedsVirtualController(devices, builtinOff, hasRemap, externalXInput);
         // Si la manette externe tombe en panne de batterie EN PLEIN JEU alors que la manette virtuelle occupe XInput 0
         // et que la manette intégrée est sur XInput 1, on maintient la virtuelle sur XInput 0 (qui recopie aussitôt la
         // manette intégrée sans coupure PnP en pleine partie), puis on rend XInput 0 natif dès le retour à KaneMode.
-        bool keepForActiveGame = _pad != null && use == Use.Live && builtinPresent && !builtinOff && !BuiltinAtXInputZero();
+        bool keepForActiveGame = _pad != null && (use == Use.Live || IsGameSessionActive()) && builtinPresent && !builtinOff && !BuiltinAtXInputZero();
         bool singleNativeReady = !needsVirtual && !keepDuringReorder && !keepForActiveGame &&
             ((builtinPresent && !builtinOff && !externalPresent) || (externalPresent && !builtinPresent && physicalCount <= 1 && !_hasNonXboxHid));
         _passthrough = _enabled && !realPads && singleNativeReady;
         bool wantPad = _enabled && !realPads && (needsVirtual || keepDuringReorder || keepForActiveGame) && VigemPresent() && HidHideInstalledCached();
 
-        // Invariant « une seule manette » : dès que la manette virtuelle ViGEmBus est active (`wantPad`),
-        // toutes les manettes physiques ouvertes (y compris une manette externe au repos avant son premier rapport
-        // ReadFile) restent masquées par HidHide EN CONTINU (KaneMode, jeu ET Game Bar / Multitâche), afin qu'aucun
-        // jeu ni Steam ne voie jamais 2 manettes (vraie + virtuelle) au lancement ou après un passage par la Game Bar.
-        // KaneMode et WebView2 sont en liste blanche HidHide ; en superposition (Use.Overlay), la manette virtuelle
-        // relaie directement la manette active vers la Game Bar / le Multitâche.
-        bool hideAllForVirtual = wantPad;
-        bool hideBuiltin = !_builtinOn || (autoYieldBuiltin && (use is Use.Live or Use.RealPads or Use.DirectPads || _gameLaunching));
-        IReadOnlyCollection<string> hide;
-        if (!hideAllForVirtual && !hideBuiltin)
-        {
-            hide = Array.Empty<string>();
-        }
-        else
-        {
-            var hideList = new List<string>();
-            foreach (var d in allOpen)
-                if (hideAllForVirtual || (hideBuiltin && d.Builtin)) hideList.AddRange(Instances(d.Instance));
-            hide = hideList;
-        }
-        if (!_hidHide.Apply(hide) && hide.Count > 0)
-        {
-            _hidHideCheckedAt = -100000;
-            if (t - _hidHideWarned > 60000) { _hidHideWarned = t; Log.Write("Manettes : HidHide indisponible, rien n'est masqué"); }
-        }
-        _allHidden = hideAllForVirtual && hide.Count > 0;
-        _builtinHidden = hideBuiltin && hide.Count > 0;
-
-        _skipHid = builtinOff ? allOpen.Where(d => d.Builtin).Select(d => d.Slot).ToHashSet() : EmptyIntSet;
-        if (builtinOff)
-        {
-            var skipX = new HashSet<int>();
-            for (int i = 0; i < 4; i++) if (XInputIds(i) is { } ids && HidGamepads.IsBuiltin(ids.Vendor, ids.Product)) skipX.Add(i);
-            _skipXInput = skipX;
-        }
-        else _skipXInput = EmptyIntSet;
-
+        // Branche d'abord la manette virtuelle (et attend la fin complète d'OrdreManettes si nécessaire, HidHide coupé)
+        // AVANT d'activer HidHide : ainsi GameInputSvc (svchost.exe), Armoury Crate SE, Raw Input et HidGamepads
+        // ouvrent tous leurs handles physiques sans jamais être bloqués par HidHide à la réénumération PnP.
         if (wantPad && _pad == null)
         {
             Connect();
-            // Si Connect() a déclenché Reorder() (qui lève HidHide pendant la coupure PnP), réapplique immédiatement le masquage
-            if (_pad != null && hide.Count > 0) _hidHide.Apply(hide);
+            allOpen = _hid.AllOpenDevices();
         }
         else if (!wantPad && _pad != null)
         {
+            _hidHide.Apply(Array.Empty<string>());
+            _allHidden = false;
             Disconnect(use == Use.DirectPads ? "manettes directes pour ce jeu" : use == Use.RealPads ? "jeu d'émulation ou streaming" : !externalPresent && builtinPresent ? "retour à la manette intégrée" : "réglage ou manettes");
             // Ne jamais couper/réactiver PnP à l'ouverture de KanePlay ou d'un émulateur (Use.RealPads : SDL3/émulateurs
             // lisent n'importe quel slot XInput et une coupure PnP casse les manettes Bluetooth au démarrage).
             if (use != Use.RealPads && ((!externalPresent && builtinPresent) || use == Use.DirectPads))
                 Task.Run(RestorePhysicalPlayerOne);
         }
-        else if (!wantPad && _pad == null && t >= _reorderGraceUntil && use is Use.Idle or Use.DirectPads && !externalPresent && builtinPresent && t - _lastStrandedRestoreAt >= 60000)
+        else if (!wantPad && _pad == null && !_reordering && t >= _reorderGraceUntil && use is Use.Idle or Use.DirectPads && !externalPresent && builtinPresent && t - _lastStrandedRestoreAt >= 60000)
         {
             // Garde-fou ciblé : si XInput 0 est vide alors que la manette intégrée de la console est restée
             // reléguée en Joueur 2..4 (XInput 1..3), on lui rend automatiquement la place du Joueur 1.
@@ -540,6 +530,42 @@ public sealed class VirtualXbox : IDisposable
                 Task.Run(RestorePhysicalPlayerOne);
             }
         }
+
+        // En mode KaneMode (Use.Idle sans jeu en cours), HidHide reste coupé afin que Windows / Xbox FSE / GameInputSvc
+        // et l'appairage Bluetooth fonctionnent nativement sans filtre noyau. Dès qu'un jeu démarre (_gameLaunching),
+        // tourne (Use.Live) ou qu'une superposition (Game Bar / Multitâche) s'ouvre PAR-DESSUS un jeu actif
+        // (IsGameSessionActive), HidHide masque en continu les manettes physiques pour que le jeu ne voie qu'une manette.
+        bool inGameContext = use == Use.Live || _gameLaunching || (IsGameSessionActive() && use == Use.Overlay);
+        bool hideAllForGame = wantPad && _pad != null && !_reordering && inGameContext;
+        bool hideBuiltin = !_reordering && (!_builtinOn || (autoYieldBuiltin && (inGameContext || use is Use.RealPads or Use.DirectPads)));
+        IReadOnlyCollection<string> hide;
+        if (!hideAllForGame && !hideBuiltin)
+        {
+            hide = Array.Empty<string>();
+        }
+        else
+        {
+            var hideList = new List<string>();
+            foreach (var d in allOpen)
+                if (hideAllForGame || (hideBuiltin && d.Builtin)) hideList.AddRange(Instances(d.Instance));
+            hide = hideList;
+        }
+        if (!_hidHide.Apply(hide) && hide.Count > 0)
+        {
+            _hidHideCheckedAt = -100000;
+            if (t - _hidHideWarned > 60000) { _hidHideWarned = t; Log.Write("Manettes : HidHide indisponible, rien n'est masqué"); }
+        }
+        _allHidden = hideAllForGame && hide.Count > 0;
+        _builtinHidden = hideBuiltin && hide.Count > 0;
+
+        _skipHid = builtinOff ? allOpen.Where(d => d.Builtin).Select(d => d.Slot).ToHashSet() : EmptyIntSet;
+        if (builtinOff)
+        {
+            var skipX = new HashSet<int>();
+            for (int i = 0; i < 4; i++) if (IsBuiltinXInputSlot(i)) skipX.Add(i);
+            _skipXInput = skipX;
+        }
+        else _skipXInput = EmptyIntSet;
 
         if (use == Use.DirectPads)
         {
@@ -702,8 +728,10 @@ public sealed class VirtualXbox : IDisposable
         return task;
     }
 
-    /// <summary>Vérifie que C:\ProgramData\KaneMode\OrdreManettes.ps1 est à la version v3+ (verrou global + anti-erreur 22 + xinputhid ; v4 préserve en plus les manettes Bluetooth).</summary>
-    internal static bool OrderScriptCurrent()
+    /// <summary>Vérifie que C:\ProgramData\KaneMode\OrdreManettes.ps1 est à la version v4 (verrou global + anti-erreur 22 + préservation Bluetooth).</summary>
+    internal static bool OrderScriptCurrent() => OrderScriptHasV4();
+
+    internal static bool OrderScriptHasV3OrNewer()
     {
         try
         {
@@ -723,24 +751,24 @@ public sealed class VirtualXbox : IDisposable
     /// <summary>
     /// Après une mise à jour MSIX, C:\ProgramData\KaneMode\OrdreManettes.ps1 peut encore être à une ancienne
     /// version (créée par l'installateur des pilotes). Tente une copie directe vers v4, puis relance Installer.ps1
-    /// une seule fois avec élévation UAC si le fichier est antérieur à v3 et appartient aux administrateurs.
+    /// une seule fois avec élévation UAC hors mode Xbox FSE si le fichier appartient aux administrateurs.
     /// </summary>
-    private bool EnsureOrderScript()
+    private bool EnsureOrderScript(bool requireV4 = false)
     {
         if (OrderScriptHasV4()) return true;
-        if (!File.Exists(BundledOrderScript)) return OrderScriptCurrent();
+        if (!File.Exists(BundledOrderScript)) return requireV4 ? false : OrderScriptHasV3OrNewer();
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(InstalledOrderScript)!);
             File.Copy(BundledOrderScript, InstalledOrderScript, overwrite: true);
+            _orderChecked = -100000;
             Log.Write("Ordre des manettes : script système mis à jour (v4)");
             return true;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
-            // v3 déjà en place en mode Xbox FSE : on évite toute invite UAC de fond bloquante
-            if (OrderScriptCurrent() && IsXboxExperience()) return true;
-            if (_orderScriptTried || IsXboxExperience() || !File.Exists(BundledInstallerScript)) return OrderScriptCurrent();
+            if (!requireV4 && OrderScriptHasV3OrNewer() && IsXboxExperience()) return true;
+            if (_orderScriptTried || IsXboxExperience() || !File.Exists(BundledInstallerScript)) return requireV4 ? OrderScriptHasV4() : OrderScriptHasV3OrNewer();
             _orderScriptTried = true;
             Log.Write("Ordre des manettes : mise à jour administrateur de OrdreManettes.ps1 demandée");
             try
@@ -756,11 +784,11 @@ public sealed class VirtualXbox : IDisposable
                 {
                     _orderChecked = -100000;
                     Log.Write("Ordre des manettes : script système mis à jour avec succès");
-                    return OrderScriptCurrent();
+                    return OrderScriptHasV4();
                 }
             }
             catch (Exception uacEx) { Log.Write("Ordre des manettes : mise à jour refusée (" + uacEx.Message + ")"); }
-            return OrderScriptCurrent();
+            return requireV4 ? OrderScriptHasV4() : OrderScriptHasV3OrNewer();
         }
     }
 
@@ -778,7 +806,7 @@ public sealed class VirtualXbox : IDisposable
 
     private bool PhysicalXInput()
     {
-        for (int i = 0; i < 4; i++) if (XInputGetState(i, out _) == 0) return true;
+        for (int i = 0; i < 4; i++) if (!IsVirtualXInputSlot(i) && XInputGetState(i, out _) == 0) return true;
         return false;
     }
 
@@ -799,23 +827,33 @@ public sealed class VirtualXbox : IDisposable
             while (_pad == null && Environment.TickCount64 < deadline)
             {
                 if (XInputGetState(0, out _) != 0) break;
-                if (XInputIds(0) is { } s0 && !IsVirtualXbox360Ids(s0)) return; // vraie manette déjà en XInput 0
+                if (!IsVirtualXInputSlot(0)) return; // vraie manette déjà en XInput 0
                 Thread.Sleep(80);
             }
             if (_pad != null || XInputGetState(0, out _) == 0) return;
-            // Ne réordonner que si une manette filaire / intégrée (non Bluetooth) est effectivement reléguée en XInput 1..3
-            bool hasWiredXInput = _hid.AllOpenDevices().Any(d => d.Kind == PadKind.XInput && !d.Bluetooth) || BuiltinPresent();
+            var openDevs = _hid.AllOpenDevices();
+            bool hasBluetoothPad = openDevs.Any(d => d.Bluetooth);
+            bool hasWiredXInput = openDevs.Any(d => d.Kind == PadKind.XInput && !d.Bluetooth) || BuiltinPresent();
             bool stranded = false;
-            for (int i = 1; i < 4; i++) if (XInputGetState(i, out _) == 0) { stranded = true; break; }
-            if (!stranded || !hasWiredXInput || !OrderInstalled() || !EnsureOrderScript()) return;
-            _hidHide.Apply(Array.Empty<string>());
-            if (Schtasks("/run /tn \"" + OrderTask + "\"") == 0)
+            for (int i = 1; i < 4; i++) if (!IsVirtualXInputSlot(i) && XInputGetState(i, out _) == 0) { stranded = true; break; }
+            if (!stranded || !hasWiredXInput || !OrderInstalled() || !EnsureOrderScript(requireV4: hasBluetoothPad)) return;
+            _reordering = true;
+            try
             {
-                _lastStrandedRestoreAt = Environment.TickCount64;
-                Log.Write("Ordre des manettes : remise de la vraie manette en Joueur 1 (XInput 0)");
-                ScheduleRescans();
-                OnPadsCycled?.Invoke("retour de la manette en Joueur 1");
+                _hidHide.Apply(Array.Empty<string>());
+                if (Schtasks("/run /tn \"" + OrderTask + "\"") == 0)
+                {
+                    _lastStrandedRestoreAt = Environment.TickCount64;
+                    Log.Write("Ordre des manettes : remise de la vraie manette en Joueur 1 (XInput 0)");
+                    long waitBack = Environment.TickCount64 + 4500;
+                    while (Environment.TickCount64 < waitBack && (XInputGetState(0, out _) != 0 || DeviceTree.HasDisabledXInputPad()))
+                        Thread.Sleep(100);
+                    _hid.WakeScan();
+                    ScheduleRescans();
+                    OnPadsCycled?.Invoke("retour de la manette en Joueur 1");
+                }
             }
+            finally { _reordering = false; _nextPlan = 0; }
         }
         finally { Interlocked.Exchange(ref _restoringPlayerOne, 0); }
     }
@@ -825,29 +863,61 @@ public sealed class VirtualXbox : IDisposable
         long t = Environment.TickCount64;
         // Trois essais au plus par session d'échec, espacés : jamais de manettes coupées en boucle
         if (!OrderInstalled() || _reorders >= 3 || t - _reorderAt < 25000) return;
+        var openDevs = _hid.AllOpenDevices();
+        bool hasBluetoothPad = openDevs.Any(d => d.Bluetooth);
+        bool expectBuiltin = IsAllyDevice() || BuiltinPresent() || openDevs.Any(d => d.Builtin);
         // Si aucune manette XInput filaire / intégrée n'occupe le système (seule une manette Bluetooth tient XInput 0),
         // ne pas lancer une coupure PnP qui ne la libérerait pas ou casserait son lien BLE.
-        bool hasWiredXInput = _hid.AllOpenDevices().Any(d => d.Kind == PadKind.XInput && !d.Bluetooth) || BuiltinPresent();
+        bool hasWiredXInput = openDevs.Any(d => d.Kind == PadKind.XInput && !d.Bluetooth) || BuiltinPresent();
         if (!hasWiredXInput) { Log.Write("Ordre des manettes : aucune manette XInput filaire/intégrée à réordonner (manette Bluetooth préservée)"); return; }
-        if (!EnsureOrderScript()) { Log.Write("Ordre des manettes : script obsolète, réordonnancement ignoré"); return; }
+        if (!EnsureOrderScript(requireV4: hasBluetoothPad))
+        {
+            Log.Write(hasBluetoothPad
+                ? "Ordre des manettes : script v3 détecté avec manette Bluetooth, réordonnancement ignoré pour préserver le lien BLE (mettez à jour dans Paramètres → Manette)"
+                : "Ordre des manettes : script obsolète, réordonnancement ignoré");
+            return;
+        }
         _reorders++; _reorderAt = t;
-        // Lève HidHide avant la coupure/réactivation PnP pour que GameInputSvc (mode Xbox) réouvre la manette sans refus d'accès
-        _hidHide.Apply(Array.Empty<string>());
-        try { _pad?.Disconnect(); } catch { }
-        _pad = null; UserIndex = -1;
-        Thread.Sleep(150);
-        if (Schtasks("/run /tn \"" + OrderTask + "\"") != 0) { Log.Write("Ordre des manettes : tâche refusée"); Connect(false); return; }
-        // Attend uniquement la libération du slot Joueur 1 (XInput 0) : une manette Bluetooth sur XInput 1 reste
-        // active sans jamais être coupée ni retarder le branchement de la manette virtuelle.
-        long limit = Environment.TickCount64 + 10000;
-        bool slotZeroFree = false;
-        while (Environment.TickCount64 < limit && !(slotZeroFree = XInputGetState(0, out _) != 0)) Thread.Sleep(50);
-        _reorderGraceUntil = Environment.TickCount64 + 8000;
-        Connect(false);
-        if (UserIndex == 0) _reorders = 0;
-        Log.Write(slotZeroFree ? $"Ordre des manettes : manette virtuelle joueur {UserIndex + 1}" : "Ordre des manettes : le slot Joueur 1 est resté occupé");
-        ScheduleRescans(); // KaneMode rouvre les manettes revenues en deux passes
-        OnPadsCycled?.Invoke("réordonnancement Joueur 1");
+        _reordering = true;
+        try
+        {
+            // Lève HidHide pendant TOUTE la coupure ET la réénumération PnP pour que GameInputSvc (svchost.exe),
+            // Armoury Crate SE, Raw Input et HidGamepads rouvrent leurs handles sans refus d'accès HidHide.
+            _hidHide.Apply(Array.Empty<string>());
+            _allHidden = false;
+            try { _pad?.Disconnect(); } catch { }
+            _pad = null; UserIndex = -1;
+            Thread.Sleep(150);
+            if (Schtasks("/run /tn \"" + OrderTask + "\"") != 0) { Log.Write("Ordre des manettes : tâche refusée"); Connect(false); return; }
+            // 1. Attend la libération du slot Joueur 1 (XInput 0) puis branche immédiatement la manette virtuelle dessus
+            long limit = Environment.TickCount64 + 8000;
+            bool slotZeroFree = false;
+            while (Environment.TickCount64 < limit && !(slotZeroFree = XInputGetState(0, out _) != 0)) Thread.Sleep(40);
+            _reorderGraceUntil = Environment.TickCount64 + 7000;
+            Connect(false);
+            if (UserIndex == 0) _reorders = 0;
+            Log.Write(slotZeroFree ? $"Ordre des manettes : manette virtuelle joueur {UserIndex + 1}" : "Ordre des manettes : le slot Joueur 1 est resté occupé");
+            // 2. Attend le retour effectif de la manette filaire/intégrée AVANT de rendre la main à HidHide !
+            if (slotZeroFree)
+            {
+                long backLimit = Environment.TickCount64 + 4500;
+                while (Environment.TickCount64 < backLimit)
+                {
+                    Thread.Sleep(100);
+                    if (DeviceTree.HasDisabledXInputPad()) continue;
+                    if (!expectBuiltin || !_builtinOn || BuiltinPresent()) break;
+                }
+                _hid.WakeScan();
+                Thread.Sleep(120);
+            }
+            ScheduleRescans();
+            OnPadsCycled?.Invoke("réordonnancement Joueur 1");
+        }
+        finally
+        {
+            _reordering = false;
+            _nextPlan = 0;
+        }
     }
 
     private void Connect(bool allowReorder = true)
@@ -884,11 +954,13 @@ public sealed class VirtualXbox : IDisposable
     // ---------------------------------------------------------------- Recopie
     private struct Pad { public ushort Buttons; public byte LT, RT; public short LX, LY, RX, RY; }
     private readonly Pad[] _x = new Pad[4];
+    private readonly Pad[] _xAnchor = new Pad[4];
     private readonly uint[] _xPacket = new uint[4];
     private readonly bool[] _xOk = new bool[4];
     private readonly long[] _xNext = new long[4];
     private readonly long[] _xActive = new long[4];
     private readonly Pad[] _h = new Pad[HidGamepads.Max];
+    private readonly Pad[] _hAnchor = new Pad[HidGamepads.Max];
     private readonly long[] _hActive = new long[HidGamepads.Max];
     private long _xNonZeroAt = -100000;
     private int _source = -1; // 0-3 : XInput ; 4+ : HID
@@ -977,25 +1049,35 @@ public sealed class VirtualXbox : IDisposable
     [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
     [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
 
+    private static bool HasInput(Pad p) =>
+        p.Buttons != 0 || p.LT > 8 || p.RT > 8 ||
+        Math.Abs((int)p.LX) > 2200 || Math.Abs((int)p.LY) > 2200 ||
+        Math.Abs((int)p.RX) > 2200 || Math.Abs((int)p.RY) > 2200;
+
     /// <summary>Lit les vraies manettes, choisit la dernière utilisée et la recopie. En superposition système (`nonXboxOnly`), seules les manettes non-Xbox (PlayStation/Nintendo) sont recopiées pour laisser les manettes Xbox/intégrée parler en direct à Windows.</summary>
     private void Step(IXbox360Controller pad, long t, bool nonXboxOnly = false)
     {
-        int skip = UserIndex;
         var skipX = _skipXInput;
         if (!nonXboxOnly)
         {
             for (int i = 0; i < 4; i++)
             {
-                if (i == skip || skipX.Contains(i)) { _xOk[i] = false; continue; }
+                if (skipX.Contains(i) || IsVirtualXInputSlot(i)) { _xOk[i] = false; continue; }
                 if (!_xOk[i] && t < _xNext[i]) continue; // emplacement vide : revu toutes les 2 s (lent à interroger)
                 _xOk[i] = XInputGetState(i, out var s) == 0;
                 if (!_xOk[i]) { _xNext[i] = t + 2000; continue; }
-                if (s.Packet == _xPacket[i]) continue;
-                _xPacket[i] = s.Packet;
                 var p = new Pad { Buttons = s.Buttons, LT = s.LT, RT = s.RT, LX = s.LX, LY = s.LY, RX = s.RX, RY = s.RY };
-                if (p.Buttons != 0 || p.LT > 12 || p.RT > 12 || Math.Abs((int)p.LX) > 4000 || Math.Abs((int)p.LY) > 4000 || Math.Abs((int)p.RX) > 4000 || Math.Abs((int)p.RY) > 4000)
+                bool hasInput = HasInput(p);
+                if (s.Packet != _xPacket[i])
+                {
+                    _xPacket[i] = s.Packet;
+                    if (hasInput) _xNonZeroAt = t;
+                    if (Moved(_xAnchor[i], p)) { _xAnchor[i] = p; _xActive[i] = t; }
+                }
+                else if (hasInput)
+                {
                     _xNonZeroAt = t;
-                if (Moved(_x[i], p)) _xActive[i] = t;
+                }
                 _x[i] = p;
             }
         }
@@ -1007,19 +1089,35 @@ public sealed class VirtualXbox : IDisposable
             bool xinputKind = _hid.XInputSlot(k);
             if (nonXboxOnly && xinputKind) { _hActive[k] = 0; continue; }
             var p = new Pad { Buttons = h.Buttons, LT = h.LT, RT = h.RT, LX = h.LX, LY = h.LY, RX = h.RX, RY = h.RY };
-            // Manette XInput lue en HID / Raw Input : prend immédiatement le relais dès que XInput est muet (mode Xbox en arrière-plan)
-            if (Moved(_h[k], p))
+            // Manette XInput lue en HID / Raw Input : prend immédiatement le relais dès que XInput est muet (mode Xbox FSE en arrière-plan).
+            // Toujours mettre à jour _h[k] même pour les mouvements fins de stick (< 6000) et le retour à zéro !
+            if (Moved(_hAnchor[k], p))
             {
+                _hAnchor[k] = p;
                 if (!xinputKind || !xinputLive) _hActive[k] = t;
-                _h[k] = p;
             }
+            else if (HasInput(p) && (!xinputKind || !xinputLive))
+            {
+                _hActive[k] = t;
+            }
+            _h[k] = p;
         }
         int best = -1; long bestAt = 0;
-        if (!nonXboxOnly)
+        if (!nonXboxOnly && xinputLive)
             for (int i = 0; i < 4; i++) if (_xOk[i] && _xActive[i] > bestAt) { best = i; bestAt = _xActive[i]; }
         for (int k = 0; k < HidGamepads.Max; k++) if (_hActive[k] > bestAt) { best = 4 + k; bestAt = _hActive[k]; }
         if (!nonXboxOnly && best < 0)
-            for (int i = 0; i < 4; i++) if (_xOk[i]) { best = i; break; }
+            for (int i = 0; i < 4; i++) if (_xOk[i] && _xActive[i] > bestAt) { best = i; bestAt = _xActive[i]; }
+        if (best < 0)
+        {
+            if (!nonXboxOnly && xinputLive)
+                for (int i = 0; i < 4; i++) if (_xOk[i]) { best = i; break; }
+            if (best < 0)
+                for (int k = 0; k < HidGamepads.Max; k++)
+                    if (!skipH.Contains(k) && !(nonXboxOnly && _hid.XInputSlot(k)) && _hid.Snapshot(k, out _)) { best = 4 + k; break; }
+            if (!nonXboxOnly && best < 0)
+                for (int i = 0; i < 4; i++) if (_xOk[i]) { best = i; break; }
+        }
         if (best != _source)
         {
             StopRumble();

@@ -98,6 +98,10 @@ Assert("Smart Launch : conflit Steam Cloud détecté", LaunchBlockerWatcher.Clas
 Assert("Smart Launch : contrat EULA détecté", LaunchBlockerWatcher.Classify("GameLauncher", "#32770", "End User License Agreement", false, 640, 480)?.Kind == "eula");
 Assert("Smart Launch : erreur #32770 détectée", LaunchBlockerWatcher.Classify("Game-Win64-Shipping", "#32770", "Fatal Error", false, 420, 200)?.Kind == "error");
 Assert("Smart Launch : grande fenêtre Steam principale ignorée", LaunchBlockerWatcher.Classify("steamwebhelper", "SDL_app", "Steam", true, 1920, 1080) == null);
+Assert("Smart Launch : fenêtre transitoire 'Préparation au lancement' Steam ignorée (ne bloque jamais la manette en mode souris)",
+    LaunchBlockerWatcher.Classify("steamwebhelper", "SDL_app", "Préparation au lancement de Hades II...", false, 420, 160) == null &&
+    LaunchBlockerWatcher.Classify("steamwebhelper", "SDL_app", "Preparing to launch Elden Ring", false, 420, 160) == null &&
+    LaunchBlockerWatcher.Classify("steamwebhelper", "SDL_app", "Synchronisation Steam Cloud", false, 420, 160) == null);
 Assert("Smart Launch : vraie fenêtre de jeu ignorée", LaunchBlockerWatcher.Classify("Hades2", "SDL_app", "Hades II", true, 1920, 1080) == null);
 
 // Gyroscope décodé (DualSense, DualShock 4, Switch Pro)

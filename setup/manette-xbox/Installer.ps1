@@ -39,6 +39,8 @@ foreach ($d in $drivers) {
 $dest = Join-Path $env:ProgramData 'KaneMode'
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'OrdreManettes.ps1') -Destination $dest -Force
+# Autorise l'utilisateur de la console à mettre à jour OrdreManettes.ps1 lors des futures mises à jour MSIX sans invite UAC
+& icacls.exe $dest /grant "*S-1-5-32-545:(OI)(CI)M" | Out-Null
 $user = (Get-CimInstance Win32_ComputerSystem).UserName
 if (-not $user) { throw 'Compte de la session introuvable' }
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $dest 'OrdreManettes.ps1') + '"')

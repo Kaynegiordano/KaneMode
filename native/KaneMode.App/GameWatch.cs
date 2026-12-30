@@ -289,6 +289,13 @@ public partial class MainWindow
         Native.PlaceBelow(Hwnd, win);
         s.InsistUntil = DateTime.UtcNow.AddSeconds(4);
         _perf.ProbeAfterReturn();
+        // Empêche Armoury Crate SE (mode Auto) de basculer le MCU ROG Ally / Ally X en Mode Bureau (clavier/souris)
+        // lorsque la fenêtre d'un jeu non enregistré dans Armoury Crate prend le premier plan.
+        if (_buttons.IsAllyDevice && _xbox.BuiltinOn && !_pads.MouseMode)
+        {
+            _buttons.ScheduleEnsureGamepadMode(250, fullInit: false, reason: "prise de focus du jeu", throttleMs: 500);
+            _buttons.ScheduleEnsureGamepadMode(1200, fullInit: false, reason: null, throttleMs: 0);
+        }
     }
 
     /// <summary>
@@ -478,8 +485,9 @@ public partial class MainWindow
             }
             return;
         }
-        // Une fenêtre bloquante déjà détectée s'est refermée : coupe le mode souris automatique en attendant le jeu
-        if (s.BlockerWindow != IntPtr.Zero && !Native.IsAppWindow(s.BlockerWindow) && Native.WindowTitle(s.BlockerWindow) == "")
+        // Une fenêtre bloquante déjà détectée s'est refermée ou masquée (les fenêtres Chromium/Steam gardent leur
+        // titre même cachées !) : coupe aussitôt le mode souris automatique pour ne jamais bloquer la manette en jeu.
+        if (s.BlockerWindow != IntPtr.Zero && !Native.IsAppWindow(s.BlockerWindow))
         {
             s.BlockerWindow = IntPtr.Zero;
             if (s.AutoMouseForBlocker)

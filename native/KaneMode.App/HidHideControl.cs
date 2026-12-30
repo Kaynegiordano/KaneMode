@@ -73,6 +73,7 @@ internal sealed class HidHideControl
             var black = new HashSet<string>(GetList(h, GET_BLACKLIST), StringComparer.OrdinalIgnoreCase);
             black.ExceptWith(_saved.Hidden);
             if (!want.Any(IsBuiltinInstance)) black.RemoveWhere(IsBuiltinInstance);
+            if (!active && _saved.ActiveBefore != true) black.RemoveWhere(IsManagedGamepadInstance);
             var mine = want.Where(d => !black.Contains(d)).ToList();
             black.UnionWith(want);
             // Liste blanche : KaneMode ET son moteur WebView2 (msedgewebview2.exe, qui détient le focus
@@ -188,6 +189,17 @@ internal sealed class HidHideControl
         instance.Contains("VID_0B05&PID_1B4C", StringComparison.OrdinalIgnoreCase) ||
         instance.Contains("VID_0B05&PID_1B6E", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Instance de manette susceptible d'avoir été masquée lors d'une session précédente interrompue.</summary>
+    internal static bool IsManagedGamepadInstance(string instance) =>
+        IsBuiltinInstance(instance) ||
+        instance.Contains("&IG_0", StringComparison.OrdinalIgnoreCase) ||
+        instance.Contains("VID_045E", StringComparison.OrdinalIgnoreCase) ||
+        instance.Contains("VID_054C", StringComparison.OrdinalIgnoreCase) ||
+        instance.Contains("VID_057E", StringComparison.OrdinalIgnoreCase) ||
+        instance.Contains("VID&02045E", StringComparison.OrdinalIgnoreCase) ||
+        instance.Contains("VID&0002054C", StringComparison.OrdinalIgnoreCase) ||
+        instance.Contains("VID&0002057E", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>« a\0b\0\0 » → [a, b].</summary>
     internal static List<string> SplitMulti(string s) => s.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToList();
     /// <summary>[a, b] → « a\0b\0\0 » (liste vide : « \0 »).</summary>
@@ -226,11 +238,29 @@ internal sealed class HidHideControl
                 {
                     if (string.IsNullOrEmpty(baseDir)) continue;
                     string root = Path.Combine(baseDir, "Microsoft", "EdgeWebView", "Application");
-                    if (!Directory.Exists(root)) continue;
-                    foreach (string dir in Directory.GetDirectories(root))
+                    if (Directory.Exists(root))
                     {
-                        string cand = Path.Combine(dir, "msedgewebview2.exe");
-                        if (File.Exists(cand)) found.Add(cand);
+                        foreach (string dir in Directory.GetDirectories(root))
+                        {
+                            string cand = Path.Combine(dir, "msedgewebview2.exe");
+                            if (File.Exists(cand)) found.Add(cand);
+                        }
+                    }
+                    // Services matériels ASUS ROG Ally : ne lancent jamais de jeu dans leur processus et doivent
+                    // toujours voir le MCU intégré pour ne pas basculer en Mode Bureau pendant une partie.
+                    string asusRoot = Path.Combine(baseDir, "ASUS");
+                    if (Directory.Exists(asusRoot))
+                    {
+                        foreach (string sub in new[] { "Armoury Crate Service", "ArmouryDevice", "ASUS System Control Interface" })
+                        {
+                            string subDir = Path.Combine(asusRoot, sub);
+                            if (!Directory.Exists(subDir)) continue;
+                            foreach (string exeName in new[] { "ArmouryCrate.Service.exe", "ArmouryCrate.UserSessionHelper.exe", "AsusOptimization.exe" })
+                            {
+                                foreach (string f in Directory.GetFiles(subDir, exeName, SearchOption.AllDirectories))
+                                    found.Add(f);
+                            }
+                        }
                     }
                 }
             }

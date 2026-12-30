@@ -71,6 +71,13 @@ public static class LaunchBlockerWatcher
         "Error", "Application Error", "Runtime Error", "Fatal Error", "Exception", "Erreur",
     };
 
+    private static readonly string[] PassiveLauncherSplashTitles =
+    {
+        "Preparing to launch", "Préparation au lancement", "Launching ", "Lancement de ",
+        "Synchronizing", "Synchronisation", "Connecting to ", "Connexion à ",
+        "Starting ", "Démarrage de ",
+    };
+
     /// <summary>
     /// Analyse une nouvelle fenêtre apparue pendant les 90 premières secondes d'un lancement.
     /// Renvoie null s'il s'agit du jeu lui-même ou d'une fenêtre ordinaire à ignorer.
@@ -109,10 +116,12 @@ public static class LaunchBlockerWatcher
         if (isDialogClass && (ContainsAnyExactOrWord(title, ErrorTitles) || proc.Contains("crash", StringComparison.OrdinalIgnoreCase)))
             return new("error", "Message d’erreur au lancement", NeedsMouse: true);
 
-        // 7. Petite fenêtre modale ou popup d'une boutique (options de lancement Steam, mise à jour requise…)
+        // 7. Petite fenêtre modale ou popup d'une boutique (options de lancement Steam, mise à jour requise…),
+        // hors fenêtres transitoires passives (« Préparation au lancement… », « Synchronisation… »).
         if (!isLarge && LauncherProcesses.Contains(proc) && title.Length > 0
             && !title.Equals("Steam", StringComparison.OrdinalIgnoreCase)
-            && !title.Equals("Epic Games Launcher", StringComparison.OrdinalIgnoreCase))
+            && !title.Equals("Epic Games Launcher", StringComparison.OrdinalIgnoreCase)
+            && !ContainsAny(title, PassiveLauncherSplashTitles))
             return new("launcher", "Action requise dans la boutique", NeedsMouse: true);
 
         if (!isLarge && isDialogClass && LauncherProcesses.Contains(proc))

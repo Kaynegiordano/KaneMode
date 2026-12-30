@@ -15,9 +15,9 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   assert.match(vx, /bool realPads = use is Use\.RealPads or Use\.DirectPads;/);
   assert.match(vx, /bool needsVirtual = NeedsVirtualController\(devices, builtinOff, hasRemap, externalXInput\);/);
   assert.match(vx, /_enabled && !realPads && \(needsVirtual \|\| keepDuringReorder \|\| keepForActiveGame\) && VigemPresent\(\) && HidHide(?:Control\.Installed|InstalledCached)\(\)/);
-  // Invariant « une seule manette » : dès que la manette virtuelle est active, HidHide masque en continu toutes
-  // les manettes physiques ouvertes (KaneMode, jeu ET superposition) pour ne jamais exposer 2 manettes
-  assert.match(vx, /bool hideAllForVirtual = wantPad;/);
+  // En mode KaneMode (Use.Idle sans jeu), HidHide reste coupé pour préserver GameInputSvc / Bluetooth ;
+  // dès qu'un jeu démarre, tourne ou ouvre une superposition par-dessus la partie, HidHide masque les vraies manettes
+  assert.match(vx, /bool hideAllForGame = wantPad && _pad != null && !_reordering && inGameContext;/);
   assert.match(vx, /_hid\.AllOpenDevices\(\)/);
   // Manette intégrée active par défaut, cède automatiquement à une manette externe et reprend dès sa déconnexion ou son extinction
   assert.match(vx, /bool builtinOff = ShouldYieldBuiltin\(_builtinOn, builtinPresent, externalPresent, _builtinReclaimed\);/);
@@ -26,10 +26,10 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   assert.match(vx, /Overlay,/);
   assert.match(vx, /Step\(pad, t, nonXboxOnly: use == Use\.Overlay && !_allHidden\)/);
   // Rien ne reste masqué : au démarrage (arrêt brutal, via PrepareHidHide) et à la fermeture
-  assert.match(vx, /public void PrepareHidHide\(\)[\s\S]{0,120}_hidHide\.Restore\(\);/);
+  assert.match(vx, /public void PrepareHidHide\(\)[\s\S]{0,220}_hidHide\.Restore\(\);/);
   assert.match(vx, /if \(_pad != null\) Disconnect\("fermeture de KaneMode"\);[\s\S]{0,80}_hidHide\.Restore\(\);/);
-  // KaneMode ignore la manette virtuelle (XInput et HID)
-  assert.match(read('native', 'KaneMode.App', 'XInputPads.cs'), /if \(i == VirtualXbox\.UserIndex\)/);
+  // KaneMode ignore la manette virtuelle (XInput et HID), même pendant son branchement/débranchement asynchrone
+  assert.match(read('native', 'KaneMode.App', 'XInputPads.cs'), /if \(VirtualXbox\.IsVirtualXInputSlot\(i\)\)/);
   assert.match(read('native', 'KaneMode.App', 'HidGamepads.cs'), /DeviceTree\.IsVirtual\(instance\)/);
   const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
   assert.match(mw, /g\.Id\.StartsWith\("rom:", StringComparison\.Ordinal\)\)\) return VirtualXbox\.Use\.RealPads;/);
@@ -129,11 +129,11 @@ test('Solidité démarrage & récupération après panne de batterie d’une man
   assert.match(hh, /public static bool HasDisabledXInputPad\(\)/);
   assert.match(hid, /ShouldSilenceStaleBluetooth/);
   assert.match(hid, /SyncExternalXInput/);
-  assert.match(hid, /if \(isBuiltin\) \{ States\[slot\] = default; Connected\[slot\] = true; \}/);
+  assert.match(hid, /States\[slot\] = default;\s*Connected\[slot\] = true;/);
   // 2. Reprise immédiate par appui sur la console, continuité XInput 0 en plein jeu, et garde-fou Joueur 1
   assert.match(vx, /ShouldReclaimBuiltin\(_builtinOn, _externalPresent, _builtinReclaimed, builtinButtons, _lastExternalInputAt, t\)/);
-  assert.match(vx, /bool keepForActiveGame = _pad != null && use == Use\.Live && builtinPresent && !builtinOff && !BuiltinAtXInputZero\(\);/);
-  assert.match(vx, /bool anyDisabled = DeviceTree\.HasDisabledXInputPad\(\);/);
+  assert.match(vx, /bool keepForActiveGame = _pad != null && \(use == Use\.Live \|\| IsGameSessionActive\(\)\) && builtinPresent && !builtinOff && !BuiltinAtXInputZero\(\);/);
+  assert.match(vx, /DeviceTree\.HasDisabledXInputPad\(\)/);
   assert.match(vx, /OnPadsCycled\?\.Invoke/);
   // 3. Démarrage console pur (jamais bloqué en mode clavier/souris par Armoury Crate SE ou une absence d'appui initial)
   assert.match(ally, /public bool DetectHardware\(\)/);
@@ -197,32 +197,42 @@ test('Game Bar & fréquence 120 Hz : aucune reprise de focus sur la Game Bar, s�
   assert.match(read('native', 'KaneMode.App', 'XInputPads.cs'), /Thread\.Sleep\(ours \? 8 :/);
 });
 
-test('Anti-double détection et préservation Bluetooth : déduplication XInput/HID, HidHide continu, OrdreManettes v4', () => {
+test('Anti-double détection, stabilité en jeu et préservation Bluetooth : déduplication XInput/HID/WebView2, HidHide post-réénumération, OrdreManettes v4', () => {
   const vx = read('native', 'KaneMode.App', 'VirtualXbox.cs');
   const hid = read('native', 'KaneMode.App', 'HidGamepads.cs');
+  const hh = read('native', 'KaneMode.App', 'HidHideControl.cs');
   const xp = read('native', 'KaneMode.App', 'XInputPads.cs');
   const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
+  const gw = read('native', 'KaneMode.App', 'GameWatch.cs');
   const nav = read('ui', 'js', 'nav.js');
   const order = read('setup', 'manette-xbox', 'OrdreManettes.ps1');
-  // 1. OrdreManettes v4 ne coupe jamais les manettes Bluetooth (préserve le lien BLE/GATT)
+  // 1. OrdreManettes v4 ne coupe jamais les manettes Bluetooth ni une manette tout juste réparée d'erreur 22
   assert.match(order, /OrdreManettes v4/);
   assert.match(order, /function Test-BluetoothPad\(/);
   assert.match(order, /-not \(Test-BluetoothPad \$_\)/);
-  // 2. Reorder attend seulement la libération du slot 0 (et ne tourne pas sur Use.RealPads / KanePlay)
+  assert.match(order, /if \(\$repairedCount -gt 0 -and \$healthyBefore\.Count -eq 0\) \{ exit 0 \}/);
+  // 2. Reorder attend le slot 0 PUIS la réénumération complète avant HidHide (protège GameInputSvc & RawInput)
   assert.match(vx, /slotZeroFree = XInputGetState\(0, out _\) != 0/);
   assert.match(vx, /if \(use != Use\.RealPads && \(\(!externalPresent && builtinPresent\) \|\| use == Use\.DirectPads\)\)/);
-  assert.match(vx, /_hasPhysicalWired360 = hasPhysicalWired360;/);
-  assert.match(vx, /if \(_pad != null && hide\.Count > 0\) _hidHide\.Apply\(hide\);/);
-  // 3. HidGamepads : AllOpenDevices, protection des rapports HID récents, et rafale de scan BT 6 s
+  assert.match(vx, /internal static bool IsVirtualXInputSlot\(int index\)/);
+  assert.match(vx, /EnsureOrderScript\(requireV4: hasBluetoothPad\)/);
+  // 3. Step() met toujours à jour _h[k] (mouvements fins < 6000 et retour à zéro) + bascule immédiate si XInput muet
+  assert.match(vx, /if \(Moved\(_hAnchor\[k\], p\)\)/);
+  assert.match(vx, /_h\[k\] = p;/);
+  // 4. HidGamepads : jamais de coupure après 3 s d'inactivité quand pnpAlive ou HidHide est actif + rapports courts RawInput
   assert.match(hid, /internal List<PadDevice> AllOpenDevices\(\)/);
-  assert.match(hid, /recentHidReport = _lastReportAt\[d\.Slot\] > 0 && now - _lastReportAt\[d\.Slot\] <= 3000/);
+  assert.match(hid, /internal bool SyncExternalXInput\(bool anyExternalXInputActive, bool hidHideActive = false\)/);
+  assert.match(hid, /internal static bool PrepareRawReport\(/);
   assert.match(hid, /fastScanUntil = Environment\.TickCount64 \+ 6000/);
-  // 4. XInputPads + nav.js : 1 manette physique = 1 entrée (jamais 2 via XInput + HID ou WebView2 ViGEm)
+  assert.match(hh, /IsManagedGamepadInstance/);
+  // 5. XInputPads + nav.js : 1 manette physique = 1 entrée (sans doublon WebView2 ni bascule au repos sur console)
   assert.match(xp, /ComputePhysicalPadCount\(/);
   assert.match(xp, /if \(hidXInputSeen <= xinputCount\) continue;/);
-  assert.match(xp, /hidXInputFallback/);
+  assert.match(xp, /suppressIdleBuiltin/);
+  assert.match(nav, /isNativeCoveredWebPad/);
   assert.match(nav, /padLive\.connected = native\.available && xpads\.length > 0 \? xpads\.length : Math\.max\(xpads\.length, web\.length\);/);
-  // 5. MainWindow : protection _widgetVisible contre un gel 8 s après fermeture Game Bar + suivi BT multi-passes
+  // 6. MainWindow + GameWatch : Mode Manette ROG Ally maintenu à la prise de focus du jeu & fin immédiate du mode souris bloqueur
   assert.match(mw, /if \(fromWidget && _widgetVisible\) _widgetVisibleUntil = Environment\.TickCount64 \+ 8000;/);
-  assert.match(mw, /foreach \(int delay in new\[\] \{ 500, 1000, 1500 \}\)/);
+  assert.match(gw, /reason: "prise de focus du jeu"/);
+  assert.match(gw, /if \(s\.BlockerWindow != IntPtr\.Zero && !Native\.IsAppWindow\(s\.BlockerWindow\)\)/);
 });
