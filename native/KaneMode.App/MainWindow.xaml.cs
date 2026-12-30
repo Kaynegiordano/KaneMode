@@ -48,6 +48,7 @@ public partial class MainWindow : Window
     private readonly ForegroundHandoff _externalOpen = new();
     private long _systemOverlayUntil;
     private long _widgetVisibleUntil;
+    private volatile bool _widgetVisible;
     private volatile bool _wasDeactivated;
     private (string Id, HashSet<IntPtr> Before, HashSet<IntPtr> BeforeAll, bool DirectPads, string PadMode, PadProfile? PadProfile)? _preparedLaunch;
     private void BeginExternalOpen(string? id, bool directPads = false, string padMode = "auto", PadProfile? padProfile = null)
@@ -636,6 +637,7 @@ public partial class MainWindow : Window
     private void OnActivated()
     {
         _wasDeactivated = false;
+        _widgetVisible = false;
         _widgetVisibleUntil = 0;
         _externalOpen.Observe(true);
         if (!_ready) return;
@@ -687,11 +689,17 @@ public partial class MainWindow : Window
             {
                 _ = Task.Run(async () =>
                 {
-                    await Task.Delay(550);
-                    Interlocked.Exchange(ref _deviceFollowupPending, 0);
-                    if (_closing) return;
-                    _pads.NotifyDeviceChange();
-                    _xbox.NotifyDeviceChange();
+                    try
+                    {
+                        foreach (int delay in new[] { 500, 1000, 1500 })
+                        {
+                            await Task.Delay(delay);
+                            if (_closing) return;
+                            _pads.NotifyDeviceChange();
+                            _xbox.NotifyDeviceChange();
+                        }
+                    }
+                    finally { Interlocked.Exchange(ref _deviceFollowupPending, 0); }
                 });
             }
         }
@@ -1154,12 +1162,16 @@ public partial class MainWindow : Window
                 case "stream-launch-failed":
                     return StreamGameMessage(type, Text(root, "id") ?? "");
                 case "widget-visibility":
-                    _widgetVisibleUntil = Flag(root, "visible") ? Environment.TickCount64 + 12000 : 0;
+                {
+                    bool vis = Flag(root, "visible");
+                    _widgetVisible = vis;
+                    _widgetVisibleUntil = vis ? Environment.TickCount64 + 12000 : 0;
                     _xbox.Wake();
                     return "{\"ok\":true}";
+                }
                 case "widget-state":
-                    // Le widget Game Bar est activement affiché : maintient la protection Game Bar tant qu'il tourne
-                    if (fromWidget) _widgetVisibleUntil = Environment.TickCount64 + 8000;
+                    // Le widget Game Bar est activement affiché : maintient la protection Game Bar tant qu'il reste visible
+                    if (fromWidget && _widgetVisible) _widgetVisibleUntil = Environment.TickCount64 + 8000;
                     // Jeu en cours, pour la section « Jeu » du widget
                     var g = _game;
                     return JsonSerializer.Serialize(new { game = g != null && g.Seen ? new { id = g.Id, name = g.Name ?? Native.WindowTitle(g.Window), dir = g.Dir, steamAppId = g.SteamAppId } : null, mouse = _pads.MouseMode, builtin = _xbox.BuiltinOn });
@@ -1169,6 +1181,8 @@ public partial class MainWindow : Window
                     break;
                 case "gamebar-close":
                     // Widget : B (rond) ferme la Game Bar, par son raccourci (Windows + G)
+                    _widgetVisible = false;
+                    _widgetVisibleUntil = 0;
                     Native.SendKeys(Native.VK_LWIN, 0x47 /* G */);
                     break;
                 case "show":

@@ -1,6 +1,19 @@
-﻿# KaneMode OrdreManettes v3 : fait de la manette voulue le joueur 1 (XInput 0), sans jamais laisser
-# une manette désactivée (verrou global, déduplication parent/enfant PnP et balayage final anti-erreur 22).
+﻿# KaneMode OrdreManettes v4 : fait de la manette voulue le joueur 1 (XInput 0), sans jamais couper les
+# manettes Bluetooth (évite de casser leur lien BLE/GATT) ni laisser une manette désactivée (verrou global,
+# déduplication parent/enfant PnP et balayage final anti-erreur 22).
 $ErrorActionPreference = 'SilentlyContinue'
+
+function Test-BluetoothPad($d) {
+    if (-not $d -or -not $d.InstanceId) { return $false }
+    $cur = $d.InstanceId
+    for ($depth = 0; $depth -lt 6 -and $cur; $depth++) {
+        if ($cur -match '^(BTHLE|BTHLEDEVICE|BTHENUM|BTH)\\' -or $cur -match '\{00001812-|\{00001124-') { return $true }
+        $parent = (Get-PnpDeviceProperty -InstanceId $cur -KeyName 'DEVPKEY_Device_Parent').Data
+        if ($parent -and $parent -notmatch '^ROOT\\') { $cur = $parent }
+        else { break }
+    }
+    return $false
+}
 
 function Test-PhysicalXInputPad($d) {
     if (-not $d -or -not $d.InstanceId) { return $false }
@@ -51,8 +64,10 @@ try {
 
     Repair-DisabledPads
 
+    # Ne couper que les manettes XInput filaires / intégrées (USB, ROG Ally) : désactiver une manette
+    # Bluetooth LE par PnP casse son flux GATT et oblige l'utilisateur à l'éteindre puis la rallumer.
     $matched = @(Get-PnpDevice -Class 'XnaComposite', 'XboxComposite', 'HIDClass' -PresentOnly |
-        Where-Object { $_.Status -eq 'OK' -and (Test-PhysicalXInputPad $_) })
+        Where-Object { $_.Status -eq 'OK' -and (Test-PhysicalXInputPad $_) -and -not (Test-BluetoothPad $_) })
     if ($matched.Count -eq 0) { exit 0 }
 
     # Ne jamais couper à la fois un parent (ex. USB\...&MI_05 xinputhid) ET son enfant (HID\...&MI_05&IG_00),
@@ -72,7 +87,7 @@ try {
 
     try {
         foreach ($p in $pads) { Disable-PnpDevice -InstanceId $p.InstanceId -Confirm:$false }
-        Start-Sleep -Seconds 4
+        Start-Sleep -Seconds 3
     }
     finally {
         foreach ($p in $pads) {

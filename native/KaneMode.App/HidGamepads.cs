@@ -35,6 +35,9 @@ public sealed class HidGamepads : IDisposable
     /// <summary>Joy-Con seul : − et + sont sur deux manettes (Select + Start se lit sur la paire).</summary>
     public bool JoyConSlot(int slot) { lock (_lock) return _kind[slot] == PadKind.JoyCon && Connected[slot]; }
     public bool Snapshot(int slot, out XState state) { lock (_lock) { state = States[slot]; return Connected[slot]; } }
+    /// <summary>Déclenché dès qu'une nouvelle interface HID de manette est ouverte (réveille immédiatement VirtualXbox / HidHide).</summary>
+    internal event Action? DevicesChanged;
+
     /// <summary>Vrai si au moins une interface HID de manette est actuellement ouverte.</summary>
     public bool HasAnyOpenDevice { get { lock (_lock) return _open.Count > 0; } }
     /// <summary>Vrai si l'interface HID de la manette intégrée (ROG Ally / Ally X) est ouverte.</summary>
@@ -53,10 +56,13 @@ public sealed class HidGamepads : IDisposable
     /// Synchronise l'état des interfaces HID XInput externes (Bluetooth LE, adaptateur sans fil Xbox) avec
     /// xinput1_4.dll : quand une manette Xbox sans fil s'éteint faute de batterie, son nœud HID BLE ou son
     /// dongle USB peut rester ouvert dans ReadFile alors que XInput sait déjà qu'elle est déconnectée.
+    /// Ne coupe jamais une manette qui continue de recevoir des rapports HID/Raw Input récents (ex. XInput
+    /// muet en arrière-plan en mode Xbox FSE).
     /// </summary>
     internal bool SyncExternalXInput(bool anyExternalXInputActive)
     {
         bool changed = false;
+        long now = Environment.TickCount64;
         List<SafeFileHandle>? toCancel = null;
         lock (_lock)
         {
@@ -65,14 +71,16 @@ public sealed class HidGamepads : IDisposable
                 if (d.Kind != PadKind.XInput || IsBuiltin(d.Vendor, d.Product)) continue;
                 if (!anyExternalXInputActive)
                 {
-                    if (Connected[d.Slot])
+                    bool pnpAlive = d.Instance == null || DeviceTree.IsActiveAndConnected(d.Instance);
+                    bool recentHidReport = _lastReportAt[d.Slot] > 0 && now - _lastReportAt[d.Slot] <= 3000;
+                    if (Connected[d.Slot] && (!pnpAlive || !recentHidReport))
                     {
                         Connected[d.Slot] = false;
                         States[d.Slot] = default;
                         changed = true;
                         Log.Write($"Manette HID {d.Slot} : manette XInput externe éteinte ou déconnectée, libération");
                     }
-                    if (d.Instance != null && !DeviceTree.IsActiveAndConnected(d.Instance) && _open.TryGetValue(path, out var o))
+                    if (!pnpAlive && _open.TryGetValue(path, out var o))
                     {
                         toCancel ??= new();
                         toCancel.Add(o.Handle);
@@ -114,11 +122,23 @@ public sealed class HidGamepads : IDisposable
     /// <summary>Manettes intégrées connues (jamais une manette qu'on branche) : ROG Ally, ROG Ally X, ROG Xbox Ally.</summary>
     internal static bool IsBuiltin(ushort vendor, ushort product) => vendor == 0x0b05 && product is 0x1abe or 0x1b4c or 0x1b6e;
 
-    /// <summary>Manettes physiques ouvertes (la manette Xbox virtuelle n'est jamais ouverte, voir TryOpen).</summary>
+    /// <summary>Manettes physiques actives (la manette Xbox virtuelle n'est jamais ouverte, voir TryOpen).</summary>
     internal List<PadDevice> Devices()
     {
         lock (_lock)
             return _devices.Values.Where(d => d.Instance != null && Connected[d.Slot])
+                .Select(d => new PadDevice(d.Slot, d.Instance!, d.Kind, IsBuiltin(d.Vendor, d.Product), d.Bluetooth)).ToList();
+    }
+
+    /// <summary>
+    /// Toutes les interfaces HID physiques actuellement ouvertes, même avant leur premier rapport ReadFile.
+    /// Indispensable pour HidHide (ne jamais oublier de masquer une manette externe au repos) et pour
+    /// distinguer une vraie manette Xbox 360 / 2,4 GHz (045E:028E) de notre manette virtuelle ViGEmBus.
+    /// </summary>
+    internal List<PadDevice> AllOpenDevices()
+    {
+        lock (_lock)
+            return _devices.Values.Where(d => d.Instance != null)
                 .Select(d => new PadDevice(d.Slot, d.Instance!, d.Kind, IsBuiltin(d.Vendor, d.Product), d.Bluetooth)).ToList();
     }
 
@@ -220,7 +240,7 @@ public sealed class HidGamepads : IDisposable
         var t = new Thread(() =>
         {
             var handles = new WaitHandle[] { _stop.Token.WaitHandle, _wake };
-            long lastFullScan = 0;
+            long lastFullScan = 0, fastScanUntil = 0;
             while (!_stop.IsCancellationRequested)
             {
                 long now = Environment.TickCount64;
@@ -230,9 +250,12 @@ public sealed class HidGamepads : IDisposable
                     any = _open.Count > 0;
                     sonyBt = _devices.Values.Any(d => d.Bluetooth && DualShockReports.IsSony(d.Kind) && Connected[d.Slot]);
                 }
-                // Scan complet SetupAPI au démarrage, sur WM_DEVICECHANGE (_wake), toutes les 2,5 s sans manette,
+                bool burst = now < fastScanUntil;
+                int fullInterval = burst ? 1200 : !any ? 2500 : 15000;
+                // Scan complet SetupAPI au démarrage, en rafale rapide après WM_DEVICECHANGE (6 s pour laisser
+                // finir l'initialisation GATT des manettes Bluetooth), toutes les 2,5 s sans manette,
                 // ou toutes les 15 s en régime établi. Le timeout Bluetooth Sony (4 s) est vérifié sans SetupAPI.
-                if (lastFullScan == 0 || now - lastFullScan >= (any ? 15000 : 2500))
+                if (lastFullScan == 0 || now - lastFullScan >= fullInterval)
                 {
                     try { Scan(); } catch (Exception ex) { Log.Write("Manettes HID : " + ex.Message); }
                     lastFullScan = Environment.TickCount64;
@@ -246,9 +269,13 @@ public sealed class HidGamepads : IDisposable
                 {
                     CheckStaleBluetooth(now);
                 }
-                int waitMs = !any ? 2500 : sonyBt ? 2000 : 15000;
+                int waitMs = burst ? 1200 : !any ? 2500 : sonyBt ? 2000 : 15000;
                 int signaled = WaitHandle.WaitAny(handles, waitMs);
-                if (signaled == 1) lastFullScan = 0; // réveil WM_DEVICECHANGE / Reconnect : scan immédiat
+                if (signaled == 1)
+                {
+                    lastFullScan = 0; // réveil WM_DEVICECHANGE / Reconnect : scan immédiat + rafale de 6 s
+                    fastScanUntil = Environment.TickCount64 + 6000;
+                }
             }
         }) { IsBackground = true, Name = "Manettes HID (recherche)" };
         t.Start();
@@ -317,6 +344,7 @@ public sealed class HidGamepads : IDisposable
         List<(string Path, int Slot, SafeFileHandle Handle)>? dead = null;
         lock (_lock)
         {
+            if (_ignored.Count > 0) _ignored.RemoveWhere(p => !present.Contains(p));
             foreach (var (openPath, entry) in _open)
             {
                 _devices.TryGetValue(openPath, out var dev);
@@ -385,6 +413,7 @@ public sealed class HidGamepads : IDisposable
         }
         var ranges = ValueRanges(pre, caps);
         lock (_lock) _devices[path] = new Dev(slot, pre, ranges, kind, bluetooth, caps.InputReportByteLength, instance, attrs.VendorID, attrs.ProductID, caps.OutputReportByteLength);
+        try { DevicesChanged?.Invoke(); } catch { }
         Log.Write($"Manette HID {slot} ouverte : {kind}{(bluetooth ? ", Bluetooth" : "")} ({path.Split('#').ElementAtOrDefault(1) ?? path})");
         // Description du périphérique : permet de vérifier le décodage des axes d'une console donnée
         Log.Write($"Manette HID {slot} : rapport de {caps.InputReportByteLength} octets, valeurs : " +

@@ -15,14 +15,16 @@ test('App : manette virtuelle créée, vraies manettes masquées aux jeux, jamai
   assert.match(vx, /bool realPads = use is Use\.RealPads or Use\.DirectPads;/);
   assert.match(vx, /bool needsVirtual = NeedsVirtualController\(devices, builtinOff, hasRemap, externalXInput\);/);
   assert.match(vx, /_enabled && !realPads && \(needsVirtual \|\| keepDuringReorder \|\| keepForActiveGame\) && VigemPresent\(\) && HidHide(?:Control\.Installed|InstalledCached)\(\)/);
-  // HidHide n'est actif que pendant un jeu (jamais dans KaneMode ni pendant le Multitâche / Game Bar)
-  assert.match(vx, /bool hideAllForGame = wantPad && \(use == Use\.Live \|\| _gameLaunching\);/);
+  // Invariant « une seule manette » : dès que la manette virtuelle est active, HidHide masque en continu toutes
+  // les manettes physiques ouvertes (KaneMode, jeu ET superposition) pour ne jamais exposer 2 manettes
+  assert.match(vx, /bool hideAllForVirtual = wantPad;/);
+  assert.match(vx, /_hid\.AllOpenDevices\(\)/);
   // Manette intégrée active par défaut, cède automatiquement à une manette externe et reprend dès sa déconnexion ou son extinction
   assert.match(vx, /bool builtinOff = ShouldYieldBuiltin\(_builtinOn, builtinPresent, externalPresent, _builtinReclaimed\);/);
   assert.match(vx, /if \(on\) Task\.Run\(RepairBuiltin\);/);
-  // Multitâche / Game Bar : mode Overlay dédié (manette intégrée libre, non-Xbox recopiées)
+  // Multitâche / Game Bar : mode Overlay dédié (relaie tout vers la manette virtuelle si HidHide masque les physiques)
   assert.match(vx, /Overlay,/);
-  assert.match(vx, /Step\(pad, t, nonXboxOnly: use == Use\.Overlay\)/);
+  assert.match(vx, /Step\(pad, t, nonXboxOnly: use == Use\.Overlay && !_allHidden\)/);
   // Rien ne reste masqué : au démarrage (arrêt brutal, via PrepareHidHide) et à la fermeture
   assert.match(vx, /public void PrepareHidHide\(\)[\s\S]{0,120}_hidHide\.Restore\(\);/);
   assert.match(vx, /if \(_pad != null\) Disconnect\("fermeture de KaneMode"\);[\s\S]{0,80}_hidHide\.Restore\(\);/);
@@ -193,4 +195,34 @@ test('Game Bar & fréquence 120 Hz : aucune reprise de focus sur la Game Bar, s�
   assert.match(nav, /STICK_SNAPBACK_MS/);
   assert.match(nav, /const holding = Object\.keys\(heldBy\)\.length > 0;/);
   assert.match(read('native', 'KaneMode.App', 'XInputPads.cs'), /Thread\.Sleep\(ours \? 8 :/);
+});
+
+test('Anti-double détection et préservation Bluetooth : déduplication XInput/HID, HidHide continu, OrdreManettes v4', () => {
+  const vx = read('native', 'KaneMode.App', 'VirtualXbox.cs');
+  const hid = read('native', 'KaneMode.App', 'HidGamepads.cs');
+  const xp = read('native', 'KaneMode.App', 'XInputPads.cs');
+  const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
+  const nav = read('ui', 'js', 'nav.js');
+  const order = read('setup', 'manette-xbox', 'OrdreManettes.ps1');
+  // 1. OrdreManettes v4 ne coupe jamais les manettes Bluetooth (préserve le lien BLE/GATT)
+  assert.match(order, /OrdreManettes v4/);
+  assert.match(order, /function Test-BluetoothPad\(/);
+  assert.match(order, /-not \(Test-BluetoothPad \$_\)/);
+  // 2. Reorder attend seulement la libération du slot 0 (et ne tourne pas sur Use.RealPads / KanePlay)
+  assert.match(vx, /slotZeroFree = XInputGetState\(0, out _\) != 0/);
+  assert.match(vx, /if \(use != Use\.RealPads && \(\(!externalPresent && builtinPresent\) \|\| use == Use\.DirectPads\)\)/);
+  assert.match(vx, /_hasPhysicalWired360 = hasPhysicalWired360;/);
+  assert.match(vx, /if \(_pad != null && hide\.Count > 0\) _hidHide\.Apply\(hide\);/);
+  // 3. HidGamepads : AllOpenDevices, protection des rapports HID récents, et rafale de scan BT 6 s
+  assert.match(hid, /internal List<PadDevice> AllOpenDevices\(\)/);
+  assert.match(hid, /recentHidReport = _lastReportAt\[d\.Slot\] > 0 && now - _lastReportAt\[d\.Slot\] <= 3000/);
+  assert.match(hid, /fastScanUntil = Environment\.TickCount64 \+ 6000/);
+  // 4. XInputPads + nav.js : 1 manette physique = 1 entrée (jamais 2 via XInput + HID ou WebView2 ViGEm)
+  assert.match(xp, /ComputePhysicalPadCount\(/);
+  assert.match(xp, /if \(hidXInputSeen <= xinputCount\) continue;/);
+  assert.match(xp, /hidXInputFallback/);
+  assert.match(nav, /padLive\.connected = native\.available && xpads\.length > 0 \? xpads\.length : Math\.max\(xpads\.length, web\.length\);/);
+  // 5. MainWindow : protection _widgetVisible contre un gel 8 s après fermeture Game Bar + suivi BT multi-passes
+  assert.match(mw, /if \(fromWidget && _widgetVisible\) _widgetVisibleUntil = Environment\.TickCount64 \+ 8000;/);
+  assert.match(mw, /foreach \(int delay in new\[\] \{ 500, 1000, 1500 \}\)/);
 });

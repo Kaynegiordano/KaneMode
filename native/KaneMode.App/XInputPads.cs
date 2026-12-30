@@ -347,19 +347,85 @@ public sealed class XInputPads : IDisposable
         }
     }
 
+    /// <summary>Nombre réel de manettes physiques sans compter deux fois une manette vue à la fois en XInput et en HID (&amp;IG_xx).</summary>
+    internal static int ComputePhysicalPadCount(int xinputCount, int hidXInputCount, int hidNonXboxCount) =>
+        Math.Max(xinputCount, hidXInputCount) + hidNonXboxCount;
+
+    private static bool HasActiveInput(Gamepad p) =>
+        p.Buttons != 0 || p.LeftTrigger > 30 || p.RightTrigger > 30
+        || Math.Abs((int)p.ThumbLX) > 4000 || Math.Abs((int)p.ThumbLY) > 4000
+        || Math.Abs((int)p.ThumbRX) > 4000 || Math.Abs((int)p.ThumbRY) > 4000;
+
+    private int PhysicalPadCount()
+    {
+        int xinputCount = 0, hidXInputCount = 0, hidNonXboxCount = 0;
+        for (int i = 0; i < 4; i++) if (_connected[i]) xinputCount++;
+        for (int k = 0; k < HidGamepads.Max; k++)
+        {
+            if (!_connected[HID0 + k]) continue;
+            if (_hid.XInputSlot(k)) hidXInputCount++;
+            else hidNonXboxCount++;
+        }
+        return ComputePhysicalPadCount(xinputCount, hidXInputCount, hidNonXboxCount);
+    }
+
     private string Json()
     {
-        var sb = new StringBuilder("[");
-        for (int i = 0; i < UI; i++)
+        int xinputCount = 0;
+        bool anyXInputActive = false;
+        for (int i = 0; i < 4; i++)
         {
             if (!_connected[i]) continue;
-            var p = _state[i].Pad;
-            if (sb.Length > 1) sb.Append(',');
-            string kind = i >= HID0 && _hid.SonySlot(i - HID0) ? "ps" : "xbox";
-            // Axes arrondis au centième : pas de message pour un tremblement du stick
-            sb.Append($"{{\"i\":{i},\"kind\":\"{kind}\",\"b\":{p.Buttons},\"lt\":{p.LeftTrigger},\"rt\":{p.RightTrigger},\"lx\":{Axis(p.ThumbLX)},\"ly\":{Axis((short)-Math.Max(p.ThumbLY, (short)-32767))},\"rx\":{Axis(p.ThumbRX)},\"ry\":{Axis((short)-Math.Max(p.ThumbRY, (short)-32767))}}}");
+            xinputCount++;
+            if (HasActiveInput(_state[i].Pad)) anyXInputActive = true;
+        }
+        // En mode Xbox FSE, XInput peut rester connecté mais muet (tout à zéro) pendant que HID / Raw Input reçoit
+        // les vrais boutons : on reporte alors cet état actif sur l'emplacement XInput sans annoncer deux manettes.
+        Gamepad? hidXInputFallback = null;
+        if (xinputCount > 0 && !anyXInputActive)
+        {
+            for (int k = 0; k < HidGamepads.Max; k++)
+            {
+                if (_connected[HID0 + k] && _hid.XInputSlot(k) && HasActiveInput(_state[HID0 + k].Pad))
+                {
+                    hidXInputFallback = _state[HID0 + k].Pad;
+                    break;
+                }
+            }
+        }
+
+        var sb = new StringBuilder("[");
+        bool usedFallback = false;
+        for (int i = 0; i < 4; i++)
+        {
+            if (!_connected[i]) continue;
+            var p = (!usedFallback && hidXInputFallback.HasValue) ? hidXInputFallback.Value : _state[i].Pad;
+            if (hidXInputFallback.HasValue) usedFallback = true;
+            AppendPadJson(sb, i, "xbox", p);
+        }
+        int hidXInputSeen = 0;
+        for (int k = 0; k < HidGamepads.Max; k++)
+        {
+            int slot = HID0 + k;
+            if (!_connected[slot]) continue;
+            bool isXInputHid = _hid.XInputSlot(k);
+            if (isXInputHid)
+            {
+                hidXInputSeen++;
+                // Déjà comptée dans XInput 0..3 : ne pas dupliquer la même manette en « 2 manettes connectées »
+                if (hidXInputSeen <= xinputCount) continue;
+            }
+            string kind = _hid.SonySlot(k) ? "ps" : "xbox";
+            AppendPadJson(sb, slot, kind, _state[slot].Pad);
         }
         return sb.Append(']').ToString();
+    }
+
+    private static void AppendPadJson(StringBuilder sb, int index, string kind, Gamepad p)
+    {
+        if (sb.Length > 1) sb.Append(',');
+        // Axes arrondis au centième : pas de message pour un tremblement du stick
+        sb.Append($"{{\"i\":{index},\"kind\":\"{kind}\",\"b\":{p.Buttons},\"lt\":{p.LeftTrigger},\"rt\":{p.RightTrigger},\"lx\":{Axis(p.ThumbLX)},\"ly\":{Axis((short)-Math.Max(p.ThumbLY, (short)-32767))},\"rx\":{Axis(p.ThumbRX)},\"ry\":{Axis((short)-Math.Max(p.ThumbRY, (short)-32767))}}}");
     }
 
     // Le mode souris ajoute le curseur ; il ne coupe pas la manette de l'interface au premier plan.
@@ -524,7 +590,7 @@ public sealed class XInputPads : IDisposable
         {
             _diagnosticAt = t;
             var counts = _mouseInput.MovementCounts;
-            int count = _connected.Count(c => c), slot = _mouseSources.Selected;
+            int count = PhysicalPadCount(), slot = _mouseSources.Selected;
             string source = slot == UI ? "WebView2" : slot >= HID0 ? "HID " + (slot - HID0) : slot >= 0 ? "XInput " + slot : "";
             string status = _mousePaused ? "suspended" : !_interactive ? "desktop" : counts.Rejected > _rejectedBefore ? "rejected" : counts.Accepted > _acceptedBefore ? "moving" : count == 0 ? "no-controller" : "idle";
             _acceptedBefore = counts.Accepted; _rejectedBefore = counts.Rejected;

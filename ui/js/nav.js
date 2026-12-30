@@ -826,7 +826,9 @@ function readPads() {
   const pads = [...xpads, ...web];
   const now = performance.now();
   let source = null;
-  padLive.connected = Math.max(xpads.length, web.length);
+  // Dans l'app native, `xpads` est déjà dédupliqué (sans compter ViGEmBus ni doubler XInput+HID) :
+  // ne jamais laisser WebView2 gonfler le compteur en « 2 manettes connectées ».
+  padLive.connected = native.available && xpads.length > 0 ? xpads.length : Math.max(xpads.length, web.length);
   if (pads.length && state.input === 'kbd' && !input.last) setInput('pad', pads.some(p => isSony(p.id)) ? 'ps' : 'xbox');
   const seen = new Set();
   for (const p of pads) {
@@ -856,7 +858,7 @@ function readPads() {
     st.dir = stickDir;
     if (stickDir) down.add(stickDir);
     if (down.size) lastRealPadAt = now;
-    if (down.size || !source) {
+    if (down.size || (!source && (p.native || xpads.length === 0))) {
       source = p;
       padLive.id = p.id;
       padLive.buttons = isStandardPad(p) ? p.buttons.map(b => b.pressed) : STD_KEYS.map(k => down.has(k));
@@ -910,7 +912,7 @@ function readPads() {
     }
     const held = now - startAt[id].t, chorded = startAt[id].chord;
     delete startAt[id];
-    if (chorded || held >= START_HOLD_MS || now - (lastPress.start || -1e9) < CROSS_SOURCE_DEDUP_MS) continue;
+    if (chorded || held >= START_HOLD_MS || now - (lastPress.start || -1e9) < Math.max(CROSS_SOURCE_DEDUP_MS, 200)) continue;
     lastPress.start = now;
     press(padAction('start'));
   }
