@@ -1294,6 +1294,9 @@
  "Aucune manette détectée": [
   "ui/js/pages/settings.js"
  ],
+ "Aucune manette utilisée par un jeu pour l’instant": [
+  "ui/js/qam.js"
+ ],
  "Aucune mesure sur le jeu": [
   "ui/js/qam.js"
  ],
@@ -1370,7 +1373,8 @@
   "ui/js/pages/add.js",
   "ui/js/pages/emulation.js",
   "ui/js/pages/game.js",
-  "ui/js/pages/settings.js"
+  "ui/js/pages/settings.js",
+  "ui/js/qam.js"
  ],
  "Automatique : langue de Windows": [
   "ui/js/pages/settings.js"
@@ -1451,6 +1455,9 @@
  ],
  "Avec Boost": [
   "ui/js/widget.js"
+ ],
+ "Avec le profil d’affichage TV, la manette intégrée est mise de côté dès qu’une manette externe est connectée. Choix rapide aussi dans l’Accès rapide → Manettes.": [
+  "ui/js/pages/settings.js"
  ],
  "Averses": [
   "ui/js/statusbar.js"
@@ -2953,6 +2960,9 @@
  "expérimental": [
   "ui/js/pages/emulation.js"
  ],
+ "Externe prioritaire": [
+  "ui/js/qam.js"
+ ],
  "Extraction 7-Zip échouée : {a}": [
   "host/lib/upscalers.js"
  ],
@@ -3639,6 +3649,9 @@
  "Installez Playnite ou choisissez son exécutable portable": [
   "host/lib/accounts.js"
  ],
+ "Intégrée coupée": [
+  "ui/js/qam.js"
+ ],
  "Intel": [
   "ui/js/widget.js"
  ],
@@ -3909,6 +3922,15 @@
  "La Game Bar et ses widgets (dont le widget KaneMode) ne sont plus refermés involontairement par une reprise de focus de KaneMode, la fréquence de l’écran (60 / 120 Hz+) est toujours accessible dans l’accès rapide et dans Paramètres → Son et image, les changements de fréquence et de résolution conservent le 120 Hz sans retomber à 60 Hz, les cibles Auto-TDP / Fluidité ×2 montent jusqu’à 120 i/s, et un nouvel onglet Paramètres → Raccourcis manettes (aussi accessible depuis l’accès rapide) affiche tous les raccourcis adaptés à votre manette (ROG Ally / Ally X, Xbox, PlayStation, Nintendo).": [
   "ui/js/whatsnew.js"
  ],
+ "La manette externe prend le dessus dès qu’elle est connectée ; un appui sur la manette intégrée la reprend si l’externe reste inactive.": [
+  "ui/js/qam.js"
+ ],
+ "La manette intégrée est ignorée par les jeux, même sans manette externe. KaneMode l’écoute toujours.": [
+  "ui/js/qam.js"
+ ],
+ "La manette intégrée est mise de côté tant qu’une manette externe est connectée ; elle revient seule si l’externe se déconnecte.": [
+  "ui/js/qam.js"
+ ],
  "La manette intégrée ROG Ally / Ally X reste pleinement active pendant le Multitâche (HidHide libéré et Mode Manette Xbox maintenu automatiquement), une manette externe prend automatiquement le dessus dès qu’elle se connecte (la manette intégrée reprend à sa déconnexion), le menu KaneMode est épuré et les boutiques s’affichent en bas de l’Accueil.": [
   "ui/js/whatsnew.js"
  ],
@@ -4043,6 +4065,9 @@
  ],
  "Lecteurs vidéo": [
   "ui/js/pages/settings.js"
+ ],
+ "Lecture de l’état des manettes…": [
+  "ui/js/qam.js"
  ],
  "Lecture des réglages du système…": [
   "ui/js/qam.js"
@@ -4309,6 +4334,9 @@
  "Manette non détectée · appuyez sur un bouton de la manette": [
   "ui/js/power.js"
  ],
+ "Manette pour les jeux": [
+  "ui/js/qam.js"
+ ],
  "Manette reconnectée : {replace}": [
   "ui/js/power.js"
  ],
@@ -4320,6 +4348,9 @@
  ],
  "Manette Switch Pro": [
   "ui/js/core.js"
+ ],
+ "Manette utilisée par les jeux, manette intégrée, mode TV": [
+  "ui/js/qam.js"
  ],
  "Manette Xbox": [
   "ui/js/core.js"
@@ -4336,6 +4367,12 @@
  "Manette XInput": [
   "ui/js/pages/settings.js"
  ],
+ "Manettes": [
+  "ui/js/qam.js"
+ ],
+ "Manettes : {mode}": [
+  "ui/js/qam.js"
+ ],
  "Manettes directes": [
   "ui/js/pages/game.js"
  ],
@@ -4349,7 +4386,8 @@
   "ui/js/main.js"
  ],
  "Manettes réinitialisées": [
-  "ui/js/pages/settings.js"
+  "ui/js/pages/settings.js",
+  "ui/js/qam.js"
  ],
  "Manettes sans fil": [
   "ui/js/qam.js",
@@ -4622,6 +4660,13 @@
  ],
  "mode Turbo": [
   "ui/js/statusbar.js"
+ ],
+ "Mode TV : externe prioritaire": [
+  "ui/js/pages/settings.js",
+  "ui/js/qam.js"
+ ],
+ "Mode TV détecté : la manette externe est prioritaire.": [
+  "ui/js/qam.js"
  ],
  "Mode Xbox (plein écran)": [
   "ui/js/pages/settings.js"
@@ -6038,7 +6083,8 @@
   "ui/js/pages/emulation.js"
  ],
  "Réparer et reconnecter les manettes": [
-  "ui/js/pages/settings.js"
+  "ui/js/pages/settings.js",
+  "ui/js/qam.js"
  ],
  "Réponse de la passerelle incomplète": [
   "host/lib/accounts.js"
@@ -7017,6 +7063,9 @@
  ],
  "Utilisée par les jeux": [
   "ui/js/widget.js"
+ ],
+ "Utilisée par les jeux : {name}": [
+  "ui/js/qam.js"
  ],
  "Utiliser ma position": [
   "ui/js/statusbar.js"

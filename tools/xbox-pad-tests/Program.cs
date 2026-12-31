@@ -89,6 +89,10 @@ Check(!VirtualXbox.ShouldReclaimBuiltin(builtinOn: true, externalPresent: true, 
     "Manette externe muette mais aucun bouton franc pressé sur la console (dérive stick ignorée) : la manette externe garde la priorité");
 Check(VirtualXbox.ShouldReclaimBuiltin(builtinOn: true, externalPresent: true, alreadyReclaimed: false, builtinButtons: 0x1000, lastExternalInputAt: 1000, nowMs: 4000),
     "Manette externe muette depuis >= 2,5 s (batterie vide) + bouton A sur la console : reprise immédiate de la manette intégrée");
+Check(!VirtualXbox.ShouldReclaimBuiltin(builtinOn: true, externalPresent: true, alreadyReclaimed: false, builtinButtons: 0x1000, lastExternalInputAt: 1000, nowMs: 4000, silenceMs: VirtualXbox.PreferExternalSilenceReclaimMs),
+    "Mode externe prioritaire / TV : manette externe muette 3 s + appui console → l'externe garde la main");
+Check(VirtualXbox.ShouldReclaimBuiltin(builtinOn: true, externalPresent: true, alreadyReclaimed: false, builtinButtons: 0x1000, lastExternalInputAt: 1000, nowMs: 62000, silenceMs: VirtualXbox.PreferExternalSilenceReclaimMs),
+    "Mode externe prioritaire / TV : manette externe muette >= 60 s + appui console → reprise de secours par la manette intégrée");
 Check(HidGamepads.ShouldSilenceStaleBluetooth(PadKind.DualSense, bluetooth: true, lastReportAt: 1000, nowMs: 5500) &&
       !HidGamepads.ShouldSilenceStaleBluetooth(PadKind.DualSense, bluetooth: true, lastReportAt: 1000, nowMs: 3000) &&
       !HidGamepads.ShouldSilenceStaleBluetooth(PadKind.DualSense, bluetooth: false, lastReportAt: 1000, nowMs: 9000) &&

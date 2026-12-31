@@ -2,7 +2,8 @@
 // mode d'alimentation, profil de la console, puissance, fréquence de l'écran, limite de charge),
 // en sections que l'utilisateur choisit et ordonne (Paramètres → Accès rapide).
 import { t, locale } from './i18n.js';
-import { $, $$, el, esc, icon, api, settings, saveSettings, toast, sfx, padBatteries, padModelName } from './core.js';
+import { $, $$, el, esc, icon, api, settings, saveSettings, toast, sfx, padBatteries, padModelName, native, padState, displayState, on } from './core.js';
+import { activeDisplayProfile } from './personalization.js';
 import { nav, focusIn, scrollToPos, input } from './nav.js';
 
 /**
@@ -15,6 +16,7 @@ export const qamShortcuts = { list: [], leave: () => {} };
 export const QAM_SECTIONS = [
   { id: 'quick', icon: 'i-sliders', label: t('Réglages rapides'), desc: t('Volume, luminosité, Wi-Fi, Bluetooth, mode nuit') },
   { id: 'perf', icon: 'i-bolt', label: t('Performance'), desc: t('Mode d’alimentation, profil de la console, puissance, fréquence de l’écran') },
+  { id: 'pads', icon: 'i-gamepad', label: t('Manettes'), desc: t('Manette utilisée par les jeux, manette intégrée, mode TV') },
   { id: 'battery', icon: 'i-battery', label: t('Batterie'), desc: t('Niveau, source, limite de charge') },
   { id: 'shortcuts', icon: 'i-grid', label: t('Raccourcis'), desc: t('Alimentation, streaming, Dolby Atmos') },
   { id: 'monitor', icon: 'i-cpu', label: t('Moniteur'), desc: t('Processeur et mémoire en direct') },
@@ -239,6 +241,18 @@ const section = (id, title, ...children) => {
   return s;
 };
 const label = text => el('div', 'seg-label', esc(text));
+const padModeFromState = (st = padState.xbox) => (st && st.builtin === false ? 'off' : settings.padPriority === 'external' ? 'external' : 'auto');
+const padStatusText = (st = padState.xbox) => (st && st.source
+  ? t('Utilisée par les jeux : {name}', { name: st.source })
+  : !st ? t('Lecture de l’état des manettes…')
+    : t('Aucune manette utilisée par un jeu pour l’instant'));
+function paintPads() {
+  const status = $('#qam .pads-status');
+  if (status) status.textContent = padStatusText();
+  const mode = padModeFromState();
+  $$('#qam [data-key^="pads:"]').forEach(b => b.classList.toggle('active', b.dataset.key === 'pads:' + mode));
+}
+on('xbox-pad', paintPads);
 
 // ---------------------------------------------------------------- sections
 const BUILD = {
@@ -396,6 +410,52 @@ const BUILD = {
     return section('perf', t('Performance'), ...kids);
   },
 
+  pads() {
+    const st = padState.xbox;
+    const mode = padModeFromState(st);
+    const tv = activeDisplayProfile(settings, displayState.id) === 'tv';
+    const modes = [['auto', t('Automatique')], ['external', t('Externe prioritaire')], ['off', t('Intégrée coupée')]];
+    const seg = segment(modes, mode, v => {
+      if (v === 'off') {
+        native.send('builtin-pad', { on: false });
+      } else {
+        if (padState.xbox && padState.xbox.builtin === false) native.send('builtin-pad', { on: true });
+        settings.padPriority = v;
+        saveSettings();
+      }
+      renderQam('pads:' + v, false);
+      const found = modes.find(m => m[0] === v);
+      toast(t('Manettes : {mode}', { mode: found ? found[1] : v }));
+    }, 'pads');
+    seg.classList.add('big');
+    const note = mode === 'off'
+      ? t('La manette intégrée est ignorée par les jeux, même sans manette externe. KaneMode l’écoute toujours.')
+      : mode === 'external'
+        ? t('La manette intégrée est mise de côté tant qu’une manette externe est connectée ; elle revient seule si l’externe se déconnecte.')
+        : tv && settings.tvExternalPad !== false
+          ? t('Mode TV détecté : la manette externe est prioritaire.')
+          : t('La manette externe prend le dessus dès qu’elle est connectée ; un appui sur la manette intégrée la reprend si l’externe reste inactive.');
+    const toggles = el('div', 'toggles');
+    toggles.append(toggle('i-desktop', t('Mode TV : externe prioritaire'), settings.tvExternalPad !== false, on => {
+      settings.tvExternalPad = on;
+      saveSettings();
+      renderQam('pad-tv', false);
+    }, 'pad-tv'));
+    const actions = el('div', 'qam-shortcuts');
+    actions.append(nav(el('div', 'chip-btn', `${icon('i-refresh')}${esc(t('Réparer et reconnecter les manettes'))}`), () => {
+      native.send('pads-reconnect', {});
+      native.send('xbox-pad', {});
+      toast(t('Manettes réinitialisées'));
+    }, 'pads-repair'));
+    return section('pads', t('Manettes'),
+      el('div', 'qam-note pads-status', esc(padStatusText(st))),
+      label(t('Manette pour les jeux')),
+      seg,
+      el('div', 'qam-note pads-note', esc(note)),
+      toggles,
+      actions);
+  },
+
   battery() {
     const box = el('div', 'qam-battery', t('<span class="qam-note">Pas de batterie</span>'));
     if (navigator.getBattery) {
@@ -523,6 +583,7 @@ export async function renderQam(focusKey, reload = true) {
   };
   draw(focusKey);
   if (!reload) return;
+  native.send('xbox-pad', {});
   try {
     [sys, gfx] = await Promise.all([
       api.get('/api/sys'),

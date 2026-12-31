@@ -1327,8 +1327,9 @@ public partial class MainWindow : Window
                     try { Core?.PostWebMessageAsJson("{\"type\":\"pad-battery\",\"pads\":" + _pads.CurrentBatteryJson + "}"); } catch (InvalidOperationException) { }
                     break;
                 case "xbox-pad":
-                    // Paramètres → Manette : manette Xbox pour les jeux
+                    // Paramètres → Manette / Accès rapide → Manettes : manette Xbox pour les jeux et priorité externe
                     if (root.TryGetProperty("enabled", out _)) _xbox.Configure(Flag(root, "enabled"));
+                    if (root.TryGetProperty("preferExternal", out _)) _xbox.SetPreferExternal(Flag(root, "preferExternal"));
                     Post(_xbox.State());
                     break;
                 case "builtin-pad":

@@ -49,7 +49,15 @@ test('HidHide : KaneMode garde les réglages de l’utilisateur et se met en lis
 test('Interface et hôte : réglages envoyés à l’app, pilotes installés depuis leurs pages officielles', () => {
   const core = read('ui', 'js', 'core.js');
   assert.match(core, /xboxPad: true,/);
+  assert.match(core, /preferExternal: preferExternalPad\(\)/);
   assert.match(core, /native\.send\('xbox-pad', v\)/);
+  const qam = read('ui', 'js', 'qam.js');
+  assert.match(qam, /id: 'pads'/);
+  assert.match(qam, /native\.send\('builtin-pad', \{ on: false \}\)/);
+  const vx = read('native', 'KaneMode.App', 'VirtualXbox.cs');
+  assert.match(vx, /public void SetPreferExternal\(bool on\)/);
+  const mw = read('native', 'KaneMode.App', 'MainWindow.xaml.cs');
+  assert.match(mw, /case "xbox-pad":[\s\S]{0,300}preferExternal[\s\S]{0,120}_xbox\.SetPreferExternal/);
   const settings = read('ui', 'js', 'pages', 'settings.js');
   assert.match(settings, /toggle\(s, 'xboxPad'/);
   assert.match(settings, /native\.send\('builtin-pad', \{ on \}\)/);
@@ -131,7 +139,7 @@ test('Solidité démarrage & récupération après panne de batterie d’une man
   assert.match(hid, /SyncExternalXInput/);
   assert.match(hid, /States\[slot\] = default;\s*Connected\[slot\] = true;/);
   // 2. Reprise immédiate par appui sur la console, continuité XInput 0 en plein jeu, et garde-fou Joueur 1
-  assert.match(vx, /ShouldReclaimBuiltin\(_builtinOn, _externalPresent, _builtinReclaimed, builtinButtons, _lastExternalInputAt, t\)/);
+  assert.match(vx, /ShouldReclaimBuiltin\(_builtinOn, _externalPresent, _builtinReclaimed, builtinButtons, _lastExternalInputAt, t, _preferExternal \? PreferExternalSilenceReclaimMs : ExternalSilenceReclaimMs\)/);
   assert.match(vx, /bool keepForActiveGame = _pad != null && \(use == Use\.Live \|\| IsGameSessionActive\(\)\) && builtinPresent && !builtinOff && !BuiltinAtXInputZero\(\);/);
   assert.match(vx, /DeviceTree\.HasDisabledXInputPad\(\)/);
   assert.match(vx, /OnPadsCycled\?\.Invoke/);

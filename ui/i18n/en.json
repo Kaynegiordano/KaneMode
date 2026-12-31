@@ -2353,5 +2353,20 @@
   "RSR n’est pas exposé par le pilote graphique actuel sur cet écran. <b>Anti-Lag</b>, <b>OptiScaler (Intel XeSS / XeFG + FSR 4 Lite par jeu)</b> et <b>Magpie</b> ci-dessous fonctionnent indépendamment de RSR, sans génération d’images globale forcée.": "RSR is not exposed by the current graphics driver on this display. <b>Anti-Lag</b>, <b>OptiScaler (per-game Intel XeSS / XeFG + FSR 4 Lite)</b>, and <b>Magpie</b> below work independently of RSR, without forced global frame generation.",
   "Votre copie d’OptiScaler date d’avant v0.9.5 : mettez-la à jour ci-dessous pour activer Intel XeFG + XeLL.": "Your OptiScaler copy predates v0.9.5: update it below to enable Intel XeFG + XeLL.",
   "Votre pilote graphique actuel n’expose pas encore AFMF (AMD Radeon) ni Smooth Motion (NVIDIA RTX 40/50). Pour les jeux DirectX 12, vous pouvez injecter Intel XeFG + XeLL via OptiScaler.": "Your current graphics driver does not yet expose AFMF (AMD Radeon) or Smooth Motion (NVIDIA RTX 40/50). For DirectX 12 games, you can inject Intel XeFG + XeLL via OptiScaler.",
-  "Votre pilote n’expose pas AFMF / Smooth Motion, mais Intel XeFG + XeLL est prêt sur {name} via OptiScaler (vecteurs 3D + HUD propre).": "Your driver does not expose AFMF / Smooth Motion, but Intel XeFG + XeLL is ready on {name} via OptiScaler (3D motion vectors + clean HUD)."
+  "Votre pilote n’expose pas AFMF / Smooth Motion, mais Intel XeFG + XeLL est prêt sur {name} via OptiScaler (vecteurs 3D + HUD propre).": "Your driver does not expose AFMF / Smooth Motion, but Intel XeFG + XeLL is ready on {name} via OptiScaler (3D motion vectors + clean HUD).",
+  "Aucune manette utilisée par un jeu pour l’instant": "No controller in use by a game right now",
+  "Avec le profil d’affichage TV, la manette intégrée est mise de côté dès qu’une manette externe est connectée. Choix rapide aussi dans l’Accès rapide → Manettes.": "With the TV display profile, the built-in controller steps aside as soon as an external controller is connected. Quick toggle is also available in Quick Access → Controllers.",
+  "Externe prioritaire": "External first",
+  "Intégrée coupée": "Built-in off",
+  "La manette externe prend le dessus dès qu’elle est connectée ; un appui sur la manette intégrée la reprend si l’externe reste inactive.": "An external controller takes over as soon as it connects; pressing a button on the built-in controller reclaims control if the external one stays idle.",
+  "La manette intégrée est ignorée par les jeux, même sans manette externe. KaneMode l’écoute toujours.": "The built-in controller is ignored by games, even without an external controller. KaneMode still listens to it.",
+  "La manette intégrée est mise de côté tant qu’une manette externe est connectée ; elle revient seule si l’externe se déconnecte.": "The built-in controller steps aside while an external controller is connected; it comes back automatically if the external one disconnects.",
+  "Lecture de l’état des manettes…": "Reading controller state…",
+  "Manette pour les jeux": "Controller for games",
+  "Manette utilisée par les jeux, manette intégrée, mode TV": "Controller used by games, built-in controller, TV mode",
+  "Manettes": "Controllers",
+  "Manettes : {mode}": "Controllers: {mode}",
+  "Mode TV : externe prioritaire": "TV mode: external first",
+  "Mode TV détecté : la manette externe est prioritaire.": "TV mode detected: external controller has priority.",
+  "Utilisée par les jeux : {name}": "Used by games: {name}"
 }

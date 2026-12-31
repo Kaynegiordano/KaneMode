@@ -48,7 +48,7 @@ export const store = {
 export const settings = Object.assign({
   wifi: true, bluetooth: false, night: false, sounds: false, brightness: 70, volume: 45, fps: '0', overlay: 'off',
   accent: '#1a9fff', background: 'art', badges: true, splash: true, bootMode: 'logo', bootSound: 'chime', bootVolume: 70, dimAfter: 5, screensaverAfter: 3, sleepAfterBattery: 15, sleepAfterAC: 0, wakeAnimation: true, cardSize: 'm', corners: 'soft', solidPanels: false, font: 'segoe', clock24: true, clockSeconds: false, batteryPct: true, homeRows: ['recent', 'emulation', 'apps', 'stores'], qamOrder: null, qamHidden: [], tdp: 0, simulateDevice: '', handheldSeen: '', demo: false, hiddenSources: [], sort: 'name',
-  uiScale: 100, reduceMotion: false, highContrast: false, padGlyphs: 'auto', padSwap: false, xboxPad: true, hintsBar: 'full', lowFx: false, notifications: true, homeApps: true, homeStores: true,
+  uiScale: 100, reduceMotion: false, highContrast: false, padGlyphs: 'auto', padSwap: false, xboxPad: true, padPriority: 'auto', tvExternalPad: true, hintsBar: 'full', lowFx: false, notifications: true, homeApps: true, homeStores: true,
   // Boutons de la ROG Ally (Command Center, Armoury Crate) : voir Paramètres → Appareil et pilotes
   btnCC: 'taskview', btnAC: 'gamebar', btnACHold: 'home', blockAsusPrompt: true,
   // Game Bar et multitâche sur les manettes non-Xbox (PS / Home, Mute / Capture, Select + LB / RB)
@@ -86,11 +86,15 @@ export function setAppearance(key, value) {
   saveSettings();
 }
 export function saveSettings() { store.set('settings', settings); applyTheme(); syncXboxPad(); syncPadShortcuts(); syncIdleProtection(); syncButtons(); syncHostConfig(); if (settings.sounds) prepareSounds(); emit('settings'); }
+/** Manette externe prioritaire : choix « Externe prioritaire » ou profil d'affichage TV (si activé). */
+export function preferExternalPad() {
+  return settings.padPriority === 'external' || (settings.tvExternalPad !== false && activeDisplayProfile(settings, displayState.id) === 'tv');
+}
 // Manette Xbox pour les jeux et manette de la console en mode télé : appliquées par l'app (VirtualXbox.cs)
 let sentXboxPad = null;
 function syncXboxPad() {
   if (WIDGET) return;
-  const v = { enabled: settings.xboxPad !== false };
+  const v = { enabled: settings.xboxPad !== false, preferExternal: preferExternalPad() };
   if (JSON.stringify(v) === sentXboxPad) return;
   sentXboxPad = JSON.stringify(v);
   native.send('xbox-pad', v);
@@ -508,5 +512,7 @@ native.on(message => {
   if (message.type !== 'display' || !message.id) return;
   const changed = displayState.id !== message.id;
   Object.assign(displayState, { id: message.id, name: message.name || message.id });
-  if (changed) { applyTheme(); emit('display'); }
+  if (changed) { applyTheme(); emit('display'); syncXboxPad(); }
 });
+export const padState = { xbox: null };
+native.on(m => { if (m.type === 'xbox-pad') { padState.xbox = m; emit('xbox-pad'); } });

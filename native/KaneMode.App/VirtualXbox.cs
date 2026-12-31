@@ -12,9 +12,11 @@ namespace KaneMode;
 /// compterait deux fois ; KaneMode les lit toujours. Règle aussi « la manette de la console prend le
 /// dessus » : le jeu ne voit plus qu'une manette, celle que l'on utilise.
 ///
-/// Interrupteur « Manette intégrée » (Paramètres → Manette, widget Game Bar) : désactivée, la manette de
+/// Interrupteur « Manette intégrée » (Paramètres → Manette, Accès rapide → Manettes, widget Game Bar) : désactivée, la manette de
 /// la console est ignorée par les jeux (masquée, jamais recopiée). KaneMode, lui, l'écoute toujours : elle
 /// permet de la réactiver. Choix gardé par l'app (manettes.json), commun à l'interface et au widget.
+/// En mode externe prioritaire (choix Accès rapide ou profil d'affichage TV), la manette intégrée cède la place
+/// à la manette externe et ne reprend la main qu'après 60 s de silence complet de celle-ci.
 ///
 /// Les jeux d'émulation et le streaming gardent les vraies manettes (gyroscope des manettes Nintendo et
 /// PlayStation, manette annoncée telle quelle au PC) : pas de manette virtuelle pendant ce temps.
@@ -74,7 +76,7 @@ public sealed class VirtualXbox : IDisposable
     private volatile PadProfile? _gameProfile;
 
     // Réglages : manette Xbox pour les jeux (interface) ; manette intégrée (gardée ici, manettes.json)
-    private volatile bool _enabled, _builtinOn = true;
+    private volatile bool _enabled, _builtinOn = true, _preferExternal;
     private readonly string _choiceFile = Path.Combine(Paths.Data, "manettes.json");
 
     internal VirtualXbox(HidGamepads hid, Func<Use> use, Action<int, int>? sendMouseDelta = null)
@@ -122,6 +124,18 @@ public sealed class VirtualXbox : IDisposable
 
     /// <summary>Choix de l'utilisateur : manette Xbox pour les jeux.</summary>
     public void Configure(bool enabled) { _enabled = enabled; _nextPlan = 0; }
+
+    /// <summary>Externe prioritaire (choix Accès rapide ou mode TV) : l'intégrée ne reprend la main qu'après 60 s de silence de l'externe.</summary>
+    public void SetPreferExternal(bool on)
+    {
+        if (on == _preferExternal) return;
+        _preferExternal = on;
+        if (on) _builtinReclaimed = false;
+        _nextPlan = 0;
+        Log.Write(on ? "Manettes : manette externe prioritaire (mode TV ou choix de l'utilisateur)" : "Manettes : priorité automatique");
+    }
+
+    public bool PreferExternal => _preferExternal;
 
     /// <summary>Force une réévaluation immédiate (ex. ouverture de KanePlay : libérer HidHide sans délai de 1–2 s).</summary>
     public void Wake() => _nextPlan = 0;
@@ -240,6 +254,7 @@ public sealed class VirtualXbox : IDisposable
                 type = "xbox-pad",
                 enabled = _enabled,
                 builtin = _builtinOn,
+                preferExternal = _preferExternal,
                 vigem = VigemPresent(),
                 hidhide,
                 order = current,
@@ -306,6 +321,7 @@ public sealed class VirtualXbox : IDisposable
     // Boutons francs permettant de reprendre immédiatement la main sur la manette intégrée (hors simple dérive analogique)
     internal const ushort ReclaimButtonsMask = 0xF3FF;
     internal const int ExternalSilenceReclaimMs = 2500;
+    internal const int PreferExternalSilenceReclaimMs = 60000;
 
     /// <summary>
     /// La manette intégrée est active par défaut ; dès qu'une manette externe est connectée et active,
@@ -319,12 +335,12 @@ public sealed class VirtualXbox : IDisposable
 
     /// <summary>
     /// Vrai si un appui franc sur la manette intégrée doit reprendre la main pendant que la manette
-    /// externe est silencieuse depuis au moins `ExternalSilenceReclaimMs`.
+    /// externe est silencieuse depuis au moins `silenceMs`.
     /// </summary>
-    internal static bool ShouldReclaimBuiltin(bool builtinOn, bool externalPresent, bool alreadyReclaimed, ushort builtinButtons, long lastExternalInputAt, long nowMs) =>
+    internal static bool ShouldReclaimBuiltin(bool builtinOn, bool externalPresent, bool alreadyReclaimed, ushort builtinButtons, long lastExternalInputAt, long nowMs, int silenceMs = ExternalSilenceReclaimMs) =>
         builtinOn && externalPresent && !alreadyReclaimed &&
         (builtinButtons & ReclaimButtonsMask) != 0 &&
-        nowMs - lastExternalInputAt >= ExternalSilenceReclaimMs;
+        nowMs - lastExternalInputAt >= silenceMs;
 
     /// <summary>
     /// Une seule manette XInput native active (ex. ROG Ally X tenue en main sans manette externe, ou PC avec
@@ -408,7 +424,7 @@ public sealed class VirtualXbox : IDisposable
                 Log.Write("Manette externe de nouveau sollicitée : reprise automatique de la priorité externe");
             }
         }
-        else if (ShouldReclaimBuiltin(_builtinOn, _externalPresent, _builtinReclaimed, builtinButtons, _lastExternalInputAt, t))
+        else if (ShouldReclaimBuiltin(_builtinOn, _externalPresent, _builtinReclaimed, builtinButtons, _lastExternalInputAt, t, _preferExternal ? PreferExternalSilenceReclaimMs : ExternalSilenceReclaimMs))
         {
             _builtinReclaimed = true;
             _nextPlan = 0;

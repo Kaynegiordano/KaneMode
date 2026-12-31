@@ -1133,6 +1133,7 @@ const BUILDERS = {
     toggle(s, 'xboxPad', t('Manette Xbox pour les jeux'), t('Les jeux voient une seule manette Xbox : celle que vous tenez (console, Xbox, PlayStation, Nintendo), avec ses vibrations. Les jeux d’émulation et le streaming gardent les vraies manettes.'));
     page.builtinRow = switchRow({ title: t('Manette intégrée'), desc: t('Active par défaut ; cède automatiquement la place dès qu’une manette externe est connectée. Coupez-la ici pour l’ignorer en permanence dans les jeux (KaneMode l’écoute toujours).'), on: !xboxState || xboxState.builtin !== false, key: 'builtin-pad', onToggle: on => native.send('builtin-pad', { on }) });
     s.append(page.builtinRow);
+    toggle(s, 'tvExternalPad', t('Mode TV : externe prioritaire'), t('Avec le profil d’affichage TV, la manette intégrée est mise de côté dès qu’une manette externe est connectée. Choix rapide aussi dans l’Accès rapide → Manettes.'));
     page.xboxStatus = infoRow(s, t('État'), '…');
     if (native.available) actionRow(s, 'i-refresh', t('Réparer et reconnecter les manettes'), t('Rétablit le Mode Manette matériel (ROG Ally / Ally X), lève tout masquage HidHide et relance la détection des boutons et de la croix directionnelle'), () => {
       native.send('pads-reconnect', {});
