@@ -129,6 +129,29 @@ test('buildGamePreset génère les profils 1 clic adaptés à l’écran (1080p 
   assert.equal(perfXess.mode, 'performance');
   assert.equal(perfXess.res, null);
   assert.equal(perfXess.useOptiXess, true);
+
+  // Préréglage 1 clic Apex Neural (ANR) : mode performance, résolution native (zéro RSR/FSR), débloque 120 Hz VRR si écran à 60 Hz
+  assert.equal(amdPerf.buildGamePreset('anr', { ...ally, anrEligible: false }), null);
+  const anrPreset = amdPerf.buildGamePreset('anr', { ...ally, anrEligible: true, vrr: true, maxScreen: 120, currentHz: 60 });
+  assert.equal(anrPreset.preset, 'anr');
+  assert.equal(anrPreset.mode, 'performance');
+  assert.equal(anrPreset.res, null);
+  assert.equal(anrPreset.fps, 0);
+  assert.equal(anrPreset.refresh, 120);
+  assert.equal(anrPreset.useAnr, true);
+
+  const anrFluid = amdPerf.resolveFluidityPlan({ target: 'auto' }, {
+    screenHz: 120,
+    vrr: true,
+    vendor: 'amd',
+    isHandheld: true,
+    optiFg: true,
+    optiFgEngine: 'anrfg',
+    optiEngine: 'anr',
+  });
+  assert.equal(anrFluid.engine, 'anrfg');
+  assert.equal(anrFluid.useDriverFg, false);
+  assert.equal(anrFluid.enableFfxUpgrade, false);
 });
 
 test('power-profiles débloque automatiquement 30 W dès que le chargeur est suffisant (ROG Ally X)', async () => {

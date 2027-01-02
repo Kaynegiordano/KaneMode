@@ -718,6 +718,22 @@ const BUILDERS = {
         rerender('optiscaler-install');
       }, 'optiscaler-install');
 
+    const anr = st.anr || {};
+    actionRow(s, 'i-bolt',
+      anr.installed
+        ? t('Apex Neural Rendering (ANR) installé ({v}) · SR + RR + FG prêts', { v: esc(anr.version || 'local') })
+        : t('Installer Apex Neural Rendering (ANR · SR + Ray Reconstruction + FG)'),
+      anr.installed
+        ? t('Disponible comme préréglage 1 clic « Apex Neural » sur chaque fiche de jeu (coupe automatiquement FSR, RSR et AFMF) · A pour mettre à jour')
+        : t('Paquet officiel apex-compute/ANR (DX12 / Vulkan sur AMD, Intel et NVIDIA) : upscaling neuronal, Ray Reconstruction et Frame Gen sans FSR'),
+      async () => {
+        busy(t('Téléchargement d’Apex Neural Rendering (ANR)…'));
+        try { await api.post('/api/upscalers/install', { tool: 'anr' }); toast(t('Apex Neural Rendering (ANR) installé · préréglage prêt sur vos jeux')); }
+        catch (e) { toast(e.message, { error: true }); }
+        busy(null);
+        rerender('anr-install');
+      }, 'anr-install');
+
     const mag = st.magpie || {};
     actionRow(s, 'i-download2',
       mag.installed ? t('Magpie installé ({v}) · automatique par jeu', { v: esc(mag.version || 'local') }) : t('Installer Magpie (upscaling plein écran automatique)'),

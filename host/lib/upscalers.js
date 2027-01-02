@@ -1,5 +1,6 @@
-// Mise à l'échelle et génération d'images (AMD + NVIDIA) :
+// Mise à l'échelle et génération d'images (AMD + NVIDIA + Intel) :
 //   - OptiScaler (optiscaler/OptiScaler v0.9.5+) : injection Intel XeSS / XeFG + XeLL & AMD FSR 4 Lite par jeu, réversible
+//   - ANR (apex-compute/ANR v0.2.0+)             : Apex Neural Rendering (SR + Ray Reconstruction + FG neuronal, sans FSR)
 //   - Magpie (Blinue/Magpie)                     : remplaçant open-source de Lossless Scaling (fenêtre plein écran)
 'use strict';
 const fs = require('fs');
@@ -10,12 +11,13 @@ const { execFile, spawn } = require('child_process');
 
 const REPOS = {
   optiscaler: 'optiscaler/OptiScaler',
+  anr: 'apex-compute/ANR',
   magpie: 'Blinue/Magpie',
 };
 const MANIFEST_NAME = '.kanemode-optiscaler.json';
 const PROXY_CANDIDATES = ['dxgi.dll', 'winmm.dll', 'version.dll', 'dbghelp.dll'];
 const COMPANION_DLLS = /^((amd_fidelityfx|libxess|libxell|fakenvapi|dlssg_to_fsr3|nvngx_dlss|ffx_fsr|sl\.)[^/\\]*\.dll|fakenvapi\.ini)$/i;
-const OPTISCALER_ENGINES = ['xess', 'fsr4', 'auto'];
+const OPTISCALER_ENGINES = ['xess', 'anr', 'fsr4', 'auto'];
 const QUALITY_RATIOS = {
   ultraQuality: '1.3',
   quality: '1.5',
@@ -210,28 +212,119 @@ function resolveGameDir(game) {
   return [game.installDir, game.dir, game.folder].find(d => typeof d === 'string' && fs.existsSync(d)) || null;
 }
 
-/** Normalise le moteur OptiScaler demandé ('xess' par défaut sur AMD/Intel, 'auto' sur NVIDIA). */
+/** Normalise le moteur OptiScaler demandé ('xess' par défaut sur AMD/Intel, 'auto' sur NVIDIA, 'anr' pour Apex Neural). */
 function normalizeOptiEngine(engine, vendor = 'amd') {
   const raw = typeof engine === 'string' ? engine.trim().toLowerCase() : '';
   if (raw === 'xess' || raw === 'xefg') return 'xess';
+  if (raw === 'anr' || raw === 'apex') return 'anr';
   if (raw === 'fsr4' || raw === 'fsr31' || raw === 'fsr') return 'fsr4';
   if (raw === 'auto' || raw === 'dlss') return 'auto';
   return vendor === 'nvidia' ? 'auto' : 'xess';
 }
 
 /**
- * Génère un OptiScaler.ini au schéma OptiScaler v0.9.5+ calibré pour AMD (ROG Ally X) et NVIDIA.
- * Sur AMD : privilégie Intel XeSS (DX12/Vulkan natif, DX11on12) + Intel XeFG 2× & XeLL par défaut,
- * avec secours AMD FSR 4.1.2 Lite INT8 (APU Ryzen) + FSR-FG.
+ * Nettoie les fichiers anr_sr.ini et nr_fg.ini d'un plugin ANR installé dans un jeu pour un usage console :
+ * coupe le HUD autonome (F11), les raccourcis d'enregistrement lossless (F6/F7) et les minidumps automatiques.
+ */
+function sanitizeAnrPluginInis(customAnrDir, { fg = true } = {}) {
+  if (!customAnrDir || !fs.existsSync(customAnrDir)) return;
+  const patchIni = (filePath, replacements) => {
+    if (!fs.existsSync(filePath)) return;
+    let text = fs.readFileSync(filePath, 'utf8');
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const seen = new Set();
+    const lines = text.split(/\r?\n/).map(line => {
+      for (const [k, v] of Object.entries(replacements)) {
+        if (new RegExp(`^\\s*${k}\\s*=`).test(line)) {
+          seen.add(k);
+          return `${k} = ${v}`;
+        }
+      }
+      return line;
+    });
+    for (const [k, v] of Object.entries(replacements)) {
+      if (!seen.has(k)) lines.push(`${k} = ${v}`);
+    }
+    fs.writeFileSync(filePath, lines.join(eol), 'utf8');
+  };
+  patchIni(path.join(customAnrDir, 'dlss', 'anr_sr.ini'), {
+    sr: '1',
+    rr: '1',
+    fg: fg ? '1' : '0',
+    auto_dumps: '0',
+    overlay: '0',
+    overlay_key: '',
+    record_key: '',
+    capture_key: '',
+  });
+  patchIni(path.join(customAnrDir, 'dlssg', 'nr_fg.ini'), {
+    auto_dumps: '0',
+    record: '0',
+    record_key: '',
+    capture_key: '',
+    overlay: '0',
+    overlay_key: '',
+  });
+}
+
+/**
+ * Génère un OptiScaler.ini au schéma OptiScaler v0.9.5+ / Apex OptiScaler calibré pour AMD (ROG Ally X) et NVIDIA.
+ * - 'xess' : Intel XeSS (DX12/Vulkan natif, DX11on12) + Intel XeFG 2× & XeLL ;
+ * - 'anr'  : Apex Neural Rendering (ANR SR + Ray Reconstruction + ANR-FG neuronal, FSR totalement désactivé) ;
+ * - 'fsr4' : secours AMD FSR 4.1.2 Lite INT8 (APU Ryzen) + FSR-FG.
  */
 function buildOptiScalerIni({ preset = 'performance', fg = false, vendor = 'amd', engine = null, fgOutput = null } = {}) {
   const resolvedEngine = normalizeOptiEngine(engine, vendor);
   const fgOn = fg === true;
   const resolvedFgOutput = !fgOn
     ? 'nofg'
-    : (fgOutput === 'fsrfg' || fgOutput === 'xefg'
+    : (fgOutput === 'fsrfg' || fgOutput === 'xefg' || fgOutput === 'anrfg'
       ? fgOutput
-      : (resolvedEngine === 'fsr4' ? 'fsrfg' : 'xefg'));
+      : (resolvedEngine === 'anr' ? 'anrfg' : resolvedEngine === 'fsr4' ? 'fsrfg' : 'xefg'));
+
+  if (resolvedEngine === 'anr') {
+    const anrLines = [
+      `; Généré par KaneMode — Apex Neural Rendering (ANR · SR + RR + FG · profil ${preset} · sans FSR)`,
+      '[Upscalers]',
+      'Dx12Upscaler=Apex Neural Rendering',
+      'Dx11Upscaler=Apex Neural Rendering',
+      'VulkanUpscaler=Apex Neural Rendering',
+      'RRUpscaler=auto',
+      'RRAllowRegularUpscalers=false',
+      '',
+      '[FrameGen]',
+      `Enabled=${fgOn ? 'true' : 'false'}`,
+      `FGInput=${fgOn ? 'nvngxfg' : 'nofg'}`,
+      `FGOutput=${fgOn ? 'auto' : 'nofg'}`,
+      `FGNvngxReplacement=${fgOn ? 'Apex Neural Rendering' : 'None'}`,
+      'DisableHudless=false',
+      '',
+      '[FSR]',
+      'Fsr4Update=false',
+      'FsrAgilitySDKUpgrade=false',
+      '',
+      '[DRS]',
+      'DrsMinOverrideEnabled=true',
+      'DrsMaxOverrideEnabled=auto',
+      '',
+      '[QualityOverrides]',
+      'QualityRatioOverrideEnabled=true',
+      `QualityRatioUltraQuality=${QUALITY_RATIOS.ultraQuality}`,
+      `QualityRatioQuality=${QUALITY_RATIOS.quality}`,
+      `QualityRatioBalanced=${QUALITY_RATIOS.balanced}`,
+      `QualityRatioPerformance=${QUALITY_RATIOS.performance}`,
+      `QualityRatioUltraPerformance=${QUALITY_RATIOS.ultraPerformance}`,
+      '',
+      '[Menu]',
+      'OverlayMenu=true',
+      'ShortcutKey=0x2D',
+      '',
+      '[Hotfix]',
+      'CheckForUpdate=false',
+      '',
+    ];
+    return anrLines.join('\r\n');
+  }
 
   let dx12Up = 'xess', dx11Up = 'xess_12', vkUp = 'xess';
   if (resolvedEngine === 'fsr4') {
@@ -318,6 +411,10 @@ function pickReleaseAsset(tool, assets) {
   const list = Array.isArray(assets) ? assets : [];
   if (tool === 'optiscaler') {
     return list.find(a => /^optiscaler.*\.(7z|zip)$/i.test(a.name)) || list.find(a => /\.(7z|zip)$/i.test(a.name));
+  }
+  if (tool === 'anr') {
+    return list.find(a => /^anr-.*-optiscaler-full\.zip$/i.test(a.name))
+      || list.find(a => /optiscaler-full\.zip$/i.test(a.name));
   }
   if (tool === 'magpie') {
     return list.find(a => /magpie.*x64\.zip$/i.test(a.name)) || list.find(a => /x64\.zip$/i.test(a.name));
@@ -484,11 +581,12 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
   const metaPath = tool => path.join(dirOf(tool), 'kanemode-tool.json');
   const readMeta = tool => { try { return JSON.parse(fs.readFileSync(metaPath(tool), 'utf8')); } catch { return null; } };
   const installing = new Map();
-  let cachedOptiDll = undefined, cachedMagpieExe = undefined, statusCache = null;
+  let cachedOptiDll = undefined, cachedAnrBundle = undefined, cachedMagpieExe = undefined, statusCache = null;
   let managedMagpiePid = null;
 
   function invalidateCache() {
     cachedOptiDll = undefined;
+    cachedAnrBundle = undefined;
     cachedMagpieExe = undefined;
     statusCache = null;
   }
@@ -498,15 +596,38 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
     cachedOptiDll = findFileRecursive(dirOf('optiscaler'), name => /^optiscaler\.dll$/i.test(name) || /^nvngx\.dll$/i.test(name), 3);
     return cachedOptiDll;
   }
+  function findAnrBundle() {
+    if (cachedAnrBundle !== undefined) return cachedAnrBundle;
+    const root = dirOf('anr');
+    if (!fs.existsSync(root)) { cachedAnrBundle = null; return null; }
+    const proxyDll = findFileRecursive(root, (name, full) => /^dxgi\.dll$/i.test(name) && fs.existsSync(path.join(path.dirname(full), 'OptiScaler', 'custom', 'Apex Neural Rendering')), 3);
+    if (!proxyDll) { cachedAnrBundle = null; return null; }
+    const gameDir = path.dirname(proxyDll);
+    const customAnrDir = path.join(gameDir, 'OptiScaler', 'custom', 'Apex Neural Rendering');
+    const srDll = path.join(customAnrDir, 'dlss', 'nvngx.dll');
+    const fgDll = path.join(customAnrDir, 'dlssg', 'nvngx_dlssg.dll');
+    if (!fs.existsSync(srDll)) { cachedAnrBundle = null; return null; }
+    cachedAnrBundle = {
+      proxyDll,
+      optiSubdir: path.join(gameDir, 'OptiScaler'),
+      customAnrDir,
+      srReady: true,
+      fgReady: fs.existsSync(fgDll),
+    };
+    return cachedAnrBundle;
+  }
   function optiCapabilities() {
     const srcDll = findOptiDll();
-    if (!srcDll) return { installed: false, xessReady: false, xefgReady: false, fsrReady: false };
+    const anr = findAnrBundle();
+    const anrReady = !!(anr && anr.srReady);
+    const anrFgReady = !!(anr && anr.fgReady);
+    if (!srcDll) return { installed: false, xessReady: false, xefgReady: false, fsrReady: false, anrReady, anrFgReady };
     const srcDir = path.dirname(srcDll);
     const has = name => fs.existsSync(path.join(srcDir, name));
     const xessReady = has('libxess.dll');
     const xefgReady = has('libxess_fg.dll') && has('libxell.dll') && has('fakenvapi.dll');
     const fsrReady = has('amd_fidelityfx_dx12.dll') || has('amd_fidelityfx_upscaler_dx12.dll');
-    return { installed: true, xessReady, xefgReady, fsrReady };
+    return { installed: true, xessReady, xefgReady, fsrReady, anrReady, anrFgReady };
   }
   function findMagpieExe() {
     if (cachedMagpieExe !== undefined) return cachedMagpieExe;
@@ -532,6 +653,7 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
     const magpieRunning = magExe ? await isProcessRunning('Magpie.exe') : false;
     const optiMeta = readMeta('optiscaler');
     const optiCap = optiCapabilities();
+    const anrMeta = readMeta('anr');
     const magMeta = readMeta('magpie');
     const v = {
       vendor,
@@ -540,9 +662,17 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
         xessReady: optiCap.xessReady,
         xefgReady: optiCap.xefgReady,
         fsrReady: optiCap.fsrReady,
+        anrReady: optiCap.anrReady,
         version: optiMeta?.version || null,
         installing: installing.has('optiscaler'),
         repo: REPOS.optiscaler,
+      },
+      anr: {
+        installed: optiCap.anrReady,
+        fgReady: optiCap.anrFgReady,
+        version: anrMeta?.version || null,
+        installing: installing.has('anr'),
+        repo: REPOS.anr,
       },
       magpie: {
         installed: !!magExe,
@@ -627,6 +757,7 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
         optiReady,
         xessReady: cap.xessReady,
         xefgReady: cap.xefgReady,
+        anrReady: cap.anrReady,
         enabled: false,
         antiCheat: false,
         dir: null,
@@ -639,12 +770,13 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
     const enabled = !!(mf && mf.proxy && fs.existsSync(path.join(dir, mf.proxy)));
     const fg = enabled && mf.fg === true;
     const engine = enabled ? normalizeOptiEngine(mf.engine, mf.vendor || 'amd') : null;
-    const fgOutput = fg ? (mf.fgOutput || (engine === 'fsr4' ? 'fsrfg' : 'xefg')) : 'nofg';
+    const fgOutput = fg ? (mf.fgOutput || (engine === 'anr' ? 'anrfg' : engine === 'fsr4' ? 'fsrfg' : 'xefg')) : 'nofg';
     return {
       supported: true,
       optiReady,
       xessReady: cap.xessReady,
       xefgReady: cap.xefgReady,
+      anrReady: cap.anrReady,
       enabled,
       antiCheat,
       preset: mf?.preset || 'performance',
@@ -666,8 +798,16 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
       err.code = 'ANTICHEAT';
       throw err;
     }
-    const srcDll = findOptiDll();
+    const vendor = await getVendor().catch(() => 'amd');
+    const cap = optiCapabilities();
+    let resolvedEngine = normalizeOptiEngine(engine, vendor);
+    const anrBundle = resolvedEngine === 'anr' ? findAnrBundle() : null;
+    if (resolvedEngine === 'anr' && !anrBundle) {
+      throw new Error('Apex Neural Rendering (ANR) n’est pas encore installé. Installez-le depuis la fiche du jeu ou Paramètres → Son et image.');
+    }
+    const srcDll = resolvedEngine === 'anr' ? anrBundle.proxyDll : findOptiDll();
     if (!srcDll) throw new Error('OptiScaler n’est pas encore installé. Installez-le dans Paramètres → Son et image.');
+
     // Nettoie une ancienne configuration KaneMode avant de réappliquer le préréglage
     const existing = gameStatus(game);
     if (existing.enabled) disableForGame(game);
@@ -675,24 +815,41 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
     const proxy = PROXY_CANDIDATES.find(name => !fs.existsSync(path.join(dir, name)));
     if (!proxy) throw new Error('Toutes les DLL proxy habituelles existent déjà dans ce jeu.');
 
-    const vendor = await getVendor().catch(() => 'amd');
-    const cap = optiCapabilities();
-    let resolvedEngine = normalizeOptiEngine(engine, vendor);
     // Si une vieille copie d'OptiScaler ne contient pas libxess.dll, replie proprement sur FSR4/3.1
     if (resolvedEngine === 'xess' && !cap.xessReady && cap.fsrReady) resolvedEngine = 'fsr4';
 
     const created = [];
+    const createdDirs = [];
     fs.copyFileSync(srcDll, path.join(dir, proxy));
     created.push(proxy);
 
-    // Copie des DLL et fichiers compagnons (XeSS, XeFG, XeLL, fakenvapi, FidelityFX) sans jamais écraser ceux du jeu
-    const srcDir = path.dirname(srcDll);
-    for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-      if (!entry.isFile() || !COMPANION_DLLS.test(entry.name)) continue;
-      const dst = path.join(dir, entry.name);
-      if (!fs.existsSync(dst)) {
-        fs.copyFileSync(path.join(srcDir, entry.name), dst);
-        created.push(entry.name);
+    const fgOn = fg === true;
+    let fgOutput = 'nofg';
+
+    if (resolvedEngine === 'anr') {
+      const optiSub = path.join(dir, 'OptiScaler');
+      const customAnrDst = path.join(optiSub, 'custom', 'Apex Neural Rendering');
+      const hadOptiSub = fs.existsSync(optiSub);
+      if (fs.existsSync(customAnrDst)) fs.rmSync(customAnrDst, { recursive: true, force: true });
+      fs.mkdirSync(path.dirname(customAnrDst), { recursive: true });
+      fs.cpSync(anrBundle.customAnrDir, customAnrDst, { recursive: true });
+      createdDirs.push(hadOptiSub ? path.join('OptiScaler', 'custom', 'Apex Neural Rendering') : 'OptiScaler');
+      sanitizeAnrPluginInis(customAnrDst, { fg: fgOn && anrBundle.fgReady });
+      if (fgOn && anrBundle.fgReady) fgOutput = 'anrfg';
+    } else {
+      // Copie des DLL et fichiers compagnons (XeSS, XeFG, XeLL, fakenvapi, FidelityFX) sans jamais écraser ceux du jeu
+      const srcDir = path.dirname(srcDll);
+      for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+        if (!entry.isFile() || !COMPANION_DLLS.test(entry.name)) continue;
+        const dst = path.join(dir, entry.name);
+        if (!fs.existsSync(dst)) {
+          fs.copyFileSync(path.join(srcDir, entry.name), dst);
+          created.push(entry.name);
+        }
+      }
+      if (fgOn) {
+        if (resolvedEngine === 'fsr4') fgOutput = 'fsrfg';
+        else fgOutput = cap.xefgReady ? 'xefg' : (cap.fsrReady ? 'fsrfg' : 'xefg');
       }
     }
 
@@ -704,26 +861,23 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
       fs.copyFileSync(iniPath, iniBackup);
       hadIni = true;
     }
-    const fgOn = fg === true;
-    let fgOutput = 'nofg';
-    if (fgOn) {
-      if (resolvedEngine === 'fsr4') fgOutput = 'fsrfg';
-      else fgOutput = cap.xefgReady ? 'xefg' : (cap.fsrReady ? 'fsrfg' : 'xefg');
-    }
-    fs.writeFileSync(iniPath, buildOptiScalerIni({ preset, fg: fgOn, vendor, engine: resolvedEngine, fgOutput }), 'utf8');
+    const effectiveFg = fgOutput !== 'nofg';
+    fs.writeFileSync(iniPath, buildOptiScalerIni({ preset, fg: effectiveFg, vendor, engine: resolvedEngine, fgOutput }), 'utf8');
     if (!hadIni) created.push('OptiScaler.ini');
 
-    const meta = readMeta('optiscaler');
+    const meta = readMeta(resolvedEngine === 'anr' ? 'anr' : 'optiscaler');
     fs.writeFileSync(path.join(dir, MANIFEST_NAME), JSON.stringify({
       version: meta?.version || 'local',
+      tool: resolvedEngine === 'anr' ? 'anr' : 'optiscaler',
       preset,
       engine: resolvedEngine,
-      fg: fgOn,
+      fg: effectiveFg,
       fgOutput,
       managedByPreset: managedByPreset === true,
       vendor,
       proxy,
       created,
+      createdDirs,
       hadIni,
       appliedAt: new Date().toISOString(),
     }, null, 2));
@@ -739,6 +893,10 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
     for (const f of (mf.created || [])) {
       try { fs.rmSync(path.join(dir, f), { force: true }); } catch { /* ignoré */ }
     }
+    for (const d of (mf.createdDirs || [])) {
+      try { fs.rmSync(path.join(dir, d), { recursive: true, force: true }); } catch { /* ignoré */ }
+    }
+    try { fs.rmSync(path.join(dir, 'OptiScaler.log'), { force: true }); } catch { /* ignoré */ }
     const iniBackup = path.join(dir, 'OptiScaler.ini.kanemode-bak');
     if (mf.hadIni && fs.existsSync(iniBackup)) {
       try { fs.renameSync(iniBackup, path.join(dir, 'OptiScaler.ini')); } catch { /* ignoré */ }
@@ -926,6 +1084,7 @@ module.exports = {
   OPTISCALER_ENGINES,
   normalizeOptiEngine,
   buildOptiScalerIni,
+  sanitizeAnrPluginInis,
   MAGPIE_MODES,
   MAGPIE_MODE_IDS,
   COMMON_GAME_WINDOW_CLASSES,

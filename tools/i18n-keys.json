@@ -1033,6 +1033,24 @@
  "Aperçu des ambiances": [
   "ui/js/personalization-settings.js"
  ],
+ "Apex Neural · ANR (SR + RR + FG · sans FSR)": [
+  "ui/js/pages/game.js"
+ ],
+ "Apex Neural · ANR SR + RR + FG (50 % + ×2 · coupe FSR)": [
+  "ui/js/pages/game.js"
+ ],
+ "Apex Neural · ANR SR + RR seul · Qualité (67 % · sans FG, coupe FSR)": [
+  "ui/js/pages/game.js"
+ ],
+ "Apex Neural Rendering (ANR) installé · préréglage prêt sur vos jeux": [
+  "ui/js/pages/settings.js"
+ ],
+ "Apex Neural Rendering (ANR) installé ({v}) · SR + RR + FG prêts": [
+  "ui/js/pages/settings.js"
+ ],
+ "Apex Neural Rendering (ANR) n’est pas encore installé. Installez-le depuis la fiche du jeu ou Paramètres → Son et image.": [
+  "host/lib/upscalers.js"
+ ],
  "App": [
   "ui/js/pages/settings.js"
  ],
@@ -1910,7 +1928,7 @@
  "Choisissez un mode : Autonomie, Équilibré, Performant ou Personnalisé": [
   "ui/js/qam.js"
  ],
- "Choisissez un moteur : Intel XeSS + XeFG & XeLL offre une image plus propre et stable que FSR sur AMD (ROG Ally X) et NVIDIA. Réversible en un clic.": [
+ "Choisissez un moteur : Intel XeSS + XeFG ou Apex Neural Rendering (ANR SR + RR + FG, sans FSR) sur AMD (ROG Ally X) et NVIDIA. Réversible en un clic.": [
   "ui/js/pages/game.js"
  ],
  "Choisissez une archive .zip, .7z ou .rar": [
@@ -2586,6 +2604,9 @@
  ],
  "Disney+": [
   "ui/js/pages/add.js"
+ ],
+ "Disponible comme préréglage 1 clic « Apex Neural » sur chaque fiche de jeu (coupe automatiquement FSR, RSR et AFMF) · A pour mettre à jour": [
+  "ui/js/pages/settings.js"
  ],
  "Disque actuel : <b>{src}</b>{sz}. KaneMode copie d’abord tous les fichiers, vérifie la taille exacte, puis met à jour le lien (natif pour Steam, jonction NTFS transparente pour les autres boutiques) avant de libérer l’espace.": [
   "ui/js/pages/game.js"
@@ -3589,11 +3610,20 @@
  "Installer {a}": [
   "ui/js/pages/settings.js"
  ],
+ "Installer Apex Neural Rendering (ANR · SR + Ray Reconstruction + FG)": [
+  "ui/js/pages/settings.js"
+ ],
+ "Installer Apex Neural Rendering (ANR) ?": [
+  "ui/js/pages/game.js"
+ ],
  "Installer automatiquement (GitHub officiel)": [
   "ui/js/main.js"
  ],
  "Installer Dolby Access": [
   "ui/js/dolby-settings.js"
+ ],
+ "Installer et activer": [
+  "ui/js/pages/game.js"
  ],
  "Installer l’extension Better xCloud (site officiel)": [
   "ui/js/pages/add.js"
@@ -4572,6 +4602,9 @@
  "Mode « {p} » activé pour {name}{res}": [
   "ui/js/pages/game.js"
  ],
+ "Mode « Apex Neural » activé pour {name} (ANR SR/RR + FG · FSR désactivé)": [
+  "ui/js/pages/game.js"
+ ],
  "Mode {m}": [
   "ui/js/statusbar.js"
  ],
@@ -4974,10 +5007,10 @@
  "Options supplémentaires / Filtres": [
   "ui/js/pad-shortcuts-view.js"
  ],
- "OptiScaler · {name}": [
+ "OptiScaler · Intel XeSS / ANR & FSR 4 Lite": [
   "ui/js/pages/game.js"
  ],
- "OptiScaler · Intel XeSS / XeFG & FSR 4 Lite": [
+ "OptiScaler & ANR · {name}": [
   "ui/js/pages/game.js"
  ],
  "OptiScaler actif ({engine} · {proxy}, touche Inser en jeu)": [
@@ -5202,6 +5235,9 @@
  ],
  "Paquet introuvable pour cette version": [
   "host/lib/update.js"
+ ],
+ "Paquet officiel apex-compute/ANR (DX12 / Vulkan sur AMD, Intel et NVIDIA) : upscaling neuronal, Ray Reconstruction et Frame Gen sans FSR": [
+  "ui/js/pages/settings.js"
  ],
  "Paquet Windows introuvable sur FlyGoat/RyzenAdj": [
   "host/lib/ryzenadj.js"
@@ -5646,8 +5682,10 @@
   "ui/js/qam.js"
  ],
  "Profil inconnu": [
-  "host/server.js",
   "host/syscontrol.ps1"
+ ],
+ "Profil inconnu ou non pris en charge sur ce jeu": [
+  "host/server.js"
  ],
  "Profil manette réinitialisé": [
   "ui/js/pages/game.js"
@@ -6780,7 +6818,15 @@
  "Taille des jaquettes": [
   "ui/js/pages/settings.js"
  ],
+ "Télécharge le paquet officiel Apex Neural Rendering (SR + Ray Reconstruction + Frame Generation neuronal, vérifié par SHA-256 depuis GitHub) et désactive automatiquement FSR, RSR et AFMF sur ce jeu.": [
+  "ui/js/pages/game.js"
+ ],
+ "Téléchargement d’Apex Neural Rendering (ANR)…": [
+  "ui/js/pages/game.js",
+  "ui/js/pages/settings.js"
+ ],
  "Téléchargement d’OptiScaler depuis GitHub…": [
+  "ui/js/pages/game.js",
   "ui/js/pages/settings.js"
  ],
  "Téléchargement d’OptiScaler…": [

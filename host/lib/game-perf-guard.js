@@ -12,6 +12,8 @@ const { execFile } = require('child_process');
 const BACKUP_SUFFIX = '.kanemode-perf.json';
 const UE_SECTION = '[/Script/Engine.GameUserSettings]';
 const INGAME_FG_KEYS = ['bEnableDLSSG', 'bUseFrameGeneration', 'FFXFIEnabled'];
+const INGAME_FSR_BOOL_KEYS = ['bEnableFSR', 'bUseFSR', 'bEnableFSR2', 'bEnableFSR3', 'bEnableFSR4', 'FFXFIEnabled', 'bEnableFSRFrameInterpolation'];
+const INGAME_FSR_ZERO_KEYS = ['FSRQuality', 'FSR2Quality', 'FSR3Quality', 'FFXSRQuality'];
 
 function findShippingProjects(root, depth = 3) {
   const names = new Set();
@@ -145,6 +147,9 @@ function restoreIniOverrides(iniPath) {
 function buildDesiredOverrides({ mode = null, fps = null, refresh = null, opti = null, fluidity = null, hdr = null } = {}) {
   const optiOn = !!(opti && opti.enabled);
   const optiFg = !!(optiOn && opti.fg);
+  const optiEngine = optiOn ? opti.engine : null;
+  const isAnr = optiEngine === 'anr';
+  const disableInGameFsr = optiOn && optiEngine && optiEngine !== 'fsr4';
   const fluidOn = !!(fluidity && (fluidity === true || fluidity.active || fluidity.target !== undefined));
   const anyFg = optiFg || fluidOn;
   const hasFpsCap = Number.isFinite(fps) && fps > 0;
@@ -155,11 +160,30 @@ function buildDesiredOverrides({ mode = null, fps = null, refresh = null, opti =
   const existingOnly = new Set();
 
   // Préserve la résolution dynamique (DRS) quand seul un mode d'énergie de base est actif :
-  // elle aide à lisser les 1 % lows ; on ne la coupe qu'avec OptiScaler ou un plafond d'images strict.
+  // elle aide à lisser les 1 % lows ; on ne la coupe qu'avec OptiScaler/ANR ou un plafond d'images strict.
   if (optiOn || hasFpsCap) desired.bUseDynamicResolution = 'False';
   if (hasFpsCap || anyFg) desired.FrameRateLimit = '0.000000';
   if (anyFg || (hasFpsCap && refresh)) desired.bUseVSync = 'False';
-  if (anyFg) {
+
+  // Désactive tout réglage FSR / FidelityFX interne en jeu lorsque ANR ou XeSS prend la main
+  if (disableInGameFsr) {
+    for (const k of INGAME_FSR_BOOL_KEYS) { desired[k] = 'False'; existingOnly.add(k); }
+    for (const k of INGAME_FSR_ZERO_KEYS) { desired[k] = '0'; existingOnly.add(k); }
+  }
+
+  if (isAnr) {
+    // ANR remplace nvngx.dll (DLSS SR/RR) et nvngx_dlssg.dll (DLSS-G) : active DLSS si la clé existe en jeu, et coupe FSR-FG
+    desired.bEnableDLSS = 'True';
+    existingOnly.add('bEnableDLSS');
+    if (optiFg) {
+      desired.bEnableDLSSG = 'True';
+      existingOnly.add('bEnableDLSSG');
+    } else if (fluidOn) {
+      for (const k of INGAME_FG_KEYS) { desired[k] = 'False'; existingOnly.add(k); }
+      desired.FrameGenerationMode = '0';
+      existingOnly.add('FrameGenerationMode');
+    }
+  } else if (anyFg) {
     for (const k of INGAME_FG_KEYS) { desired[k] = 'False'; existingOnly.add(k); }
     desired.FrameGenerationMode = '0';
     existingOnly.add('FrameGenerationMode');
@@ -206,9 +230,12 @@ function create({ gfx, localAppData } = {}) {
               driverCleaned.push(fgKey);
             }
           }
-          // 2. Si OptiScaler est actif sur ce jeu, suspend RSR / NIS du pilote pour éviter la double mise à l'échelle
+          // 2. Si OptiScaler / ANR est actif sur ce jeu, suspend RSR / NIS du pilote (et les mises à niveau FSR du pilote si le moteur n'est pas FSR)
           if (optiOn) {
-            for (const upKey of ['rsr', 'nis']) {
+            const driverUpKeys = opts.opti.engine && opts.opti.engine !== 'fsr4'
+              ? ['rsr', 'nis', 'ffxfsr', 'ffxfg']
+              : ['rsr', 'nis'];
+            for (const upKey of driverUpKeys) {
               if (st[upKey] && st[upKey].supported !== false && st[upKey].on) {
                 await gfx.set(upKey, 0).catch(() => {});
                 toRestore.push({ feature: upKey, value: 1 });

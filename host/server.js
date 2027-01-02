@@ -647,12 +647,19 @@ function fluidityPlanFor(c, gameId, gfxSt = null) {
     isHandheld: fluidityEnv.isHandheld,
     optiFg: !!(optiSt && optiSt.enabled && optiSt.fg),
     optiFgEngine: (optiSt && optiSt.enabled && optiSt.fg) ? optiSt.fgOutput : null,
+    optiEngine: (optiSt && optiSt.enabled) ? optiSt.engine : null,
   });
 }
 function isOptiXessEligible(entry, optiSt) {
   return Boolean(
     entry && entry.installed !== false && !entry.streamHost && entry.source !== 'rom' && entry.source !== 'kaneplay'
     && optiSt && optiSt.supported && optiSt.optiReady && !optiSt.antiCheat
+  );
+}
+function isAnrEligible(entry, optiSt) {
+  return Boolean(
+    entry && entry.installed !== false && !entry.streamHost && entry.source !== 'rom' && entry.source !== 'kaneplay'
+    && optiSt && optiSt.supported && !optiSt.antiCheat
   );
 }
 // Limite propre au jeu en cours (Fluidité ×2 VRR prioritaire, sinon Performance du jeu, sinon 0 en
@@ -3054,6 +3061,8 @@ const routes = {
       const entry = allEntries(false).byId.get(b.id);
       const optiBefore = entry ? upscalers.gameStatus(entry) : null;
       const optiEligible = isOptiXessEligible(entry, optiBefore);
+      const anrEligible = isAnrEligible(entry, optiBefore);
+      const maxScreen = scr && Array.isArray(scr.available) && scr.available.length ? Math.max(0, ...scr.available) : (scr ? scr.current : null);
       const vendor = (gfxSt && gfxSt.available && gfxSt.vendor) || fluidityEnv.vendor;
       let built = amdPerfLib.buildGamePreset(b.preset, {
         resolutions: resInfo && Array.isArray(resInfo.available) ? resInfo.available : [],
@@ -3061,16 +3070,34 @@ const routes = {
         rsrSupported: !!(gfxSt && gfxSt.available && gfxSt.vendor === 'amd' && gfxSt.rsr),
         limits: framePacing.alignedLimits(scr && scr.available, scr && scr.current, { vrr }),
         optiXess: optiEligible,
+        anrEligible,
+        vrr,
+        maxScreen,
+        currentHz: scr ? scr.current : null,
       });
-      if (!built) return json(res, 400, { error: 'Profil inconnu' });
+      if (!built) return json(res, 400, { error: 'Profil inconnu ou non pris en charge sur ce jeu' });
       let optiAfter = optiBefore;
-      if (built.useOptiXess && entry) {
-        if (!optiBefore.enabled || optiBefore.managedByPreset) {
+      if (built.useAnr && entry) {
+        try {
+          if (!optiBefore.anrReady && b.autoInstall !== false) {
+            await upscalers.install('anr');
+          }
+          optiAfter = await upscalers.enableForGame(entry, {
+            preset: 'performance',
+            engine: 'anr',
+            fg: b.fg !== false,
+            managedByPreset: true,
+          });
+        } catch (e) {
+          return json(res, 400, { error: e.message });
+        }
+      } else if (built.useOptiXess && entry) {
+        if (!optiBefore.enabled || optiBefore.managedByPreset || optiBefore.engine === 'anr') {
           try {
             optiAfter = await upscalers.enableForGame(entry, {
               preset: 'performance',
               engine: vendor === 'nvidia' ? 'auto' : 'xess',
-              fg: !!(optiBefore && optiBefore.fg),
+              fg: !!(optiBefore && optiBefore.fg && optiBefore.engine !== 'anr'),
               managedByPreset: true,
             });
           } catch {
@@ -3093,6 +3120,11 @@ const routes = {
         if (val == null) delete obj[b.id]; else obj[b.id] = val;
         c[key] = obj;
       };
+      if (built.useAnr && entry && c.gameMagpie && c.gameMagpie[b.id]) {
+        const prevMag = c.gameMagpie[b.id];
+        await upscalers.configureMagpieForGame(entry, { enabled: false, mode: prevMag.mode || 'fsr', exeOverride: prevMag.exe || null }).catch(() => {});
+        setOrDel('gameMagpie', null);
+      }
       setOrDel('gamePresets', built.preset);
       setOrDel('gameModes', built.mode);
       setOrDel('gameRes', built.res);
@@ -3100,7 +3132,7 @@ const routes = {
       setOrDel('gameFps', built.fps);
       setOrDel('gameRefresh', built.refresh);
       setOrDel('gameAutoTdp', built.autoTdp);
-      if (b.preset == null || b.preset === 'default') setOrDel('gameFluidity', null);
+      if (b.preset == null || b.preset === 'default' || b.preset === 'anr') setOrDel('gameFluidity', null);
       writeJson(FILES.config, c);
       if (fpsScope.game === b.id) applyFpsScope().catch(() => {});
       const sync = entry ? perfGuard.syncConfig(entry, {
@@ -3261,6 +3293,8 @@ const routes = {
         optiReady: !!(optiSt && optiSt.optiReady),
         optiXessReady: !!(optiSt && optiSt.xessReady),
         optiXefgReady: !!(optiSt && optiSt.xefgReady),
+        anrReady: !!(optiSt && optiSt.anrReady),
+        anrEligible: isAnrEligible(entry, optiSt),
         optiAntiCheat: !!(optiSt && optiSt.antiCheat),
         optiXessEligible: isOptiXessEligible(entry, optiSt),
         fluidityPlan: amdPerfLib.resolveFluidityPlan(out.fluidity || { target: 'auto' }, {
@@ -3270,6 +3304,7 @@ const routes = {
           isHandheld: !!(dev && dev.handheld),
           optiFg: !!(optiSt && optiSt.enabled && optiSt.fg),
           optiFgEngine: (optiSt && optiSt.enabled && optiSt.fg) ? optiSt.fgOutput : null,
+          optiEngine: (optiSt && optiSt.enabled) ? optiSt.engine : null,
         }),
         ryzenadjInstalled: ryzenadj.isReady(),
       });
@@ -3475,6 +3510,15 @@ const routes = {
           force: !!b.force,
         });
       const c = config();
+      // Si OptiScaler / ANR est activé, coupe automatiquement Magpie (FSR 1) sur ce jeu pour éviter tout doublon FSR
+      if (st.enabled && c.gameMagpie && c.gameMagpie[g.id]) {
+        const prevMag = c.gameMagpie[g.id];
+        await upscalers.configureMagpieForGame(g, { enabled: false, mode: prevMag.mode || 'fsr', exeOverride: prevMag.exe || null }).catch(() => {});
+        const map = { ...(c.gameMagpie || {}) };
+        delete map[g.id];
+        c.gameMagpie = map;
+        writeJson(FILES.config, c);
+      }
       const sync = perfGuard.syncConfig(g, {
         mode: (c.gameModes || {})[g.id] ?? null,
         fps: Number.isFinite((c.gameFps || {})[g.id]) ? c.gameFps[g.id] : null,

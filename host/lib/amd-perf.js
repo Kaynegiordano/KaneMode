@@ -51,7 +51,7 @@ function adaptiveCpuForTdp(tdpWatts) {
   return { preset: 'balanced', boost: 2, epp: 35, gpuClock: null };
 }
 
-const GAME_PRESET_IDS = ['eco', 'balanced', 'performance', 'fps_max', 'boost_720p', 'battery_45', 'native'];
+const GAME_PRESET_IDS = ['eco', 'balanced', 'performance', 'anr', 'fps_max', 'boost_720p', 'battery_45', 'native'];
 
 function parseSize(sz) {
   const m = /^(\d{3,5})x(\d{3,5})$/.exec(String(sz || ''));
@@ -74,9 +74,36 @@ function pickTargetRes(resolutions, currentRes, targetH) {
 }
 
 /** Construit l'ensemble des réglages d'un profil 1 clic adapté à l'écran et au GPU de la console. */
-function buildGamePreset(presetId, { resolutions = [], currentRes = null, rsrSupported = false, limits = [], optiXess = false } = {}) {
+function buildGamePreset(presetId, {
+  resolutions = [],
+  currentRes = null,
+  rsrSupported = false,
+  limits = [],
+  optiXess = false,
+  anrEligible = false,
+  vrr = false,
+  maxScreen = null,
+  currentHz = null,
+} = {}) {
   if (presetId === 'default' || presetId == null) {
     return { preset: null, mode: null, res: null, cpu: null, fps: null, refresh: null, autoTdp: null };
+  }
+  if (presetId === 'anr') {
+    if (!anrEligible) return null;
+    const wantMaxHz = vrr && Number.isFinite(maxScreen) && maxScreen >= 90 && (!currentHz || currentHz < maxScreen)
+      ? Math.round(maxScreen)
+      : null;
+    return {
+      preset: 'anr',
+      mode: 'performance',
+      res: null, // Résolution native, aucun RSR ni FSR
+      cpu: null,
+      fps: 0,
+      refresh: wantMaxHz,
+      autoTdp: 0,
+      useAnr: true,
+      useOptiXess: false,
+    };
   }
   if (presetId === 'eco' || presetId === 'battery_45') {
     const size = pickTargetRes(resolutions, currentRes, 900);
@@ -227,6 +254,7 @@ function resolveFluidityPlan(raw, {
   isHandheld = true,
   optiFg = false,
   optiFgEngine = null,
+  optiEngine = null,
 } = {}) {
   const f = normalizeGameFluidity(raw);
   if (!f) return { active: false };
@@ -246,7 +274,7 @@ function resolveFluidityPlan(raw, {
   }
 
   if (optiFg) {
-    const fgEngine = (optiFgEngine === 'xefg' || optiFgEngine === 'fsrfg') ? optiFgEngine : 'optifg';
+    const fgEngine = (optiFgEngine === 'xefg' || optiFgEngine === 'fsrfg' || optiFgEngine === 'anrfg') ? optiFgEngine : 'optifg';
     return {
       active: true,
       target: f.target,
@@ -289,7 +317,7 @@ function resolveFluidityPlan(raw, {
     afmfPerfMode: isHandheld ? 2 : 0, // 2 = AFMF_PERFORMANCE_MODE_PERFORMANCE (spécial iGPU / ROG Ally X)
     afmfSearchMode: f.searchMode === 'high' ? 2 : (f.searchMode === 'standard' ? 1 : 0),
     afmfFastMotion: f.fastMotion === 'blend' ? 1 : 0,
-    enableFfxUpgrade: vendor === 'amd',
+    enableFfxUpgrade: vendor === 'amd' && optiEngine !== 'anr' && optiEngine !== 'xess',
   };
 }
 

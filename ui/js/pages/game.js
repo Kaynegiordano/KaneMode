@@ -1,7 +1,7 @@
 // Fiche d'un jeu + actions partagées : lancement, favoris, fond d'écran, lanceurs.
 import { pinItem } from '../personalization-settings.js';
 import { t, locale } from '../i18n.js';
-import { $, $$, el, esc, icon, api, lib, fmt, favs, saveFavs, sourceOf, toast, native, settings, emit, sfx } from '../core.js';
+import { $, $$, el, esc, icon, api, lib, fmt, favs, saveFavs, sourceOf, toast, busy, native, settings, emit, sfx } from '../core.js';
 import { definePage, nav, go, back, openLayer, closeLayer, topLayer, currentPage, refresh, suspendNavigation, resumeNavigation, glyph, focusIn, renderHints } from '../nav.js';
 import { art, badges } from '../cards.js';
 import { dialog, confirmDialog, openKeyboard } from '../widgets.js';
@@ -437,12 +437,13 @@ export async function removeFromLibrary(g) {
 // Performance propre à un jeu : 4 modes unifiés (Autonomie, Équilibré, Performant, Personnalisé).
 // L'hôte les applique à chaque lancement ; à la fermeture du jeu, les réglages d'avant reviennent.
 const PERF_NAMES = {
-  eco: t('Autonomie'), balanced: t('Équilibré'), performance: t('Performant'), custom: t('Personnalisé'),
+  eco: t('Autonomie'), balanced: t('Équilibré'), performance: t('Performant'), anr: 'Apex Neural', custom: t('Personnalisé'),
   fps_max: t('Performant'), boost_720p: t('Performant'), battery_45: t('Autonomie'), native: t('Équilibré'),
 };
 const MAGPIE_MODE_LABELS = { fsr: 'FSR 1', nis: 'NIS', lanczos: 'Lanczos', anime4k: 'Anime4K' };
 function optiBadge(opti) {
   if (!opti || !opti.enabled) return '';
+  if (opti.engine === 'anr') return opti.fg ? 'ANR + ANR-FG' : 'ANR (SR + RR)';
   const base = opti.engine === 'fsr4' ? 'FSR 4' : opti.engine === 'auto' ? 'DLSS / Auto' : 'XeSS';
   if (!opti.fg) return base;
   return opti.fgOutput === 'fsrfg' ? `${base} + FSR-FG` : `${base} + XeFG`;
@@ -507,6 +508,12 @@ async function gamePerfDialog(g) {
         value: 'p:performance',
         icon: 'i-bolt',
       },
+      ...(stats.anrEligible ? [{
+        label: t('Apex Neural · ANR (SR + RR + FG · sans FSR)') + mark(preset === 'anr'),
+        value: 'p:anr',
+        icon: 'i-bolt',
+        primary: preset === 'anr',
+      }] : []),
       ...(canFluid ? [{
         label: (fluid
           ? t('Fluidité ×2 : {a}', { a: fluidityTargetText(fluid, stats.fluidityPlan) })
@@ -525,10 +532,26 @@ async function gamePerfDialog(g) {
   if (choice.startsWith('p:')) {
     const pick = choice.slice(2);
     try {
+      if (pick === 'anr' && !stats.anrReady) {
+        const goAnr = await confirmDialog(
+          t('Installer Apex Neural Rendering (ANR) ?'),
+          t('Télécharge le paquet officiel Apex Neural Rendering (SR + Ray Reconstruction + Frame Generation neuronal, vérifié par SHA-256 depuis GitHub) et désactive automatiquement FSR, RSR et AFMF sur ce jeu.'),
+          t('Installer et activer'),
+        );
+        if (!goAnr) return;
+        busy(t('Téléchargement d’Apex Neural Rendering (ANR)…'));
+        try {
+          await api.post('/api/upscalers/install', { tool: 'anr' });
+        } finally {
+          busy(null);
+        }
+      }
       const r = await api.post('/api/game-mode', { id: g.id, preset: pick === 'default' ? null : pick });
       paintPerfButton($('#page-game [data-key="game-perf"]'), g);
       if (pick === 'default') {
         toast(t('Réglages par défaut remis pour {name}', { name: g.name }));
+      } else if (pick === 'anr' && r && r.useAnr) {
+        toast(t('Mode « Apex Neural » activé pour {name} (ANR SR/RR + FG · FSR désactivé)', { name: g.name }));
       } else if (r && r.useOptiXess && r.opti && r.opti.enabled) {
         toast(t('Mode « {p} » activé pour {name} ({engine} · résolution native)', { p: PERF_NAMES[pick] || pick, name: g.name, engine: optiBadge(r.opti) }));
       } else {
@@ -1060,7 +1083,9 @@ async function gameFluidityDialog(g, returnTo = 'perf') {
   const canXefg = !!(stats.optiXessEligible && !stats.optiFg);
   let desc;
   if (stats.optiFg) {
-    const fgName = stats.optiFgOutput === 'fsrfg' ? 'AMD FSR-FG' : 'Intel XeFG + XeLL';
+    const fgName = stats.optiFgOutput === 'anrfg'
+      ? 'Apex Neural FG (ANR)'
+      : stats.optiFgOutput === 'fsrfg' ? 'AMD FSR-FG' : 'Intel XeFG + XeLL';
     desc = t('{fg} est actif sur {name} via OptiScaler : KaneMode utilise les vecteurs 3D du jeu avec HUD propre (sans AFMF en doublon) et cale le plafond VRR.', { fg: fgName, name: esc(g.name) });
   } else if (canXefg && !stats.driverFgSupported) {
     desc = t('Votre pilote n’expose pas AFMF / Smooth Motion, mais Intel XeFG + XeLL est prêt sur {name} via OptiScaler (vecteurs 3D + HUD propre).', { name: esc(g.name) });
@@ -1181,7 +1206,7 @@ async function gameUpscalerDialog(g) {
       ? activeDesc.join('<br>')
       : t('Tout est configuré et activé automatiquement par KaneMode (aucun logiciel externe à ouvrir).'),
     buttons: [
-      { label: t('OptiScaler · Intel XeSS / XeFG & FSR 4 Lite') + mark(st.enabled), value: 'opti', icon: 'i-bolt', primary: !mag.enabled },
+      { label: t('OptiScaler · Intel XeSS / ANR & FSR 4 Lite') + mark(st.enabled), value: 'opti', icon: 'i-bolt', primary: !mag.enabled },
       { label: t('Magpie auto · Upscaling plein écran silencieux') + mark(mag.enabled), value: 'magpie', icon: 'i-view' },
       ...(st.enabled || mag.enabled ? [{ label: t('Tout désactiver (Automatique)'), value: 'off-all', icon: 'i-trash', danger: true }] : []),
       { label: t('Fermer'), value: null },
@@ -1233,7 +1258,7 @@ async function gameUpscalerDialog(g) {
       }
       return;
     }
-    if (!st.optiReady) {
+    if (!st.optiReady && !st.anrReady) {
       const goInstall = await confirmDialog(
         t('Installer OptiScaler ?'),
         t('OptiScaler est gratuit et open-source (GitHub officiel). Il permet d’injecter Intel XeSS / XeFG + XeLL et AMD FSR 4 Lite jeu par jeu sur AMD et NVIDIA.'),
@@ -1247,19 +1272,21 @@ async function gameUpscalerDialog(g) {
     }
     const curEngine = st.enabled ? (st.engine || 'xess') : '';
     const cur = st.enabled ? `${curEngine}:${st.preset}:${st.fg ? 'fg' : 'nofg'}` : 'off';
-    const xefgHint = !st.xefgReady
+    const xefgHint = st.optiReady && !st.xefgReady
       ? '<br>' + t('Votre copie d’OptiScaler date d’avant v0.9.5 : mettez-la à jour ci-dessous pour activer Intel XeFG + XeLL.')
       : '';
     const pick = await dialog({
-      title: t('OptiScaler · {name}', { name: g.name }),
+      title: t('OptiScaler & ANR · {name}', { name: g.name }),
       text: (st.enabled
         ? t('Actif dans ce jeu ({engine} · {proxy}) · touche Inser en jeu pour ouvrir le menu OptiScaler.', { engine: esc(optiBadge(st) || 'XeSS'), proxy: esc(st.proxy) })
-        : t('Choisissez un moteur : Intel XeSS + XeFG & XeLL offre une image plus propre et stable que FSR sur AMD (ROG Ally X) et NVIDIA. Réversible en un clic.')) + xefgHint,
+        : t('Choisissez un moteur : Intel XeSS + XeFG ou Apex Neural Rendering (ANR SR + RR + FG, sans FSR) sur AMD (ROG Ally X) et NVIDIA. Réversible en un clic.')) + xefgHint,
       buttons: [
-        ...(!st.xefgReady ? [{ label: t('Mettre à jour OptiScaler (Intel XeSS / XeFG + XeLL)'), value: 'update-opti', icon: 'i-download2' }] : []),
-        { label: t('Intel XeSS + XeFG & XeLL (recommandé · 50 % + ×2)') + mark(cur === 'xess:performance:fg'), value: 'xess:performance:fg', primary: true },
+        ...(st.optiReady && !st.xefgReady ? [{ label: t('Mettre à jour OptiScaler (Intel XeSS / XeFG + XeLL)'), value: 'update-opti', icon: 'i-download2' }] : []),
+        { label: t('Intel XeSS + XeFG & XeLL (recommandé · 50 % + ×2)') + mark(cur === 'xess:performance:fg'), value: 'xess:performance:fg', primary: curEngine !== 'anr' },
         { label: t('Intel XeSS seul · Qualité (upscaling net · 67 %)') + mark(cur === 'xess:quality:nofg'), value: 'xess:quality:nofg' },
         { label: t('Intel XeSS Ultra Perf + XeFG (max IPS · 33 % + ×2)') + mark(cur === 'xess:ultra:fg'), value: 'xess:ultra:fg' },
+        { label: t('Apex Neural · ANR SR + RR + FG (50 % + ×2 · coupe FSR)') + mark(cur === 'anr:performance:fg'), value: 'anr:performance:fg', primary: curEngine === 'anr' },
+        { label: t('Apex Neural · ANR SR + RR seul · Qualité (67 % · sans FG, coupe FSR)') + mark(cur === 'anr:quality:nofg'), value: 'anr:quality:nofg' },
         { label: t('AMD FSR 4 Lite (APU) + FSR-FG (secours · 50 % + ×2)') + mark(cur === 'fsr4:performance:fg'), value: 'fsr4:performance:fg' },
         { label: t('AMD FSR 4 Lite seul (secours sans Frame Gen · 67 %)') + mark(cur === 'fsr4:quality:nofg'), value: 'fsr4:quality:nofg' },
         ...(st.enabled ? [{ label: t('Désactiver et nettoyer les fichiers'), value: 'off', icon: 'i-trash', danger: true }] : []),
@@ -1278,6 +1305,22 @@ async function gameUpscalerDialog(g) {
       paintPerfButton($('#page-game [data-key="game-perf"]'), g);
       toast(t('OptiScaler retiré de {name}', { name: g.name }));
     } else {
+      const [optiEngine, preset, fgMode] = pick.split(':');
+      if (optiEngine === 'anr' && !st.anrReady) {
+        busy(t('Téléchargement d’Apex Neural Rendering (ANR)…'));
+        try {
+          await api.post('/api/upscalers/install', { tool: 'anr' });
+        } finally {
+          busy(null);
+        }
+      } else if (optiEngine !== 'anr' && !st.optiReady) {
+        busy(t('Téléchargement d’OptiScaler depuis GitHub…'));
+        try {
+          await api.post('/api/upscalers/install', { tool: 'optiscaler' });
+        } finally {
+          busy(null);
+        }
+      }
       if ((g.autoDirectPads || st.antiCheat) && !st.enabled) {
         const proceed = await confirmDialog(
           t('Anti-triche détecté sur {name}', { name: g.name }),
@@ -1287,7 +1330,6 @@ async function gameUpscalerDialog(g) {
         );
         if (!proceed) return;
       }
-      const [optiEngine, preset, fgMode] = pick.split(':');
       const r = await api.post('/api/upscalers/game', {
         id: g.id,
         action: 'enable',

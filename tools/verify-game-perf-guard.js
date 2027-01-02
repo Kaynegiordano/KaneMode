@@ -101,4 +101,29 @@ test('Anti-doublons pilote : coupe AFMF/Smooth Motion et suspend RSR/NIS pendant
   assert.equal(fluid.desired.FrameRateLimit, '0.000000');
   assert.equal(fluid.desired.bUseVSync, 'False');
   assert.equal(fluid.desired.bEnableDLSSG, 'False');
+
+  // Apex Neural Rendering (ANR) : coupe toutes les clés FSR/FFX en jeu + ffxfsr/ffxfg du pilote, et active DLSS/DLSS-G
+  const anrOverrides = perfGuardLib.buildDesiredOverrides({
+    mode: 'performance',
+    opti: { enabled: true, engine: 'anr', fg: true },
+  });
+  assert.equal(anrOverrides.desired.bEnableFSR, 'False');
+  assert.equal(anrOverrides.desired.bEnableFSR3, 'False');
+  assert.equal(anrOverrides.desired.FFXFIEnabled, 'False');
+  assert.equal(anrOverrides.desired.FSR3Quality, '0');
+  assert.equal(anrOverrides.desired.bEnableDLSS, 'True');
+  assert.equal(anrOverrides.desired.bEnableDLSSG, 'True');
+
+  driverState.ffxfsr = { supported: true, on: true };
+  driverState.ffxfg = { supported: true, on: true };
+  const anrLaunch = await guard.beforeLaunch({ id: 'steam:1000', name: 'TestAnr' }, {
+    mode: 'performance',
+    opti: { enabled: true, engine: 'anr', fg: true },
+  });
+  assert.deepEqual(anrLaunch.driverCleaned, ['afmf', 'rsr', 'ffxfsr', 'ffxfg']);
+  assert.equal(driverState.ffxfsr.on, false);
+  assert.equal(driverState.ffxfg.on, false);
+  await guard.afterGame('steam:1000');
+  assert.equal(driverState.ffxfsr.on, true);
+  assert.equal(driverState.ffxfg.on, true);
 });

@@ -13,9 +13,82 @@ test('parseSha256Sums lit les empreintes officielles SHA256SUMS.txt', () => {
   assert.equal(map.get('optiscaler_0.9.5.7z'), 'b'.repeat(64));
 });
 
-test('pickReleaseAsset sélectionne le bon paquet Windows pour Magpie et OptiScaler', () => {
+test('pickReleaseAsset sélectionne le bon paquet Windows pour Magpie, OptiScaler et ANR', () => {
   assert.equal(upscalers.pickReleaseAsset('magpie', [{ name: 'Magpie-v0.13.0-ARM64.zip' }, { name: 'Magpie-v0.13.0-x64.zip' }]).name, 'Magpie-v0.13.0-x64.zip');
   assert.equal(upscalers.pickReleaseAsset('optiscaler', [{ name: 'Optiscaler_0.9.5-final.20261116.7z' }]).name, 'Optiscaler_0.9.5-final.20261116.7z');
+  assert.equal(upscalers.pickReleaseAsset('anr', [
+    { name: 'anr-0.2.0-standalone.zip' },
+    { name: 'anr-0.2.0-optiscaler-addon.zip' },
+    { name: 'anr-0.2.0-optiscaler-full.zip' },
+    { name: 'anr-sdk-windows-x64-0.2.0.zip' },
+  ]).name, 'anr-0.2.0-optiscaler-full.zip');
+});
+
+test('Apex Neural Rendering (ANR) par jeu : injection SR + RR + FG, coupure complète de FSR, assainissement des INI et nettoyage réversible', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'km-anr-'));
+  try {
+    const dataDir = path.join(tmp, 'data');
+    const anrGame = path.join(dataDir, 'tools', 'anr', 'game');
+    const dlssDir = path.join(anrGame, 'OptiScaler', 'custom', 'Apex Neural Rendering', 'dlss');
+    const dlssgDir = path.join(anrGame, 'OptiScaler', 'custom', 'Apex Neural Rendering', 'dlssg');
+    fs.mkdirSync(dlssDir, { recursive: true });
+    fs.mkdirSync(dlssgDir, { recursive: true });
+    fs.writeFileSync(path.join(anrGame, 'dxgi.dll'), 'APEX_OPTI_BIN');
+    fs.writeFileSync(path.join(dlssDir, 'nvngx.dll'), 'ANR_SR_RR_BIN');
+    fs.writeFileSync(path.join(dlssDir, 'anr_sr.ini'), 'sr = 1\r\nrr = 1\r\nfg = 1\r\nauto_dumps = 1\r\noverlay = 1\r\noverlay_key = F11\r\nrecord_key = F6\r\ncapture_key = F7\r\n');
+    fs.writeFileSync(path.join(dlssgDir, 'nvngx_dlssg.dll'), 'ANR_FG_BIN');
+    fs.writeFileSync(path.join(dlssgDir, 'nr_fg.ini'), 'auto_dumps = 1\r\nrecord = 1\r\nrecord_key = F6\r\ncapture_key = F7\r\noverlay = 1\r\noverlay_key = F11\r\n');
+
+    const gameRoot = path.join(tmp, 'CyberGame');
+    fs.mkdirSync(gameRoot, { recursive: true });
+    fs.writeFileSync(path.join(gameRoot, 'CyberGame.exe'), 'EXE');
+
+    const mgr = upscalers.create({ dataDir, getVendor: async () => 'amd' });
+    const game = { id: 'g-anr', name: 'CyberGame', installDir: gameRoot };
+
+    const st0 = mgr.gameStatus(game);
+    assert.equal(st0.anrReady, true);
+    assert.equal(st0.optiReady, false);
+
+    const st1 = await mgr.enableForGame(game, { engine: 'anr', preset: 'performance', fg: true, managedByPreset: true });
+    assert.equal(st1.enabled, true);
+    assert.equal(st1.engine, 'anr');
+    assert.equal(st1.fg, true);
+    assert.equal(st1.fgOutput, 'anrfg');
+    assert.equal(st1.managedByPreset, true);
+    assert.equal(st1.proxy, 'dxgi.dll');
+    assert.equal(fs.readFileSync(path.join(gameRoot, 'dxgi.dll'), 'utf8'), 'APEX_OPTI_BIN');
+
+    const optiIni = fs.readFileSync(path.join(gameRoot, 'OptiScaler.ini'), 'utf8');
+    assert.match(optiIni, /Dx12Upscaler=Apex Neural Rendering/);
+    assert.match(optiIni, /Dx11Upscaler=Apex Neural Rendering/);
+    assert.match(optiIni, /VulkanUpscaler=Apex Neural Rendering/);
+    assert.match(optiIni, /RRAllowRegularUpscalers=false/);
+    assert.match(optiIni, /FGInput=nvngxfg/);
+    assert.match(optiIni, /FGNvngxReplacement=Apex Neural Rendering/);
+    assert.match(optiIni, /Fsr4Update=false/);
+    assert.match(optiIni, /FsrAgilitySDKUpgrade=false/);
+
+    // Vérifie que le HUD F11, la capture F6/F7 et les minidumps auto sont coupés dans le dossier du jeu
+    const srIni = fs.readFileSync(path.join(gameRoot, 'OptiScaler', 'custom', 'Apex Neural Rendering', 'dlss', 'anr_sr.ini'), 'utf8');
+    assert.match(srIni, /overlay = 0/);
+    assert.match(srIni, /record_key =\s*$/m);
+    assert.match(srIni, /auto_dumps = 0/);
+    const fgIni = fs.readFileSync(path.join(gameRoot, 'OptiScaler', 'custom', 'Apex Neural Rendering', 'dlssg', 'nr_fg.ini'), 'utf8');
+    assert.match(fgIni, /record = 0/);
+    assert.match(fgIni, /overlay = 0/);
+
+    // Nettoyage complet en un clic
+    fs.writeFileSync(path.join(gameRoot, 'OptiScaler.log'), 'LOG');
+    const stOff = mgr.disableForGame(game);
+    assert.equal(stOff.enabled, false);
+    assert.equal(fs.existsSync(path.join(gameRoot, 'dxgi.dll')), false);
+    assert.equal(fs.existsSync(path.join(gameRoot, 'OptiScaler')), false);
+    assert.equal(fs.existsSync(path.join(gameRoot, 'OptiScaler.ini')), false);
+    assert.equal(fs.existsSync(path.join(gameRoot, 'OptiScaler.log')), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('OptiScaler par jeu : Intel XeSS + XeFG/XeLL par défaut sur AMD, copies compagnons v0.9.5, dxgi préservée et nettoyage complet', async () => {
