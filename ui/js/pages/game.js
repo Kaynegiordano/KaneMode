@@ -322,7 +322,12 @@ export async function openStreaming({ retry = false } = {}) {
 // fermait. L'app native le détecte (plus aucun KanePlay ne tourne) et on relance, une fois.
 native.on(m => {
   if (m.type !== 'foreground-lost' || m.window !== KANEPLAY_WINDOW) return;
-  if (!streamRetry || Date.now() - streamRetry > 20000) return;
+  if (!streamRetry || Date.now() - streamRetry > 20000) {
+    streamRetry = 0;
+    resumeNavigation();
+    document.body.classList.remove('handoff');
+    return;
+  }
   streamRetry = 0;
   openStreaming({ retry: true });
 });

@@ -22,6 +22,10 @@ test('pickReleaseAsset sélectionne le bon paquet Windows pour Magpie, OptiScale
     { name: 'anr-0.2.0-optiscaler-full.zip' },
     { name: 'anr-sdk-windows-x64-0.2.0.zip' },
   ]).name, 'anr-0.2.0-optiscaler-full.zip');
+  assert.equal(upscalers.pickReleaseAsset('anr-sdk', [
+    { name: 'anr-0.2.0-optiscaler-full.zip' },
+    { name: 'anr-sdk-windows-x64-0.2.0.zip' },
+  ]).name, 'anr-sdk-windows-x64-0.2.0.zip');
 });
 
 test('Apex Neural Rendering (ANR) par jeu : injection SR + RR + FG, coupure complète de FSR, assainissement des INI et nettoyage réversible', async () => {

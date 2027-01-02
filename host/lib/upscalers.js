@@ -416,6 +416,9 @@ function pickReleaseAsset(tool, assets) {
     return list.find(a => /^anr-.*-optiscaler-full\.zip$/i.test(a.name))
       || list.find(a => /optiscaler-full\.zip$/i.test(a.name));
   }
+  if (tool === 'anr-sdk') {
+    return list.find(a => /^anr-sdk-windows-x64-.*\.zip$/i.test(a.name));
+  }
   if (tool === 'magpie') {
     return list.find(a => /magpie.*x64\.zip$/i.test(a.name)) || list.find(a => /x64\.zip$/i.test(a.name));
   }
@@ -703,8 +706,9 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
         const actualHash = await downloadFile(asset.browser_download_url, archive);
         // Vérification SHA-256 stricte dès que SHA256SUMS.txt est présent
         const sumsAsset = (rel.assets || []).find(a => /^sha256sums\.txt$/i.test(a.name));
+        let sums = null;
         if (sumsAsset) {
-          const sums = parseSha256Sums(await fetchText(sumsAsset.browser_download_url));
+          sums = parseSha256Sums(await fetchText(sumsAsset.browser_download_url));
           const expected = sums.get(asset.name.toLowerCase());
           if (!expected || expected !== actualHash) {
             throw new Error(`Empreinte SHA-256 invalide pour ${asset.name} : archive rejetée.`);
@@ -715,6 +719,35 @@ function create({ dataDir, getVendor = async () => 'amd', isAntiCheat = null }) 
         fs.rmSync(archive, { force: true });
         if (fs.existsSync(targetDir)) fs.rmSync(targetDir, { recursive: true, force: true });
         fs.renameSync(extracted, targetDir);
+
+        // Pour ANR, déploie aussi le runtime SDK partagé (%LOCALAPPDATA%\KaneMode\anr\anr.dll)
+        // afin que le moteur hybride VFG + ANR de KanePlay fonctionne immédiatement en streaming.
+        if (tool === 'anr') {
+          const sharedAnrDir = path.join(dataDir, 'anr');
+          const sharedReady = fs.existsSync(path.join(sharedAnrDir, 'anr.dll'))
+            && fs.existsSync(path.join(sharedAnrDir, 'path_table.json'))
+            && fs.existsSync(path.join(sharedAnrDir, 'programs'));
+          const sdkAsset = !sharedReady ? pickReleaseAsset('anr-sdk', rel.assets) : null;
+          if (sdkAsset && sdkAsset.browser_download_url) {
+            const sdkArchive = path.join(staging, sdkAsset.name);
+            const sdkHash = await downloadFile(sdkAsset.browser_download_url, sdkArchive);
+            if (sums) {
+              const expectedSdk = sums.get(sdkAsset.name.toLowerCase());
+              if (!expectedSdk || expectedSdk !== sdkHash) {
+                throw new Error(`Empreinte SHA-256 invalide pour ${sdkAsset.name} : archive rejetée.`);
+              }
+            }
+            const sdkOut = path.join(staging, 'sdk-out');
+            await extractArchive(sdkArchive, sdkOut);
+            fs.rmSync(sdkArchive, { force: true });
+            const foundDll = findFileRecursive(sdkOut, name => /^anr\.dll$/i.test(name), 4);
+            if (foundDll) {
+              const binRoot = path.dirname(foundDll);
+              fs.mkdirSync(sharedAnrDir, { recursive: true });
+              fs.cpSync(binRoot, sharedAnrDir, { recursive: true, force: true });
+            }
+          }
+        }
         // Active le mode portable de Magpie v0.13+ (déclenché par la présence de config\config.json à côté de Magpie.exe)
         if (tool === 'magpie') {
           try {

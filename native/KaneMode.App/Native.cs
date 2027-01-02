@@ -36,16 +36,48 @@ public static class Native
 
     /// <summary>
     /// KaneMode (au premier plan) autorise le programme qu'il lance à prendre le premier plan, et
-    /// ramène lui-même la fenêtre `title` si elle existe déjà (KanePlay en arrière-plan).
+    /// ramène lui-même la fenêtre `title` uniquement si elle est déjà visible ou réduite (jamais une
+    /// fenêtre masquée en cours de fermeture ou cachée par Qt pendant un flux SDL).
     /// </summary>
     public static void GiveForeground(string? title)
     {
         AllowSetForegroundWindow(-1); // ASFW_ANY
         if (string.IsNullOrEmpty(title)) return;
-        IntPtr hwnd = FindWindow(null, title);
+        IntPtr hwnd = FindVisibleWindow(title);
+        if (hwnd == IntPtr.Zero)
+        {
+            IntPtr cand = FindWindow(null, title);
+            if (cand != IntPtr.Zero && IsIconic(cand)) hwnd = cand;
+        }
         if (hwnd == IntPtr.Zero) return;
-        ShowWindow(hwnd, IsIconic(hwnd) ? 9 : 5); // SW_RESTORE ou SW_SHOW (fenêtre masquée)
+        if (IsIconic(hwnd)) ShowWindow(hwnd, 9); // SW_RESTORE
         SetForegroundWindow(hwnd);
+    }
+
+    /// <summary>
+    /// Cède le premier plan à un processus déjà ouvert (ex. KanePlay : privilégie sa fenêtre de flux
+    /// SDL_app si elle existe, sinon sa fenêtre d'accueil visible ou réduite, en ignorant les PID en fermeture).
+    /// </summary>
+    public static void GiveForegroundToProcess(string processName, IReadOnlySet<uint>? ignorePids = null)
+    {
+        AllowSetForegroundWindow(-1); // ASFW_ANY
+        if (string.IsNullOrEmpty(processName)) return;
+        IntPtr best = IntPtr.Zero;
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h) && !IsIconic(h)) return true;
+            if (GetWindow(h, 4 /* GW_OWNER */) != IntPtr.Zero) return true;
+            uint pid = WindowProcessId(h);
+            if (ignorePids != null && ignorePids.Contains(pid)) return true;
+            if (!string.Equals(ProcessName(pid), processName, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!IsIconic(h) && !IsAppWindow(h)) return true;
+            if (string.Equals(WindowClass(h), "SDL_app", StringComparison.OrdinalIgnoreCase)) { best = h; return false; }
+            if (best == IntPtr.Zero) best = h;
+            return true;
+        }, IntPtr.Zero);
+        if (best == IntPtr.Zero) return;
+        if (IsIconic(best)) ShowWindow(best, 9); // SW_RESTORE
+        SetForegroundWindow(best);
     }
 
     public static void BringToFront(string title)
@@ -534,13 +566,28 @@ public static class Native
     public static IntPtr FindVisibleWindow(string title) =>
         VisibleWindows().FirstOrDefault(h => WindowTitle(h) == title);
 
-    /// <summary>Vrai si cette fenêtre appartient au processus `processName` (ex. menu QML ou fenêtre SDL de KanePlay).</summary>
-    public static bool IsProcessWindow(IntPtr hwnd, string processName) =>
-        hwnd != IntPtr.Zero && string.Equals(ProcessName(WindowProcessId(hwnd)), processName, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Vrai si cette fenêtre appartient au processus `processName` (hors PID ignorés en fermeture).</summary>
+    public static bool IsProcessWindow(IntPtr hwnd, string processName, IReadOnlySet<uint>? ignorePids = null)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        uint pid = WindowProcessId(hwnd);
+        if (ignorePids != null && ignorePids.Contains(pid)) return false;
+        return string.Equals(ProcessName(pid), processName, StringComparison.OrdinalIgnoreCase);
+    }
 
-    /// <summary>Première fenêtre d'application visible appartenant à `processName`.</summary>
-    public static IntPtr FindVisibleWindowOfProcess(string processName) =>
-        VisibleWindows().FirstOrDefault(h => IsAppWindow(h) && IsProcessWindow(h, processName));
+    /// <summary>Première fenêtre d'application visible appartenant à `processName` (en privilégiant SDL_app).</summary>
+    public static IntPtr FindVisibleWindowOfProcess(string processName, IReadOnlySet<uint>? ignorePids = null)
+    {
+        var wins = VisibleWindows();
+        IntPtr fallback = IntPtr.Zero;
+        foreach (IntPtr h in wins)
+        {
+            if (!IsAppWindow(h) || !IsProcessWindow(h, processName, ignorePids)) continue;
+            if (string.Equals(WindowClass(h), "SDL_app", StringComparison.OrdinalIgnoreCase)) return h;
+            if (fallback == IntPtr.Zero) fallback = h;
+        }
+        return fallback;
+    }
 
     /// <summary>
     /// Met une fenêtre au premier plan, même quand Windows le refuse à un programme en arrière-plan
@@ -810,8 +857,8 @@ public static class Native
     /// S'assure que le bureau Windows est chargé : en mode Xbox, l'Explorateur (le bureau)
     /// peut ne pas tourner ; le relancer le réaffiche.
     /// </summary>
-    /// <summary>Un programme de ce nom tourne-t-il ? Utilise EnumProcesses + PathCache (sans allouer tous les Process).</summary>
-    public static bool ProcessRunning(string name)
+    /// <summary>Un programme de ce nom tourne-t-il (hors PID ignorés) ? Utilise EnumProcesses + PathCache.</summary>
+    public static bool ProcessRunning(string name, IReadOnlySet<uint>? ignorePids = null)
     {
         if (string.IsNullOrEmpty(name)) return false;
         string needle = "\\" + name + ".exe";
@@ -829,7 +876,8 @@ public static class Native
                     if (pid == self || pid <= 4) continue;
                     AlivePids.Add(pid);
                     if (!PathCache.TryGetValue(pid, out string? path)) PathCache[pid] = path = ProcessPath(pid);
-                    if (!found && path != null && path.EndsWith(needle, StringComparison.OrdinalIgnoreCase))
+                    if (!found && (ignorePids == null || !ignorePids.Contains(pid))
+                        && path != null && path.EndsWith(needle, StringComparison.OrdinalIgnoreCase))
                         found = true;
                 }
                 PrunePathCacheLocked();
@@ -837,8 +885,13 @@ public static class Native
             }
         }
         var list = Process.GetProcessesByName(name);
-        foreach (var p in list) p.Dispose();
-        return list.Length > 0;
+        bool any = false;
+        foreach (var p in list)
+        {
+            if (ignorePids == null || !ignorePids.Contains((uint)p.Id)) any = true;
+            p.Dispose();
+        }
+        return any;
     }
 
     public static void EnsureDesktop()

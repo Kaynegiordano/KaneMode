@@ -472,7 +472,7 @@ public partial class MainWindow : Window
         if (t - _kanePlayCheckedAt > 1000)
         {
             _kanePlayCheckedAt = t;
-            _kanePlayRunning = Native.ProcessRunning("KanePlay");
+            _kanePlayRunning = t < _kanePlayLaunchingUntil || Native.ProcessRunning("KanePlay", SnapshotClosingKanePlayPids());
             _pads.SuppressPadCombos = _kanePlayRunning;
             _pads.SetBackgroundRaw(Native.FullScreenExperienceActive || _xbox.Connected || _buttons.IsAllyDevice);
         }
@@ -793,21 +793,22 @@ public partial class MainWindow : Window
         {
             double elapsed = (DateTime.UtcNow - started).TotalSeconds;
             IntPtr front = Native.GetForegroundWindow();
+            var ignorePids = isKanePlay ? SnapshotClosingKanePlayPids() : null;
             // KanePlay ouvre une seconde fenêtre SDL (« <PC> - KanePlay ») pendant un flux alors que sa
-            // fenêtre QML (« KaneMode · Streaming ») reste visible : dès que n'importe quelle fenêtre de
-            // KanePlay a le premier plan, il ne faut surtout pas remettre le menu QML par-dessus le flux.
-            if (isKanePlay && Native.IsProcessWindow(front, "KanePlay"))
+            // fenêtre QML (« KaneMode · Streaming ») est masquée : dès que n'importe quelle fenêtre active de
+            // KanePlay (hors instance en fermeture) a le premier plan, on s'arrête.
+            if (isKanePlay && Native.IsProcessWindow(front, "KanePlay", ignorePids) && Native.IsAppWindow(front))
             {
                 seen = true;
                 _kanePlayOpen = true;
                 if (++stable >= 4) StopForegroundWatch();
                 return;
             }
-            IntPtr hwnd = isKanePlay ? Native.FindVisibleWindowOfProcess("KanePlay") : IntPtr.Zero;
-            if (hwnd == IntPtr.Zero) hwnd = Native.FindVisibleWindow(title);
+            IntPtr hwnd = isKanePlay ? Native.FindVisibleWindowOfProcess("KanePlay", ignorePids) : Native.FindVisibleWindow(title);
             if (hwnd != IntPtr.Zero)
             {
                 seen = true;
+                if (isKanePlay) _kanePlayOpen = true;
                 if (front == hwnd || (front != IntPtr.Zero && Native.WindowProcessId(front) == Native.WindowProcessId(hwnd)))
                 {
                     if (++stable >= 4) StopForegroundWatch();
@@ -819,14 +820,23 @@ public partial class MainWindow : Window
                     Native.ForceForeground(hwnd);
                 }
             }
-            else if (!seen && !lost && elapsed > 6.0 && !Native.ProcessRunning("KanePlay"))
+            else if (!seen && !lost && elapsed > 6.0 && !(isKanePlay ? Native.ProcessRunning("KanePlay", ignorePids) : Native.ProcessRunning("KanePlay")))
             {
                 // Le lancement s'est perdu (délai de 6 s pour laisser le démarrage Qt6/SDL3 ou Defender finir)
                 lost = true;
                 Log.Write($"« {title} » ne s’est pas ouvert : nouvelle tentative");
                 Post(new { type = "foreground-lost", window = title });
             }
-            if (elapsed > 15) StopForegroundWatch();
+            if (elapsed > 15)
+            {
+                StopForegroundWatch();
+                if (!seen && !lost)
+                {
+                    Log.Write($"« {title} » n’a pas pris le premier plan en 15 s : restauration de KaneMode");
+                    Post(new { type = "foreground-lost", window = title });
+                    Post(new { type = "resume" });
+                }
+            }
         };
         _watch.Start();
     }
@@ -836,6 +846,36 @@ public partial class MainWindow : Window
     private System.Windows.Threading.DispatcherTimer? _kanePlayTimer;
     private bool _kanePlayOpen;
     private IntPtr _kanePlayLastFg;
+    private long _kanePlayLaunchingUntil;
+    private readonly HashSet<uint> _kanePlayClosingPids = new();
+
+    private HashSet<uint>? SnapshotClosingKanePlayPids()
+    {
+        lock (_kanePlayClosingPids)
+        {
+            return _kanePlayClosingPids.Count == 0 ? null : new HashSet<uint>(_kanePlayClosingPids);
+        }
+    }
+
+    private void KillClosingKanePlayNow()
+    {
+        HashSet<uint>? closing = SnapshotClosingKanePlayPids();
+        if (closing == null) return;
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("KanePlay"))
+        {
+            try
+            {
+                if (closing.Contains((uint)p.Id))
+                {
+                    Log.Write($"Streaming : arrêt immédiat de l'ancienne instance en fermeture (PID {p.Id}) avant relance");
+                    p.Kill();
+                }
+            }
+            catch { /* déjà fermé */ }
+            finally { p.Dispose(); }
+        }
+        lock (_kanePlayClosingPids) { _kanePlayClosingPids.Clear(); }
+    }
 
     /// <summary>
     /// Après une session KanePlay, la manette ne répondait plus dans KaneMode tant qu'on ne passait pas
@@ -851,12 +891,14 @@ public partial class MainWindow : Window
         {
             if (!_ready) return;
             IntPtr front = Native.GetForegroundWindow();
+            var ignorePids = SnapshotClosingKanePlayPids();
             // Aucun KanePlay en cours et la fenêtre active n'a pas bougé : zéro appel Win32 inutile pendant un jeu
             if (!_kanePlayOpen && front == _kanePlayLastFg) return;
             _kanePlayLastFg = front;
-            if (front != Hwnd && (Native.WindowTitle(front) == KanePlayTitle || Native.IsProcessWindow(front, "KanePlay"))) { _kanePlayOpen = true; return; }
+            if (front != Hwnd && Native.IsProcessWindow(front, "KanePlay", ignorePids)) { _kanePlayOpen = true; return; }
             if (!_kanePlayOpen) return;
             if (Native.ProcessRunning("KanePlay")) return;
+            lock (_kanePlayClosingPids) { _kanePlayClosingPids.Clear(); }
             _kanePlayOpen = false;
             ReloadAfterKanePlay();
         };
@@ -872,6 +914,7 @@ public partial class MainWindow : Window
     private async void ReloadAfterKanePlay()
     {
         Log.Write("KanePlay fermé : KaneMode reprend la main et reconnecte les manettes");
+        _kanePlayLaunchingUntil = 0;
         ResumeWebView();
         _returnTo = IntPtr.Zero;
         StopForegroundWatch();
@@ -879,6 +922,8 @@ public partial class MainWindow : Window
         Show();
         Native.ForceForeground(Hwnd);
         Web.Focus();
+        Post(new { type = "resume" });
+        PushPadSnapshotIfOurs();
         await Task.Delay(400); // KanePlay a fini de lâcher la manette
         ReconnectPads();
     }
@@ -887,35 +932,44 @@ public partial class MainWindow : Window
     /// Le moteur de streaming rend la main (fin de session, B sur son accueil) : KaneMode reprend
     /// l'écran tout de suite. Il attendait la fin du processus du moteur, qui pouvait rester ouvert
     /// jusqu'à 30 s fenêtre cachée (nettoyage de la session) : écran noir, fermeture forcée. Les
-    /// manettes sont reconnectées à sa fermeture ; s'il traîne plus de 10 s, il est arrêté.
+    /// manettes sont reconnectées à sa fermeture ; s'il traîne plus de 4 s, il est arrêté sans condition.
     /// </summary>
     private async void ReturnFromKanePlay()
     {
         if (!_ready) return;
         Log.Write("Streaming : le moteur rend la main, KaneMode revient devant");
+        _kanePlayLaunchingUntil = 0;
         ResumeWebView();
         _kanePlayOpen = true; // sa fermeture est attendue (reconnexion des manettes)
         _returnTo = IntPtr.Zero;
         StopForegroundWatch();
+        var closing = new HashSet<uint>();
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("KanePlay")) { closing.Add((uint)p.Id); p.Dispose(); }
+        if (closing.Count > 0)
+        {
+            lock (_kanePlayClosingPids) { foreach (uint pid in closing) _kanePlayClosingPids.Add(pid); }
+        }
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Maximized;
         Show();
         if (!Native.ForceForeground(Hwnd)) Activate();
         Web.Focus();
-        // Moteurs ouverts au moment du retour : seuls ceux-là peuvent être arrêtés ensuite. Un
-        // streaming relancé pendant l'attente n'a pas encore de fenêtre au démarrage : il est épargné.
-        var closing = new HashSet<int>();
-        foreach (var p in System.Diagnostics.Process.GetProcessesByName("KanePlay")) { closing.Add(p.Id); p.Dispose(); }
-        await Task.Delay(10000);
+        Post(new { type = "resume" });
+        PushPadSnapshotIfOurs();
+        await Task.Delay(4000);
         foreach (var p in System.Diagnostics.Process.GetProcessesByName("KanePlay"))
         {
             try
             {
-                // Seulement un moteur sans fenêtre visible (celui qui se ferme), jamais une session relancée
-                if (closing.Contains(p.Id) && p.MainWindowHandle == IntPtr.Zero) { Log.Write("Streaming : moteur encore ouvert 10 s après la fin, arrêté"); p.Kill(); }
+                if (closing.Contains((uint)p.Id) && p.MainWindowHandle == IntPtr.Zero)
+                {
+                    Log.Write($"Streaming : moteur encore ouvert 4 s après la fin (PID {p.Id}), arrêté");
+                    p.Kill();
+                }
             }
             catch { /* déjà fermé */ }
             finally { p.Dispose(); }
         }
+        lock (_kanePlayClosingPids) { foreach (uint pid in closing) _kanePlayClosingPids.Remove(pid); }
     }
 
     private void ReconnectPads()
@@ -1230,14 +1284,23 @@ public partial class MainWindow : Window
                     _externalOpen.End();
                     if (title == KanePlayTitle)
                     {
-                        // Libère tout de suite HidHide et la manette virtuelle avant l'ouverture SDL de KanePlay
+                        // Nettoie tout de suite une éventuelle couverture Topmost ou une instance en cours de fermeture,
+                        // et libère HidHide + la manette virtuelle pendant toute la fenêtre de démarrage SDL de KanePlay.
+                        DropLaunchCover();
+                        Topmost = false;
+                        KillClosingKanePlayNow();
+                        _kanePlayLaunchingUntil = Environment.TickCount64 + 8000;
                         _kanePlayRunning = true;
                         _kanePlayCheckedAt = Environment.TickCount64;
                         _pads.SuppressPadCombos = true;
                         _xbox.Wake();
+                        Native.GiveForegroundToProcess("KanePlay", SnapshotClosingKanePlayPids());
                     }
-                    // Le mode souris reste activé tant que l'utilisateur ne le coupe pas.
-                    Native.GiveForeground(title);
+                    else
+                    {
+                        // Le mode souris reste activé tant que l'utilisateur ne le coupe pas.
+                        Native.GiveForeground(title);
+                    }
                     if (!string.IsNullOrEmpty(title)) WatchForeground(title);
                     break;
                 case "launch":

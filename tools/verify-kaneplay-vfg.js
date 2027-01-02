@@ -149,3 +149,59 @@ test('KanePlay Intel XeSS-FG 2x + XeLL engine, optical flow DXIL shaders, and UI
   assert.match(catalog, /StreamingPreferences\.FIE_XESS/);
   assert.match(catalog, /StreamingPreferences\.FIE_VFG/);
 });
+
+test('KanePlay Hybrid VFG + Apex Neural ANR D3D12 engine, Agility SDK 1.621, VRR pacing handoff, and IPC handshake', () => {
+  for (const h of ['anr.h', 'anr_d3d12.h', 'anr_loader.h']) {
+    assert.ok(fs.existsSync(path.join(KP, 'third_party', 'anr', 'include', 'anr', h)),
+      `third_party/anr/include/anr/${h} must exist`);
+  }
+
+  const mainCpp = read('app', 'main.cpp');
+  assert.match(mainCpp, /ANR_D3D12_EXPORT_AGILITY_SDK/);
+
+  const anrDxils = [
+    ['VfgAnrSplat.dxil', 'vfg_anr_splat.dxil'],
+    ['VfgAnrUnpack.dxil', 'vfg_anr_unpack.dxil'],
+  ];
+  const qrc = read('app', 'resources.qrc');
+  for (const [fileName, alias] of anrDxils) {
+    const p = path.join(KP, 'app', 'shaders', 'vfg', fileName);
+    assert.ok(fs.existsSync(p) && fs.statSync(p).size > 512, `${fileName} must exist and be non-empty`);
+    assert.ok(qrc.includes(alias), `${alias} must be registered in resources.qrc`);
+  }
+  assert.ok(qrc.includes('install-anr-runtime.ps1'), 'install-anr-runtime.ps1 must be embedded in resources.qrc');
+
+  const vfgCpp = read('app', 'streaming', 'video', 'ffmpeg-renderers', 'd3d11vfg.cpp');
+  assert.match(vfgCpp, /ModuleGuard anrModule/);
+  assert.match(vfgCpp, /initializeAnrBridge/);
+  assert.match(vfgCpp, /recordVfgToAnrFlow/);
+  assert.match(vfgCpp, /recordPyramidalToAnrFlow/);
+  assert.match(vfgCpp, /recordAnrEvaluate/);
+  assert.match(vfgCpp, /ANR_FEATURE_FG/);
+
+  const d3d11va = read('app', 'streaming', 'video', 'ffmpeg-renderers', 'd3d11va.cpp');
+  assert.match(d3d11va, /"VFG\+ANR %dp, %s"/);
+  assert.match(d3d11va, /"ANR %dp, %s"/);
+  assert.match(d3d11va, /if \(m_XessFg \|\| m_FrameInterpolator\)\s*\{\s*return nullptr;\s*\}/);
+
+  const prefsH = read('app', 'settings', 'streamingpreferences.h');
+  assert.match(prefsH, /FIE_VFG_ANR\s*=\s*2/);
+
+  const catalog = read('app', 'gui', 'SettingsCatalog.qml');
+  assert.match(catalog, /StreamingPreferences\.FIE_VFG_ANR/);
+  assert.match(catalog, /key:\s*"installAnrRuntime"/);
+  assert.match(catalog, /SystemProperties\.anrRuntimeInstalled/);
+  assert.match(catalog, /SystemProperties\.installAnrRuntime\(\)/);
+
+  const fr = read('app', 'languages', 'qml_fr.ts');
+  assert.match(fr, /Veyra VFG \+ Apex Neural ANR/);
+  assert.match(fr, /Installer ANR/);
+
+  const deps = read('setup-deps.ps1');
+  assert.match(deps, /Microsoft\.Direct3D\.D3D12/);
+  assert.match(deps, /156098A8827828F378FC62D1A148B44CD062429E7DEC14F109540F7B5B2048DF/);
+
+  const bridge = read('app', 'backend', 'kanemodebridge.cpp');
+  assert.match(bridge, /waitForReadyRead/);
+  assert.match(bridge, /socket->write\("ok\\n"\)/);
+});

@@ -37,6 +37,7 @@ if (-not (Get-ChildItem (Join-Path $src 'libs\windows') -ErrorAction SilentlyCon
     -not (Test-Path (Join-Path $src 'libs\windows\lib\x64\DirectML.dll')) -or
     -not (Test-Path (Join-Path $src 'libs\windows\lib\x64\libxess_fg.dll')) -or
     -not (Test-Path (Join-Path $src 'libs\windows\lib\x64\libxell.dll')) -or
+    -not (Test-Path (Join-Path $src 'libs\windows\lib\x64\D3D12\621\D3D12Core.dll')) -or
     -not (Test-Path (Join-Path $src 'libs\windows\include\x64\xess_fg\xefg_swapchain_d3d12.h'))) {
     Step 'Bibliothèques précompilées (setup-deps.ps1)'
     & (Join-Path $src 'setup-deps.ps1')
